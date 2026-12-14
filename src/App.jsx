@@ -983,6 +983,12 @@ export default function App() {
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
   const [isStandalonePwa, setIsStandalonePwa] = useState(false);
 
+  // Built-in Automatic Cloud Sync (Phone <-> PC via Vercel Blob /api/sync)
+  const [autoSyncState, setAutoSyncState] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'offline'
+  const cloudHydratedRef = useRef(false);
+  const suppressNextAutoPushRef = useRef(false);
+  const lastSyncedAtRef = useRef(0);
+
   useEffect(() => {
     const standalone =
       window.matchMedia?.('(display-mode: standalone)').matches ||
@@ -1077,32 +1083,124 @@ export default function App() {
       if (deleteTarget) setDeleteTarget(null);
       else if (viewingTx) setViewingTx(null);
       else if (editingPerson) setEditingPerson(null);
+      else if (offsetModalPerson) setOffsetModalPerson(null);
       else if (showDebtModal) setShowDebtModal(false);
       else if (bankDropdownOpen) setBankDropdownOpen(false);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [deleteTarget, viewingTx, editingPerson, showDebtModal, bankDropdownOpen]);
+  }, [deleteTarget, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
 
-  // Load persisted data safely
+  const applyCloudPayload = (data) => {
+    if (!data || typeof data !== 'object') return;
+    suppressNextAutoPushRef.current = true;
+    if (Array.isArray(data.transactions)) {
+      setTransactions(
+        data.transactions.map((tx) => ({
+          ...tx,
+          personName: stripNamePrefix(tx.personName || ''),
+          senderName: isOwnerName(tx.senderName)
+            ? OWNER_NAME
+            : stripNamePrefix(tx.senderName || ''),
+          recipientName: isOwnerName(tx.recipientName)
+            ? OWNER_NAME
+            : stripNamePrefix(tx.recipientName || ''),
+        }))
+      );
+    }
+    if (data.peopleMap && typeof data.peopleMap === 'object') {
+      const mergedPeople = {};
+      Object.values(data.peopleMap).forEach((p) => {
+        const cleanName = stripNamePrefix(p?.name || '');
+        if (!cleanName || cleanName === OWNER_NAME) return;
+        const prevP = mergedPeople[cleanName];
+        mergedPeople[cleanName] = {
+          name: cleanName,
+          nickname: p?.nickname || prevP?.nickname || '',
+          note: p?.note || prevP?.note || '',
+        };
+      });
+      setPeopleMap(mergedPeople);
+    }
+    if (typeof data.adminPin === 'string' && data.adminPin.length >= 4) {
+      setAdminPin(data.adminPin);
+    }
+    if (data.updatedAt) {
+      lastSyncedAtRef.current = Number(data.updatedAt) || Date.now();
+    }
+  };
+
+  const pullFromBuiltInCloud = async (showFeedback = false) => {
+    try {
+      setAutoSyncState('syncing');
+      const res = await fetch('/api/sync', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || 'Sync failed');
+      const serverData = json.data;
+      if (serverData) {
+        const serverUpdatedAt = Number(serverData.updatedAt) || 0;
+        if (showFeedback || serverUpdatedAt > lastSyncedAtRef.current) {
+          applyCloudPayload(serverData);
+        }
+      }
+      setAutoSyncState('synced');
+      if (showFeedback) {
+        showToastMessage('ซิงค์ข้อมูลล่าสุดระหว่างมือถือและคอมแล้ว', 'success');
+      }
+      return serverData;
+    } catch {
+      setAutoSyncState('offline');
+      if (showFeedback) {
+        showToastMessage('เชื่อมต่อเซิร์ฟเวอร์ซิงค์ไม่สำเร็จ กำลังใช้ข้อมูลในเครื่อง', 'error');
+      }
+      return null;
+    }
+  };
+
+  const pushToBuiltInCloud = async (payload) => {
+    try {
+      setAutoSyncState('syncing');
+      const res = await fetch('/api/sync', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (json.ok) {
+        lastSyncedAtRef.current = Number(json.updatedAt) || payload.updatedAt;
+        setAutoSyncState('synced');
+      }
+    } catch {
+      setAutoSyncState('offline');
+    }
+  };
+
+  // Load persisted data from localStorage + immediately sync with Vercel Cloud (/api/sync)
   useEffect(() => {
+    let localUpdatedAt = 0;
+    let localTxs = [];
+    let localPeople = {};
+    let localPin = DEFAULT_PIN;
+
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        localUpdatedAt = Number(parsed.updatedAt) || 0;
         if (Array.isArray(parsed.transactions)) {
-          setTransactions(
-            parsed.transactions.map((tx) => ({
-              ...tx,
-              personName: stripNamePrefix(tx.personName || ''),
-              senderName: isOwnerName(tx.senderName)
-                ? OWNER_NAME
-                : stripNamePrefix(tx.senderName || ''),
-              recipientName: isOwnerName(tx.recipientName)
-                ? OWNER_NAME
-                : stripNamePrefix(tx.recipientName || ''),
-            }))
-          );
+          localTxs = parsed.transactions.map((tx) => ({
+            ...tx,
+            personName: stripNamePrefix(tx.personName || ''),
+            senderName: isOwnerName(tx.senderName)
+              ? OWNER_NAME
+              : stripNamePrefix(tx.senderName || ''),
+            recipientName: isOwnerName(tx.recipientName)
+              ? OWNER_NAME
+              : stripNamePrefix(tx.recipientName || ''),
+          }));
+          setTransactions(localTxs);
         }
         if (parsed.peopleMap && typeof parsed.peopleMap === 'object') {
           const mergedPeople = {};
@@ -1116,9 +1214,11 @@ export default function App() {
               note: p?.note || prevP?.note || '',
             };
           });
+          localPeople = mergedPeople;
           setPeopleMap(mergedPeople);
         }
         if (typeof parsed.adminPin === 'string' && parsed.adminPin.length >= 4) {
+          localPin = parsed.adminPin;
           setAdminPin(parsed.adminPin);
         }
         if (typeof parsed.darkMode === 'boolean') setDarkMode(parsed.darkMode);
@@ -1134,10 +1234,51 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
+
+    lastSyncedAtRef.current = localUpdatedAt;
+
+    // Initial cloud sync check
+    (async () => {
+      try {
+        setAutoSyncState('syncing');
+        const res = await fetch('/api/sync', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          const serverData = json?.data || null;
+          const serverUpdatedAt = Number(serverData?.updatedAt) || 0;
+          const serverTxsCount = Array.isArray(serverData?.transactions)
+            ? serverData.transactions.length
+            : 0;
+
+          if (
+            serverData &&
+            (serverUpdatedAt > localUpdatedAt || (localTxs.length === 0 && serverTxsCount > 0))
+          ) {
+            applyCloudPayload(serverData);
+          } else if (localTxs.length > 0 && (!serverData || localUpdatedAt > serverUpdatedAt)) {
+            await pushToBuiltInCloud({
+              owner: OWNER_NAME,
+              transactions: localTxs,
+              peopleMap: localPeople,
+              adminPin: localPin,
+              updatedAt: localUpdatedAt || Date.now(),
+            });
+          }
+          setAutoSyncState('synced');
+        } else {
+          setAutoSyncState('offline');
+        }
+      } catch {
+        setAutoSyncState('offline');
+      } finally {
+        cloudHydratedRef.current = true;
+      }
+    })();
   }, []);
 
-  // Save data safely
+  // Save data safely to localStorage + auto-push to Vercel Cloud (/api/sync)
   useEffect(() => {
+    const nowTs = Date.now();
     try {
       window.localStorage.setItem(
         STORAGE_KEY,
@@ -1155,12 +1296,30 @@ export default function App() {
           lineChannelToken,
           lineTargetId,
           lineAutoNotify,
-          updatedAt: Date.now(),
+          updatedAt: nowTs,
         })
       );
     } catch {
       // Ignore storage errors
     }
+
+    if (!cloudHydratedRef.current) return;
+    if (suppressNextAutoPushRef.current) {
+      suppressNextAutoPushRef.current = false;
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      pushToBuiltInCloud({
+        owner: OWNER_NAME,
+        transactions,
+        peopleMap,
+        adminPin,
+        updatedAt: nowTs,
+      });
+    }, 650);
+
+    return () => clearTimeout(timer);
   }, [
     transactions,
     peopleMap,
@@ -1175,6 +1334,29 @@ export default function App() {
     lineTargetId,
     lineAutoNotify,
   ]);
+
+  // Auto-pull latest data when returning to tab or every 12s while unlocked
+  useEffect(() => {
+    if (!isUnlocked) return;
+    const handleFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        pullFromBuiltInCloud(false);
+      }
+    };
+    window.addEventListener('focus', handleFocusOrVisible);
+    document.addEventListener('visibilitychange', handleFocusOrVisible);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        pullFromBuiltInCloud(false);
+      }
+    }, 12000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocusOrVisible);
+      document.removeEventListener('visibilitychange', handleFocusOrVisible);
+      clearInterval(interval);
+    };
+  }, [isUnlocked]);
 
   // Send slip/test notification via LINE Messaging API (/api/line-notify) or LIFF sendMessages
   const sendLineNotification = async ({ mode = 'slip', payload = {}, silent = false }) => {
@@ -2903,6 +3085,36 @@ export default function App() {
             </div>
             <button
               type="button"
+              onClick={() => pullFromBuiltInCloud(true)}
+              disabled={autoSyncState === 'syncing'}
+              title="กดเพื่อซิงค์ข้อมูลล่าสุดระหว่างมือถือและคอม"
+              className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                autoSyncState === 'synced'
+                  ? darkMode
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100/80'
+                  : bgSubtle
+              }`}
+            >
+              {autoSyncState === 'syncing' ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-500" />
+                  <span>กำลังซิงค์</span>
+                </>
+              ) : autoSyncState === 'synced' ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span>ซิงค์แล้ว</span>
+                </>
+              ) : (
+                <>
+                  <Cloud className="w-3.5 h-3.5" />
+                  <span>ซิงค์ข้อมูล</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setSelectedPerson(null);
                 setActiveTab('scan');
@@ -2949,6 +3161,37 @@ export default function App() {
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => pullFromBuiltInCloud(true)}
+                disabled={autoSyncState === 'syncing'}
+                className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                  autoSyncState === 'synced'
+                    ? darkMode
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                    : bgSubtle
+                }`}
+                aria-label="ซิงค์ข้อมูลข้ามอุปกรณ์"
+                title={
+                  autoSyncState === 'syncing'
+                    ? 'กำลังซิงค์ข้อมูล...'
+                    : autoSyncState === 'synced'
+                    ? 'ซิงค์อัตโนมัติแล้ว (กดเพื่อดึงข้อมูลล่าสุด)'
+                    : 'กดเพื่อซิงค์ข้อมูลล่าสุด'
+                }
+              >
+                {autoSyncState === 'syncing' ? (
+                  <RefreshCw className="w-4 h-4 animate-spin text-blue-500" />
+                ) : (
+                  <>
+                    <Cloud className="w-4 h-4" />
+                    {autoSyncState === 'synced' && (
+                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
+                    )}
+                  </>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => setShowDebtModal(true)}
@@ -4926,8 +5169,8 @@ active ? pillActive : bgSubtle
                       icon: Cloud,
                       iconCls: darkMode ? 'bg-sky-500/15 text-sky-300 border-sky-500/30' : 'bg-sky-50 text-sky-600 border-sky-200',
                       title: 'ซิงค์และสำรองข้อมูล',
-                      subtitle: 'Cloud, รหัสซิงค์ และไฟล์ JSON',
-                      badge: cloudUrl ? 'เชื่อม Cloud แล้ว' : 'ในเครื่อง',
+                      subtitle: 'ซิงค์อัตโนมัติมือถือ ↔ คอม และไฟล์ JSON',
+                      badge: autoSyncState === 'synced' || cloudUrl ? 'ซิงค์อัตโนมัติ' : 'พร้อมซิงค์',
                     },
                     {
                       id: 'pwa',
@@ -5396,9 +5639,56 @@ slipApiProvider === p.id ? pillActive : textMuted
                       </div>
                     </div>
 
+                    <div
+                      className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        darkMode
+                          ? 'bg-emerald-500/10 border-emerald-500/25'
+                          : 'bg-emerald-50/80 border-emerald-200'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span
+                          className={`mt-1 w-2.5 h-2.5 rounded-full shrink-0 ${
+                            autoSyncState === 'syncing'
+                              ? 'bg-blue-500 animate-pulse'
+                              : autoSyncState === 'synced'
+                              ? 'bg-emerald-500'
+                              : 'bg-amber-500'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <p
+                            className={`text-xs font-semibold ${
+                              darkMode ? 'text-emerald-200' : 'text-emerald-900'
+                            }`}
+                          >
+                            ซิงค์อัตโนมัติ (มือถือ ↔ คอมพิวเตอร์) เปิดใช้งานแล้ว
+                          </p>
+                          <p
+                            className={`text-[11px] mt-0.5 ${
+                              darkMode ? 'text-emerald-300/80' : 'text-emerald-800/80'
+                            }`}
+                          >
+                            ทุกรายการที่บันทึกหรือแก้ไขจะอัปเดตข้ามเครื่องให้อัตโนมัติ ไม่ต้องตั้งค่าเพิ่ม
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={autoSyncState === 'syncing'}
+                        onClick={() => pullFromBuiltInCloud(true)}
+                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 transition-all cursor-pointer ${btnPrimary}`}
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${autoSyncState === 'syncing' ? 'animate-spin' : ''}`}
+                        />
+                        <span>{autoSyncState === 'syncing' ? 'กำลังซิงค์...' : 'ซิงค์ข้อมูลตอนนี้'}</span>
+                      </button>
+                    </div>
+
                     <div className="space-y-2.5">
                       <label className={`block text-xs font-medium ${textMuted}`}>
-                        Firebase Realtime DB / HTTPS JSON Endpoint
+                        Firebase Realtime DB / HTTPS JSON Endpoint (ทางเลือกเพิ่มเติม)
                       </label>
                       <input
                         type="url"
