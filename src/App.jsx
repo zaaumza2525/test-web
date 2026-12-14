@@ -4143,70 +4143,8 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
         {activeTab === 'scan' && (
           <div key="tab-scan" className="space-y-5 anim-view">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left Column: LINE MINI App Bar + Slip Uploader & QR API Status */}
+              {/* Left Column: Slip Uploader & QR API Status */}
               <div className="lg:col-span-5 space-y-4">
-                {/* LINE MINI App Quick Bar */}
-                <div
-                  className={`rounded-[24px] border p-4 space-y-3 ${
-                    darkMode
-                      ? 'bg-[#06C755]/10 border-[#06C755]/30 text-slate-100'
-                      : 'bg-[#06C755]/[0.06] border-[#06C755]/30 text-slate-900'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-[#06C755] text-white flex items-center justify-center shrink-0 shadow-sm shadow-[#06C755]/30">
-                        <MessageCircle className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold truncate">LINE MINI App ตรวจสลิป</p>
-                        <p className={`text-[11px] truncate ${textMuted}`}>
-                          {liffState.inClient
-                            ? `เปิดใน LINE แล้ว${liffState.profile?.displayName ? ` (${liffState.profile.displayName})` : ''}`
-                            : lineChannelToken && lineTargetId
-                            ? 'พร้อมแจ้งเตือนผ่าน LINE'
-                            : 'ตั้งค่าเพื่อแจ้งเตือนเข้า LINE'}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab('sync');
-                        setSettingsSection('line');
-                      }}
-                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border shrink-0 cursor-pointer transition-colors ${
-                        darkMode
-                          ? 'bg-slate-900/80 border-slate-700 text-slate-200 hover:bg-slate-800'
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      ตั้งค่า LINE
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={handleLiffQrScan}
-                      className="min-h-[36px] px-3 rounded-xl bg-[#06C755] hover:bg-[#05b34c] active:scale-[0.985] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-[#06C755]/25 transition-all cursor-pointer"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>สแกน QR ผ่านกล้อง LINE</span>
-                    </button>
-
-                    <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={lineAutoNotify}
-                        onChange={(e) => setLineAutoNotify(e.target.checked)}
-                        className="w-4 h-4 rounded accent-[#06C755] cursor-pointer"
-                      />
-                      <span>แจ้งเตือน LINE อัตโนมัติ</span>
-                    </label>
-                  </div>
-                </div>
-
                 <div className={`rounded-[26px] border p-5 ${bgCard}`}>
                   <div className="flex items-center justify-between mb-3.5">
                     <div className="flex items-center gap-2">
