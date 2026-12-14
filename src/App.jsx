@@ -1,0 +1,4679 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  Lock,
+  Unlock,
+  ShieldCheck,
+  ShieldAlert,
+  ScanLine,
+  QrCode,
+  Upload,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Users,
+  History,
+  LayoutDashboard,
+  Settings,
+  Plus,
+  Search,
+  Check,
+  X,
+  AlertTriangle,
+  UserCheck,
+  User,
+  Calendar,
+  Clock,
+  FileText,
+  Tag,
+  RefreshCw,
+  Download,
+  Copy,
+  Cloud,
+  Smartphone,
+  Monitor,
+  Tablet,
+  Trash2,
+  Edit3,
+  ChevronRight,
+  ChevronLeft,
+  ChevronDown,
+  Moon,
+  Sun,
+  KeyRound,
+  CheckCircle2,
+  Wallet,
+  Scale,
+  Eye,
+  EyeOff,
+  Building2,
+  Receipt,
+  Image as ImageIcon,
+  Delete,
+  Keyboard,
+  Grid,
+  Code2,
+  SlidersHorizontal,
+  ArrowRight,
+  Activity,
+  FileSpreadsheet,
+} from 'lucide-react';
+
+const OWNER_NAME = 'กฤตยะ ปั๋นแก้ว';
+const STORAGE_KEY = 'krittaya_private_ledger_v1';
+const DEFAULT_PIN = '000000';
+
+// Ordered by real-world user popularity in Thailand (most used at top)
+const THAI_BANK_LIST = [
+  { code: '004', abbr: 'KBANK', name: 'ธนาคารกสิกรไทย (KBANK)' },
+  { code: '004', abbr: 'MAKE', name: 'MAKE by KBank (ธนาคารกสิกรไทย)' },
+  { code: '014', abbr: 'SCB', name: 'ธนาคารไทยพาณิชย์ (SCB)' },
+  { code: '006', abbr: 'KTB', name: 'ธนาคารกรุงไทย (KTB)' },
+  { code: '002', abbr: 'BBL', name: 'ธนาคารกรุงเทพ (BBL)' },
+  { code: '030', abbr: 'GSB', name: 'ธนาคารออมสิน (GSB)' },
+  { code: '025', abbr: 'BAY', name: 'ธนาคารกรุงศรีอยุธยา (BAY)' },
+  { code: '011', abbr: 'ttb', name: 'ทีเอ็มบีธนชาต (ttb)' },
+  { code: '034', abbr: 'BAAC', name: 'ธนาคารเพื่อการเกษตรและสหกรณ์การเกษตร (ธ.ก.ส.)' },
+  { code: '033', abbr: 'GHB', name: 'ธนาคารอาคารสงเคราะห์ (ธอส.)' },
+  { code: '069', abbr: 'KKP', name: 'ธนาคารเกียรตินาคินภัทร (KKP)' },
+  { code: '024', abbr: 'UOB', name: 'ธนาคารยูโอบี (UOB)' },
+  { code: '022', abbr: 'CIMB', name: 'ธนาคารซีไอเอ็มบี ไทย (CIMB)' },
+  { code: '073', abbr: 'LH', name: 'ธนาคารแลนด์ แอนด์ เฮ้าส์ (LH Bank)' },
+  { code: '067', abbr: 'TISCO', name: 'ธนาคารทิสโก้ (TISCO)' },
+  { code: '066', abbr: 'IBANK', name: 'ธนาคารอิสลามแห่งประเทศไทย (IBANK)' },
+  { code: '071', abbr: 'TCRB', name: 'ธนาคารไทยเครดิต (Thai Credit)' },
+  { code: '070', abbr: 'ICBC', name: 'ธนาคารไอซีบีซี ไทย (ICBC Thai)' },
+  { code: '098', abbr: 'SME', name: 'ธนาคารพัฒนาวิสาหกิจขนาดกลางและขนาดย่อม (SME D Bank)' },
+  { code: '035', abbr: 'EXIM', name: 'ธนาคารเพื่อการส่งออกและนำเข้า (EXIM Bank)' },
+  { code: '017', abbr: 'CITI', name: 'ธนาคารซิตี้แบงก์ (Citibank)' },
+  { code: '020', abbr: 'SCBT', name: 'ธนาคารสแตนดาร์ดชาร์เตอร์ด (SCBT)' },
+  { code: '031', abbr: 'HSBC', name: 'ธนาคารฮ่องกงและเซี่ยงไฮ้ (HSBC)' },
+  { code: '052', abbr: 'BOC', name: 'ธนาคารแห่งประเทศจีน (BOC Thai)' },
+  { code: '018', abbr: 'SMBC', name: 'ธนาคารซูมิโตโม มิตซุย (SMBC)' },
+  { code: '039', abbr: 'MIZUHO', name: 'ธนาคารมิซูโฮ (Mizuho)' },
+  { code: 'TMN', abbr: 'TMN', name: 'ทรูมันนี่ วอลเล็ท (TrueMoney Wallet)' },
+  { code: 'PP', abbr: 'PP', name: 'พร้อมเพย์ (PromptPay)' },
+];
+
+const THAI_BANKS = THAI_BANK_LIST.reduce((acc, b) => {
+  if (!acc[b.code]) acc[b.code] = b.name;
+  return acc;
+}, {});
+
+const THAI_MONTHS_SHORT = [
+  'ม.ค.',
+  'ก.พ.',
+  'มี.ค.',
+  'เม.ย.',
+  'พ.ค.',
+  'มิ.ย.',
+  'ก.ค.',
+  'ส.ค.',
+  'ก.ย.',
+  'ต.ค.',
+  'พ.ย.',
+  'ธ.ค.',
+];
+
+const INITIAL_PEOPLE = {};
+
+const INITIAL_TRANSACTIONS = [];
+
+function formatMoney(num) {
+  const val = Number(num) || 0;
+  return new Intl.NumberFormat('th-TH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(val));
+}
+
+function formatThaiDateLabel(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || 'ไม่ระบุวันที่';
+  const [y, m, d] = isoDate.split('-').map((n) => parseInt(n, 10));
+  const beYear = y < 2400 ? y + 543 : y;
+  const monthName = THAI_MONTHS_SHORT[Math.max(0, Math.min(11, m - 1))] || '';
+  return `${d} ${monthName} ${beYear}`;
+}
+
+function getMonogram(name, nickname) {
+  const src = (nickname || name || '?')
+    .trim()
+    .replace(/^(นาย|นางสาว|นาง|น\.ส\.|MR\.?|MS\.?|MRS\.?)\s*/i, '');
+  if (!src) return '?';
+  const chars = Array.from(src).filter((ch) => !/[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E\s]/.test(ch));
+  return (chars[0] || src[0] || '?').toUpperCase();
+}
+
+function getTodayDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getNowTime() {
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2, '0');
+  const m = String(now.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+function levenshtein(a, b) {
+  const s = (a || '').toLowerCase();
+  const t = (b || '').toLowerCase();
+  const m = s.length;
+  const n = t.length;
+  if (!m) return n;
+  if (!n) return m;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = s[i - 1] === t[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
+}
+
+function stripNamePrefix(rawName) {
+  let s = (rawName || '').trim().replace(/\s+/g, ' ');
+  if (!s) return '';
+  const prefixRe =
+    /^(?:นาย|นางสาว|นาง|น\.ส\.|น\.ส|ด\.ช\.|ด\.ญ\.|เด็กชาย|เด็กหญิง|คุณ|ดร\.|ผศ\.|รศ\.|ศ\.|พ\.ต\.ท\.|พ\.ต\.อ\.|พ\.ต\.ต\.|ร\.ต\.อ\.|ร\.ต\.ท\.|ร\.ต\.ต\.|MR\.?|MRS\.?|MS\.?|MISS|DR\.?|KHUN)(?:\s+|(?=\S))/i;
+  let prev = '';
+  while (s && s !== prev) {
+    prev = s;
+    s = s.replace(prefixRe, '').trim();
+  }
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+function isOwnerName(name) {
+  const n = stripNamePrefix(name);
+  if (!n) return false;
+  if (
+    n === OWNER_NAME ||
+    n === 'กฤตยะ ป' ||
+    n === 'กฤตยะ ป.' ||
+    n.startsWith('กฤตยะ ปั๋น') ||
+    n.startsWith('กฤตยะ ปัน') ||
+    n.startsWith('กฤตยะ ป')
+  ) {
+    return true;
+  }
+  const firstWord = n.split(' ')[0] || '';
+  if (firstWord.length >= 4 && levenshtein(firstWord, 'กฤตยะ') <= 1) {
+    return true;
+  }
+  return false;
+}
+
+function matchKnownPersonName(rawName, knownNames) {
+  const cleaned = stripNamePrefix(rawName);
+  if (!cleaned) return '';
+  if (isOwnerName(cleaned)) return OWNER_NAME;
+  let best = '';
+  let bestRatio = 0;
+  for (const kn of knownNames || []) {
+    const cleanKn = stripNamePrefix(kn);
+    if (!cleanKn || cleanKn === OWNER_NAME) continue;
+    if (cleanKn.toLowerCase() === cleaned.toLowerCase()) return cleanKn;
+    const dist = levenshtein(cleaned, cleanKn);
+    const maxLen = Math.max(cleaned.length, cleanKn.length, 1);
+    const ratio = 1 - dist / maxLen;
+    if (ratio >= 0.72 && ratio > bestRatio) {
+      bestRatio = ratio;
+      best = cleanKn;
+    }
+  }
+  return best || cleaned;
+}
+
+function escapeCsvCell(val) {
+  const s = String(val ?? '');
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+const loadedScripts = {};
+function loadExternalScript(src) {
+  if (loadedScripts[src]) return loadedScripts[src];
+  loadedScripts[src] = new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[src="${src}"]`);
+    if (existing) {
+      resolve();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.crossOrigin = 'anonymous';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Failed to load ' + src));
+    document.head.appendChild(script);
+  });
+  return loadedScripts[src];
+}
+
+function runJsQrOnRegion(img, sx, sy, sw, sh, targetWidth, boostContrast) {
+  const canvas = document.createElement('canvas');
+  const scale = targetWidth / Math.max(sw, 1);
+  const cw = Math.max(64, Math.round(sw * scale));
+  const ch = Math.max(64, Math.round(sh * scale));
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+  const imageData = ctx.getImageData(0, 0, cw, ch);
+
+  if (boostContrast) {
+    const d = imageData.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const bw = gray < 145 ? 0 : 255;
+      d[i] = bw;
+      d[i + 1] = bw;
+      d[i + 2] = bw;
+    }
+  }
+
+  const result = window.jsQR(imageData.data, cw, ch, {
+    inversionAttempts: 'attemptBoth',
+  });
+  return result && result.data ? result.data : null;
+}
+
+async function decodeQRCodeUniversal(dataUrl) {
+  const img = new Image();
+  img.src = dataUrl;
+  await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = reject;
+  });
+
+  if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+    try {
+      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      const barcodes = await detector.detect(img);
+      if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
+        return barcodes[0].rawValue;
+      }
+    } catch {
+      // Fall through to jsQR
+    }
+  }
+
+  if (typeof window !== 'undefined' && !window.jsQR) {
+    await loadExternalScript('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js');
+  }
+  if (typeof window === 'undefined' || !window.jsQR) {
+    throw new Error('JSQR_UNAVAILABLE');
+  }
+
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+
+  const attempts = [
+    [0, 0, w, h, Math.min(w, 1200), false],
+    [w * 0.45, h * 0.35, w * 0.55, h * 0.65, 900, false],
+    [w * 0.45, h * 0.35, w * 0.55, h * 0.65, 900, true],
+    [0, h * 0.45, w, h * 0.55, 1100, false],
+    [0, h * 0.45, w, h * 0.55, 1100, true],
+    [w * 0.5, 0, w * 0.5, h, 900, false],
+    [0, 0, w, h, Math.min(w, 1800), true],
+  ];
+
+  for (const [sx, sy, sw, sh, tw, contrast] of attempts) {
+    const found = runJsQrOnRegion(img, sx, sy, sw, sh, tw, contrast);
+    if (found) return found;
+  }
+  return null;
+}
+
+function normalizeSlipApiResponse(json, fallbackQr) {
+  const d = json?.data || json || {};
+
+  const senderName =
+    d?.sender?.account?.name?.th ||
+    d?.sender?.displayName ||
+    d?.sender?.name ||
+    d?.sender?.account?.name?.en ||
+    d?.senderName ||
+    '';
+
+  const recipientName =
+    d?.receiver?.account?.name?.th ||
+    d?.receiver?.displayName ||
+    d?.receiver?.name ||
+    d?.receiver?.account?.name?.en ||
+    d?.receiverName ||
+    d?.recipientName ||
+    '';
+
+  const rawAmt = typeof d?.amount === 'object' ? d?.amount?.amount : d?.amount;
+  const amount =
+    rawAmt !== undefined && rawAmt !== null && !isNaN(Number(rawAmt))
+      ? String(Number(rawAmt))
+      : '';
+
+  let date = '';
+  let time = '';
+  if (typeof d?.date === 'string' && d.date.includes('T')) {
+    const isoMatch = d.date.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+    if (isoMatch) {
+      date = isoMatch[1];
+      time = isoMatch[2];
+    }
+  }
+  if (!date && typeof d?.transDate === 'string') {
+    const digits = d.transDate.replace(/\D/g, '');
+    if (digits.length === 8) {
+      date = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(d.transDate)) {
+      date = d.transDate;
+    }
+  }
+  if (!time && typeof d?.transTime === 'string' && d.transTime.length >= 5) {
+    time = d.transTime.slice(0, 5);
+  }
+  if (!date && typeof d?.transTimestamp === 'string') {
+    const isoMatch = d.transTimestamp.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+    if (isoMatch) {
+      date = isoMatch[1];
+      time = isoMatch[2];
+    }
+  }
+
+  const bankCode = String(
+    d?.sendingBank || d?.sender?.bank?.id || fallbackQr?.bankCode || ''
+  ).padStart(3, '0');
+  const bankName =
+    (bankCode !== '000' && THAI_BANKS[bankCode]) ||
+    d?.sender?.bank?.name ||
+    d?.bankName ||
+    fallbackQr?.bankName ||
+    '';
+
+  const qrRef = d?.transRef || d?.ref || d?.transactionRef || fallbackQr?.refId || '';
+
+  return {
+    senderName: String(senderName || '').trim(),
+    recipientName: String(recipientName || '').trim(),
+    amount,
+    date,
+    time,
+    bankName: String(bankName || '').trim(),
+    qrRef: String(qrRef || '').trim(),
+    rawJson: d,
+  };
+}
+
+async function verifySlipViaApi({ provider, apiUrl, apiKey, rawQr, parsedQr }) {
+  const key = (apiKey || '').trim();
+  const customUrl = (apiUrl || '').trim();
+
+  if (provider === 'easyslip') {
+    if (!key) throw new Error('กรุณาระบุ EasySlip Access Token ในหน้า ตั้งค่า');
+    const url = `https://developer.easyslip.com/api/v1/verify?payload=${encodeURIComponent(rawQr)}`;
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      const json = await res.json();
+      if (!res.ok || (json.status && json.status !== 200)) {
+        throw new Error(json?.message || `EasySlip API Error (${res.status})`);
+      }
+      return normalizeSlipApiResponse(json, parsedQr);
+    } catch (err) {
+      throw new Error(
+        err?.message || 'เชื่อมต่อ EasySlip ไม่สำเร็จ (อาจติด CORS — แนะนำใช้เซิร์ฟเวอร์ Python ในแพ็กเกจ)'
+      );
+    }
+  }
+
+  if (provider === 'slipok') {
+    if (!customUrl.startsWith('https://')) {
+      throw new Error('กรุณาระบุ SlipOK API URL (พร้อม Branch ID) ในหน้า ตั้งค่า');
+    }
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (key) headers['x-authorization'] = key;
+      const res = await fetch(customUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ data: rawQr, log: false }),
+      });
+      const json = await res.json();
+      if (!res.ok || json.success === false) {
+        throw new Error(json?.message || `SlipOK API Error (${res.status})`);
+      }
+      return normalizeSlipApiResponse(json, parsedQr);
+    } catch (err) {
+      throw new Error(err?.message || 'เชื่อมต่อ SlipOK ไม่สำเร็จ กรุณาตรวจสอบ API URL และ Key');
+    }
+  }
+
+  if (!customUrl.startsWith('https://')) {
+    throw new Error('กรุณาระบุ HTTPS Endpoint ของ API ตรวจสลิปในหน้า ตั้งค่า');
+  }
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (key) {
+      headers['Authorization'] = `Bearer ${key}`;
+      headers['x-authorization'] = key;
+    }
+    const res = await fetch(customUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        payload: rawQr,
+        data: rawQr,
+        transRef: parsedQr?.refId || '',
+        bankCode: parsedQr?.bankCode || '',
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json?.message || `API Error (${res.status})`);
+    }
+    return normalizeSlipApiResponse(json, parsedQr);
+  } catch (err) {
+    throw new Error(err?.message || 'เชื่อมต่อ Custom Bank API ไม่สำเร็จ');
+  }
+}
+
+// Parse Thai Bank Mini-QR / PromptPay EMVCo payload
+function parseThaiSlipQR(rawText) {
+  if (!rawText || typeof rawText !== 'string') return null;
+  const cleaned = rawText.trim();
+  let bankCode = '';
+  let refId = '';
+  let amount = '';
+
+  try {
+    let idx = 0;
+    const tags = {};
+    while (idx + 4 <= cleaned.length) {
+      const tag = cleaned.slice(idx, idx + 2);
+      const len = parseInt(cleaned.slice(idx + 2, idx + 4), 10);
+      if (isNaN(len) || len < 0 || idx + 4 + len > cleaned.length) break;
+      tags[tag] = cleaned.slice(idx + 4, idx + 4 + len);
+      idx += 4 + len;
+    }
+
+    if (tags['00'] && tags['00'].length > 8) {
+      let sIdx = 0;
+      const sub = {};
+      const sVal = tags['00'];
+      while (sIdx + 4 <= sVal.length) {
+        const st = sVal.slice(sIdx, sIdx + 2);
+        const sl = parseInt(sVal.slice(sIdx + 2, sIdx + 4), 10);
+        if (isNaN(sl) || sl < 0 || sIdx + 4 + sl > sVal.length) break;
+        sub[st] = sVal.slice(sIdx + 4, sIdx + 4 + sl);
+        sIdx += 4 + sl;
+      }
+      if (sub['01']) bankCode = sub['01'];
+      if (sub['02']) refId = sub['02'];
+    }
+
+    if (tags['54'] && !isNaN(parseFloat(tags['54']))) {
+      amount = String(parseFloat(tags['54']));
+    }
+  } catch {
+    // Fallback below
+  }
+
+  return {
+    raw: cleaned,
+    bankCode,
+    bankName: THAI_BANKS[bankCode] || (bankCode ? `รหัสธนาคาร ${bankCode}` : ''),
+    refId: refId || cleaned.slice(0, 24),
+    amount,
+  };
+}
+
+function getTxDelta(tx) {
+  const amt = Number(tx.amount) || 0;
+  if (tx.type === 'transfer_out' || tx.type === 'debt_they_owe') return amt;
+  if (tx.type === 'transfer_in' || tx.type === 'debt_i_owe') return -amt;
+  return 0;
+}
+
+function getTypeMeta(type, isProxy) {
+  switch (type) {
+    case 'transfer_out':
+      return {
+        label: isProxy ? 'โอนออก (โอนแทน)' : 'โอนออก',
+        short: 'โอนให้',
+        direction: 'out',
+      };
+    case 'transfer_in':
+      return {
+        label: isProxy ? 'โอนเข้า (บัญชีโอนแทน)' : 'โอนเข้า',
+        short: 'รับโอน',
+        direction: 'in',
+      };
+    case 'debt_they_owe':
+      return {
+        label: 'บันทึกติดหนี้ (เขาติดเรา)',
+        short: 'เขาติดเรา',
+        direction: 'out',
+      };
+    case 'debt_i_owe':
+      return {
+        label: 'บันทึกติดหนี้ (เราติดเขา)',
+        short: 'เราติดเขา',
+        direction: 'in',
+      };
+    default:
+      return { label: 'รายการ', short: 'รายการ', direction: 'out' };
+  }
+}
+
+// Architectural Motion & Surface CSS (Emil Kowalski timing, GPU-only transform/opacity, prefers-reduced-motion)
+const MOTION_STYLES = `
+  @keyframes ledgerViewEnter {
+    from { opacity: 0; transform: translateY(7px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes ledgerModalEnter {
+    from { opacity: 0; transform: scale(0.965) translateY(8px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+  @keyframes ledgerBackdropEnter {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes ledgerToastEnter {
+    from { opacity: 0; transform: translate(-50%, -12px) scale(0.96); }
+    to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  }
+  @keyframes ledgerDropdownEnter {
+    from { opacity: 0; transform: translateY(-4px) scale(0.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes pinShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-7px); }
+    40% { transform: translateX(6px); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(3px); }
+  }
+  @keyframes scanSweep {
+    0% { transform: translateY(0%); opacity: 0.15; }
+    50% { opacity: 0.95; }
+    100% { transform: translateY(100%); opacity: 0.15; }
+  }
+  .anim-view {
+    animation: ledgerViewEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .anim-stagger-1 {
+    animation: ledgerViewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+  }
+  .anim-stagger-2 {
+    animation: ledgerViewEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+  }
+  .anim-modal {
+    animation: ledgerModalEnter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .anim-backdrop {
+    animation: ledgerBackdropEnter 150ms ease-out both;
+  }
+  .anim-toast {
+    animation: ledgerToastEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .anim-dropdown {
+    animation: ledgerDropdownEnter 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .anim-pin-shake {
+    animation: pinShake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  }
+  .anim-scan-line {
+    animation: scanSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
+  }
+  .notch-pill {
+    transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .vault-grid-light {
+    background-image: radial-gradient(rgba(24, 24, 27, 0.09) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .vault-grid-dark {
+    background-image: radial-gradient(rgba(244, 244, 245, 0.08) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .vault-hero-grid {
+    background-image: linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+  .bar-fill {
+    transition: width 360ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .anim-view, .anim-stagger-1, .anim-stagger-2, .anim-modal, .anim-backdrop,
+    .anim-toast, .anim-dropdown, .anim-pin-shake, .anim-scan-line {
+      animation: none !important;
+    }
+    .notch-pill, .bar-fill {
+      transition-duration: 0.01ms !important;
+    }
+  }
+`;
+
+export default function App() {
+  const [darkMode, setDarkMode] = useState(false);
+  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [adminPin, setAdminPin] = useState(DEFAULT_PIN);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [pinShakeKey, setPinShakeKey] = useState(0);
+  const [pinMode, setPinMode] = useState('keypad'); // 'keypad' | 'keyboard'
+  const [showPinValue, setShowPinValue] = useState(false);
+
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [dashboardSubTab, setDashboardSubTab] = useState('exposure');
+  const [settingsSection, setSettingsSection] = useState(null);
+  const [transactions, setTransactions] = useState(INITIAL_TRANSACTIONS);
+  const [peopleMap, setPeopleMap] = useState(INITIAL_PEOPLE);
+
+  const [selectedPerson, setSelectedPerson] = useState(null);
+  const [editingPerson, setEditingPerson] = useState(null);
+
+  const [peopleSearch, setPeopleSearch] = useState('');
+  const [peopleFilter, setPeopleFilter] = useState('all');
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyFilter, setHistoryFilter] = useState('all');
+  const [historyPersonFilter, setHistoryPersonFilter] = useState('all');
+
+  const [toast, setToast] = useState(null);
+
+  // Bank Dropdown state
+  const [bankDropdownOpen, setBankDropdownOpen] = useState(false);
+  const [bankSearch, setBankSearch] = useState('');
+  const bankDropdownRef = useRef(null);
+  const [activeSuggestField, setActiveSuggestField] = useState(null);
+
+  // Manual Debt Modal
+  const [showDebtModal, setShowDebtModal] = useState(false);
+  const [debtForm, setDebtForm] = useState({
+    mode: 'debt_they_owe',
+    personName: '',
+    nickname: '',
+    amount: '',
+    date: getTodayDate(),
+    time: getNowTime(),
+    note: '',
+  });
+
+  // Slip Scanner & Transfer Form state
+  const [slipForm, setSlipForm] = useState({
+    direction: 'transfer_out',
+    senderName: OWNER_NAME,
+    recipientName: '',
+    amount: '',
+    date: getTodayDate(),
+    time: getNowTime(),
+    nickname: '',
+    note: '',
+    bankName: '',
+    qrRef: '',
+    qrStatus: 'idle',
+    qrRaw: '',
+    slipPreview: '',
+    isProxyConfirmed: false,
+  });
+  const fileInputRef = useRef(null);
+
+  const [viewingTx, setViewingTx] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [showRawJson, setShowRawJson] = useState(false);
+
+  // Sync & Slip API settings
+  const [cloudUrl, setCloudUrl] = useState('');
+  const [slipApiProvider, setSlipApiProvider] = useState('slipok');
+  const [slipApiUrl, setSlipApiUrl] = useState('');
+  const [slipApiKey, setSlipApiKey] = useState('');
+  const [apiVerifyStatus, setApiVerifyStatus] = useState('idle');
+  const [apiVerifyMessage, setApiVerifyMessage] = useState('');
+  const [lastApiJson, setLastApiJson] = useState(null);
+
+  const [cloudStatus, setCloudStatus] = useState('');
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncCodeInput, setSyncCodeInput] = useState('');
+  const [newPinForm, setNewPinForm] = useState({ current: '', next: '', confirm: '' });
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+  const [isStandalonePwa, setIsStandalonePwa] = useState(false);
+
+  useEffect(() => {
+    const standalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.navigator?.standalone === true;
+    setIsStandalonePwa(Boolean(standalone));
+
+    const handleBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!deferredInstallPrompt) {
+      showToastMessage('บน iPhone/iPad กดปุ่ม แชร์ ใน Safari แล้วเลือก "เพิ่มไปยังหน้าจอโฮม"', 'neutral');
+      return;
+    }
+    try {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice && choice.outcome === 'accepted') {
+        showToastMessage('กำลังติดตั้งไอคอนลงบนหน้าจอโฮม...', 'success');
+      }
+      setDeferredInstallPrompt(null);
+    } catch {
+      showToastMessage('ไม่สามารถเปิดหน้าต่างติดตั้งอัตโนมัติได้ กรุณาเพิ่มผ่านเมนูเบราว์เซอร์', 'error');
+    }
+  };
+
+  // Close bank dropdown on outside click
+  useEffect(() => {
+    if (!bankDropdownOpen) return;
+    const handleClickOutside = (e) => {
+      if (bankDropdownRef.current && !bankDropdownRef.current.contains(e.target)) {
+        setBankDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [bankDropdownOpen]);
+
+  // Escape key closes active modal or dropdown
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      if (deleteTarget) setDeleteTarget(null);
+      else if (viewingTx) setViewingTx(null);
+      else if (editingPerson) setEditingPerson(null);
+      else if (showDebtModal) setShowDebtModal(false);
+      else if (bankDropdownOpen) setBankDropdownOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [deleteTarget, viewingTx, editingPerson, showDebtModal, bankDropdownOpen]);
+
+  // Load persisted data safely
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed.transactions)) {
+          setTransactions(
+            parsed.transactions.map((tx) => ({
+              ...tx,
+              personName: stripNamePrefix(tx.personName || ''),
+              senderName: isOwnerName(tx.senderName)
+                ? OWNER_NAME
+                : stripNamePrefix(tx.senderName || ''),
+              recipientName: isOwnerName(tx.recipientName)
+                ? OWNER_NAME
+                : stripNamePrefix(tx.recipientName || ''),
+            }))
+          );
+        }
+        if (parsed.peopleMap && typeof parsed.peopleMap === 'object') {
+          const mergedPeople = {};
+          Object.values(parsed.peopleMap).forEach((p) => {
+            const cleanName = stripNamePrefix(p?.name || '');
+            if (!cleanName || cleanName === OWNER_NAME) return;
+            const prevP = mergedPeople[cleanName];
+            mergedPeople[cleanName] = {
+              name: cleanName,
+              nickname: p?.nickname || prevP?.nickname || '',
+              note: p?.note || prevP?.note || '',
+            };
+          });
+          setPeopleMap(mergedPeople);
+        }
+        if (typeof parsed.adminPin === 'string' && parsed.adminPin.length >= 4) {
+          setAdminPin(parsed.adminPin);
+        }
+        if (typeof parsed.darkMode === 'boolean') setDarkMode(parsed.darkMode);
+        if (typeof parsed.cloudUrl === 'string') setCloudUrl(parsed.cloudUrl);
+        if (typeof parsed.slipApiProvider === 'string') setSlipApiProvider(parsed.slipApiProvider);
+        if (typeof parsed.slipApiUrl === 'string') setSlipApiUrl(parsed.slipApiUrl);
+        if (typeof parsed.slipApiKey === 'string') setSlipApiKey(parsed.slipApiKey);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  // Save data safely
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          owner: OWNER_NAME,
+          transactions,
+          peopleMap,
+          adminPin,
+          darkMode,
+          cloudUrl,
+          slipApiProvider,
+          slipApiUrl,
+          slipApiKey,
+          updatedAt: Date.now(),
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [transactions, peopleMap, adminPin, darkMode, cloudUrl, slipApiProvider, slipApiUrl, slipApiKey]);
+
+  const showToastMessage = (message, tone = 'neutral') => {
+    setToast({ message, tone, id: Date.now() });
+  };
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Filtered Thai banks for dropdown
+  const filteredThaiBanks = useMemo(() => {
+    const q = bankSearch.trim().toLowerCase();
+    if (!q) return THAI_BANK_LIST;
+    return THAI_BANK_LIST.filter(
+      (b) =>
+        b.name.toLowerCase().includes(q) ||
+        b.abbr.toLowerCase().includes(q) ||
+        b.code.toLowerCase().includes(q)
+    );
+  }, [bankSearch]);
+
+  // Compute per-person ledger & overall summary
+  const ledgerSummary = useMemo(() => {
+    const map = {};
+
+    Object.values(peopleMap).forEach((p) => {
+      const cleanName = stripNamePrefix(p.name);
+      if (!cleanName || cleanName === OWNER_NAME) return;
+      const existing = map[cleanName];
+      map[cleanName] = {
+        name: cleanName,
+        nickname: p.nickname || existing?.nickname || '',
+        note: p.note || existing?.note || '',
+        netBalance: 0,
+        totalOut: 0,
+        totalIn: 0,
+        txCount: 0,
+        lastDate: '',
+        transactions: [],
+      };
+    });
+
+    const sortedTxs = [...transactions].sort((a, b) => {
+      const dtA = `${a.date} ${a.time}`;
+      const dtB = `${b.date} ${b.time}`;
+      if (dtA !== dtB) return dtB.localeCompare(dtA);
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+
+    sortedTxs.forEach((tx) => {
+      const name = stripNamePrefix(tx.personName || '');
+      if (!name || name === OWNER_NAME) return;
+
+      if (!map[name]) {
+        map[name] = {
+          name,
+          nickname: tx.nickname || '',
+          note: '',
+          netBalance: 0,
+          totalOut: 0,
+          totalIn: 0,
+          txCount: 0,
+          lastDate: '',
+          transactions: [],
+        };
+      }
+
+      const entry = map[name];
+      entry.netBalance += getTxDelta(tx);
+      if (tx.type === 'transfer_out') entry.totalOut += Number(tx.amount) || 0;
+      if (tx.type === 'transfer_in') entry.totalIn += Number(tx.amount) || 0;
+      entry.txCount += 1;
+      entry.transactions.push(tx);
+
+      const txDateStr = `${tx.date} ${tx.time}`;
+      if (!entry.lastDate || txDateStr > entry.lastDate) entry.lastDate = txDateStr;
+      if (!entry.nickname && tx.nickname) entry.nickname = tx.nickname;
+    });
+
+    const peopleList = Object.values(map).sort((a, b) => {
+      const absDiff = Math.abs(b.netBalance) - Math.abs(a.netBalance);
+      if (absDiff !== 0) return absDiff;
+      return b.lastDate.localeCompare(a.lastDate);
+    });
+
+    let totalReceivable = 0;
+    let totalPayable = 0;
+    let peopleOwingMe = 0;
+    let peopleIOwe = 0;
+    let settledCount = 0;
+
+    peopleList.forEach((p) => {
+      if (p.netBalance > 0) {
+        totalReceivable += p.netBalance;
+        peopleOwingMe += 1;
+      } else if (p.netBalance < 0) {
+        totalPayable += Math.abs(p.netBalance);
+        peopleIOwe += 1;
+      } else {
+        settledCount += 1;
+      }
+    });
+
+    const totalVolume = totalReceivable + totalPayable;
+    const receivableRatio = totalVolume > 0 ? Math.round((totalReceivable / totalVolume) * 100) : 50;
+    const maxAbsBalance = peopleList.reduce((acc, p) => Math.max(acc, Math.abs(p.netBalance)), 0);
+
+    return {
+      peopleList,
+      peopleByName: map,
+      sortedTxs,
+      totalReceivable,
+      totalPayable,
+      netPosition: totalReceivable - totalPayable,
+      peopleOwingMe,
+      peopleIOwe,
+      settledCount,
+      receivableRatio,
+      maxAbsBalance,
+    };
+  }, [transactions, peopleMap]);
+
+  const filteredPeople = useMemo(() => {
+    const q = peopleSearch.trim().toLowerCase();
+    return ledgerSummary.peopleList.filter((p) => {
+      if (peopleFilter === 'owed_to_me' && p.netBalance <= 0) return false;
+      if (peopleFilter === 'i_owe' && p.netBalance >= 0) return false;
+      if (peopleFilter === 'settled' && p.netBalance !== 0) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.nickname || '').toLowerCase().includes(q) ||
+        (p.note || '').toLowerCase().includes(q)
+      );
+    });
+  }, [ledgerSummary.peopleList, peopleSearch, peopleFilter]);
+
+  const filteredHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return ledgerSummary.sortedTxs.filter((tx) => {
+      if (historyPersonFilter !== 'all' && tx.personName !== historyPersonFilter) return false;
+      if (historyFilter === 'transfer_out' && tx.type !== 'transfer_out') return false;
+      if (historyFilter === 'transfer_in' && tx.type !== 'transfer_in') return false;
+      if (historyFilter === 'debt' && tx.type !== 'debt_they_owe' && tx.type !== 'debt_i_owe') {
+        return false;
+      }
+      if (historyFilter === 'proxy' && !tx.isProxy) return false;
+      if (!q) return true;
+      return (
+        (tx.personName || '').toLowerCase().includes(q) ||
+        (tx.nickname || '').toLowerCase().includes(q) ||
+        (tx.note || '').toLowerCase().includes(q) ||
+        (tx.qrRef || '').toLowerCase().includes(q) ||
+        (tx.bankName || '').toLowerCase().includes(q) ||
+        (tx.proxyAccountName || '').toLowerCase().includes(q)
+      );
+    });
+  }, [ledgerSummary.sortedTxs, historySearch, historyFilter, historyPersonFilter]);
+
+  // Group filtered history by date for crisp timeline headers
+  const groupedHistory = useMemo(() => {
+    const groups = [];
+    const byDate = {};
+    filteredHistory.forEach((tx) => {
+      const key = tx.date || 'unknown';
+      if (!byDate[key]) {
+        byDate[key] = { date: key, label: formatThaiDateLabel(key), items: [] };
+        groups.push(byDate[key]);
+      }
+      byDate[key].items.push(tx);
+    });
+    return groups;
+  }, [filteredHistory]);
+
+  const attemptUnlockWithPin = (candidate) => {
+    if (candidate === adminPin) {
+      setIsUnlocked(true);
+      setPinInput('');
+      setPinError('');
+    } else {
+      setPinError('รหัสผ่าน Admin ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+      setPinShakeKey((k) => k + 1);
+      if (pinMode === 'keypad') {
+        setTimeout(() => setPinInput(''), 260);
+      }
+    }
+  };
+
+  const handleUnlock = (e) => {
+    e.preventDefault();
+    attemptUnlockWithPin(pinInput);
+  };
+
+  const handleKeypadDigit = (digit) => {
+    setPinError('');
+    const maxLen = Math.max(adminPin.length, 6);
+    if (pinInput.length >= maxLen) return;
+    const next = pinInput + digit;
+    setPinInput(next);
+    if (next.length === adminPin.length) {
+      setTimeout(() => attemptUnlockWithPin(next), 90);
+    }
+  };
+
+  const handleKeypadBackspace = () => {
+    setPinError('');
+    setPinInput((prev) => prev.slice(0, -1));
+  };
+
+  const handleSlipDirectionChange = (dir) => {
+    setSlipForm((prev) => ({
+      ...prev,
+      direction: dir,
+      senderName:
+        dir === 'transfer_out'
+          ? OWNER_NAME
+          : prev.recipientName === OWNER_NAME
+          ? ''
+          : prev.recipientName,
+      recipientName:
+        dir === 'transfer_in'
+          ? OWNER_NAME
+          : prev.senderName === OWNER_NAME
+          ? ''
+          : prev.senderName,
+      isProxyConfirmed: false,
+    }));
+  };
+
+  const handleSlipCounterpartyChange = (field, value) => {
+    const existing = ledgerSummary.peopleByName[stripNamePrefix(value)];
+    setSlipForm((prev) => ({
+      ...prev,
+      [field]: value,
+      nickname: existing && existing.nickname ? existing.nickname : prev.nickname,
+      isProxyConfirmed: false,
+    }));
+  };
+
+  const applyVerifiedBankData = (verified) => {
+    const knownNames = Object.keys(ledgerSummary.peopleByName);
+    const rawSender = verified.senderName || '';
+    const rawRecipient = verified.recipientName || '';
+
+    let nextDir = slipForm.direction;
+    let finalSender = rawSender;
+    let finalRecipient = rawRecipient;
+
+    if (isOwnerName(rawSender)) {
+      nextDir = 'transfer_out';
+      finalSender = OWNER_NAME;
+      finalRecipient = matchKnownPersonName(rawRecipient, knownNames);
+    } else if (isOwnerName(rawRecipient)) {
+      nextDir = 'transfer_in';
+      finalSender = matchKnownPersonName(rawSender, knownNames);
+      finalRecipient = OWNER_NAME;
+    } else if (rawSender || rawRecipient) {
+      finalSender = matchKnownPersonName(rawSender, knownNames);
+      finalRecipient = matchKnownPersonName(rawRecipient, knownNames);
+    }
+
+    const counterparty = nextDir === 'transfer_out' ? finalRecipient : finalSender;
+    const existingPerson = ledgerSummary.peopleByName[(counterparty || '').trim()];
+
+    setSlipForm((prev) => ({
+      ...prev,
+      direction: nextDir,
+      senderName: finalSender || prev.senderName,
+      recipientName: finalRecipient || prev.recipientName,
+      nickname: existingPerson?.nickname || prev.nickname,
+      amount: verified.amount || prev.amount,
+      date: verified.date || prev.date,
+      time: verified.time || prev.time,
+      bankName: verified.bankName || prev.bankName,
+      qrRef: verified.qrRef || prev.qrRef,
+      isProxyConfirmed: false,
+    }));
+    setLastApiJson(verified.rawJson || null);
+  };
+
+  const runSlipApiVerification = async (rawQrOverride, parsedQrOverride) => {
+    const rawQr = rawQrOverride || slipForm.qrRaw;
+    if (!rawQr) {
+      showToastMessage('ไม่พบข้อมูล QR Code กรุณาแนบภาพสลิปที่มี QR', 'error');
+      return;
+    }
+    const parsedQr = parsedQrOverride || parseThaiSlipQR(rawQr);
+
+    const hasConfig =
+      (slipApiProvider === 'easyslip' && slipApiKey.trim().length > 0) ||
+      (slipApiProvider !== 'easyslip' && slipApiUrl.trim().startsWith('https://'));
+
+    if (!hasConfig) {
+      setApiVerifyStatus('no_config');
+      setApiVerifyMessage(
+        'อ่าน QR ได้รหัสอ้างอิงแล้ว ตั้งค่า API Key (SlipOK / EasySlip / Bank API) ในหน้า ตั้งค่า เพื่อดึงชื่อและยอดจากธนาคารโดยตรง'
+      );
+      return;
+    }
+
+    setApiVerifyStatus('verifying');
+    setApiVerifyMessage('กำลังส่งรหัส QR ตรวจสอบกับ API ธนาคาร...');
+    try {
+      const verified = await verifySlipViaApi({
+        provider: slipApiProvider,
+        apiUrl: slipApiUrl,
+        apiKey: slipApiKey,
+        rawQr,
+        parsedQr,
+      });
+      applyVerifiedBankData(verified);
+      setApiVerifyStatus('verified');
+      setApiVerifyMessage('ยืนยันสลิปจากข้อมูลธนาคารโดยตรงสำเร็จ (ชื่อ ยอด และเวลาตรง 100%)');
+      showToastMessage('ดึงข้อมูลสลิปจากธนาคารผ่าน API สำเร็จ', 'success');
+    } catch (err) {
+      setApiVerifyStatus('error');
+      setApiVerifyMessage(
+        err?.message || 'ไม่สามารถเชื่อมต่อ API ตรวจสลิปได้ กรุณาตรวจสอบ Key หรือ CORS'
+      );
+      showToastMessage('ตรวจสลิปผ่าน API ไม่สำเร็จ กรุณาตรวจสอบการตั้งค่า API', 'error');
+    }
+  };
+
+  const handleSlipImageUpload = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const dataUrl = ev.target.result;
+      setSlipForm((prev) => ({
+        ...prev,
+        slipPreview: dataUrl,
+        qrStatus: 'scanning',
+        qrRaw: '',
+        qrRef: '',
+        bankName: '',
+        isProxyConfirmed: false,
+      }));
+      setApiVerifyStatus('idle');
+      setApiVerifyMessage('');
+      setLastApiJson(null);
+      setShowRawJson(false);
+
+      try {
+        const rawQr = await decodeQRCodeUniversal(dataUrl);
+        if (rawQr) {
+          const parsed = parseThaiSlipQR(rawQr);
+          setSlipForm((prev) => ({
+            ...prev,
+            qrStatus: 'success',
+            qrRaw: parsed.raw,
+            qrRef: parsed.refId || prev.qrRef,
+            bankName: parsed.bankName || prev.bankName,
+            amount: parsed.amount || prev.amount,
+          }));
+          showToastMessage('อ่าน QR Code บนสลิปสำเร็จ กำลังตรวจสอบผ่าน API...', 'success');
+          await runSlipApiVerification(parsed.raw, parsed);
+        } else {
+          setSlipForm((prev) => ({
+            ...prev,
+            qrStatus: 'not_found',
+          }));
+          setApiVerifyStatus('idle');
+          showToastMessage('ไม่พบ QR Code บนภาพสลิป กรุณาใช้ภาพสลิปต้นฉบับที่ชัดเจน', 'error');
+        }
+      } catch {
+        setSlipForm((prev) => ({
+          ...prev,
+          qrStatus: 'unsupported',
+        }));
+        showToastMessage('โหลดตัวอ่าน QR ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต', 'error');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+
+  const simulateBankApiResponse = () => {
+    const simulatedJson = {
+      data: {
+        transRef: slipForm.qrRef || '0463465o9e833q7j5tfX',
+        sendingBank: '004',
+        receivingBank: '004',
+        transDate: '20261212',
+        transTime: '22:34:00',
+        amount: 200,
+        sender: {
+          displayName: 'นาย กฤตยะ ปั๋นแก้ว',
+          bank: { id: '004', name: 'ธนาคารกสิกรไทย (KBANK)' },
+        },
+        receiver: {
+          displayName: 'น.ส. พัชรินทร์ จิตนาน',
+          bank: { id: '004', name: 'ธนาคารกสิกรไทย (KBANK)' },
+        },
+      },
+    };
+    const verified = normalizeSlipApiResponse(simulatedJson, parseThaiSlipQR(slipForm.qrRaw));
+    applyVerifiedBankData(verified);
+    setApiVerifyStatus('verified');
+    setApiVerifyMessage('จำลองการรับ JSON จาก API ธนาคารสำเร็จ (เมื่อใส่ API Key จริงจะดึงแบบนี้ทันที)');
+    showToastMessage('ดึงข้อมูลจาก JSON ธนาคารเข้าฟอร์มแล้ว', 'success');
+  };
+
+  const slipOwnerCheck = useMemo(() => {
+    if (slipForm.direction === 'transfer_in') {
+      const target = slipForm.recipientName.trim();
+      const matchesOwner = isOwnerName(target);
+      return {
+        matchesOwner,
+        needsProxy: target.length > 0 && !matchesOwner,
+        proxyAccount: matchesOwner ? '' : target,
+        counterparty: stripNamePrefix(slipForm.senderName),
+      };
+    } else {
+      const source = slipForm.senderName.trim();
+      const matchesOwner = isOwnerName(source);
+      return {
+        matchesOwner,
+        needsProxy: source.length > 0 && !matchesOwner,
+        proxyAccount: matchesOwner ? '' : source,
+        counterparty: stripNamePrefix(slipForm.recipientName),
+      };
+    }
+  }, [slipForm.direction, slipForm.senderName, slipForm.recipientName]);
+
+  const slipImpactPreview = useMemo(() => {
+    const person = slipOwnerCheck.counterparty;
+    const amt = parseFloat(slipForm.amount);
+    if (!person || isNaN(amt) || amt <= 0) return null;
+
+    const currentBal = ledgerSummary.peopleByName[person]?.netBalance || 0;
+    const delta = slipForm.direction === 'transfer_out' ? amt : -amt;
+    const nextBal = currentBal + delta;
+
+    let explanation = '';
+    if (slipForm.direction === 'transfer_out') {
+      if (currentBal < 0) {
+        if (nextBal < 0) {
+          explanation = `หักออกจากยอดที่เราติดอยู่ ${formatMoney(amt)} บาท`;
+        } else if (nextBal === 0) {
+          explanation = 'หักยอดที่เราติดอยู่จนครบ เคลียร์หนี้เป็น 0.00 บาท';
+        } else {
+          explanation = `ล้างยอดที่เราติด ${formatMoney(Math.abs(currentBal))} บาท และเพิ่มเป็นต้องได้คืน ${formatMoney(nextBal)} บาท`;
+        }
+      } else {
+        explanation = `ไม่มีหนี้ค้างที่ต้องจ่าย จึงเพิ่มเป็นยอดต้องได้คืน +${formatMoney(amt)} บาท`;
+      }
+    } else {
+      if (currentBal > 0) {
+        if (nextBal > 0) {
+          explanation = `หักออกจากยอดที่ ${person} ติดอยู่ ${formatMoney(amt)} บาท`;
+        } else if (nextBal === 0) {
+          explanation = `${person} โอนคืนครบตามยอดแล้ว`;
+        } else {
+          explanation = `หักหนี้ที่ติดจนหมด และเหลือเป็นยอดที่เราติดกลับ ${formatMoney(Math.abs(nextBal))} บาท`;
+        }
+      } else {
+        explanation = `บันทึกยอดโอนเข้า เพิ่มยอดที่เราติด ${person} เป็น ${formatMoney(Math.abs(nextBal))} บาท`;
+      }
+    }
+
+    return { person, currentBal, nextBal, explanation };
+  }, [slipOwnerCheck.counterparty, slipForm.amount, slipForm.direction, ledgerSummary.peopleByName]);
+
+  const handleSaveSlip = (e) => {
+    e.preventDefault();
+    const person = slipOwnerCheck.counterparty;
+    const amt = parseFloat(slipForm.amount);
+
+    if (!person) {
+      showToastMessage('กรุณาระบุชื่อคู่รายการ (ผู้โอน หรือ ปลายทาง)', 'error');
+      return;
+    }
+    if (isOwnerName(person)) {
+      showToastMessage(`ชื่อคู่รายการต้องไม่ใช่ชื่อเจ้าของ (${OWNER_NAME})`, 'error');
+      return;
+    }
+    if (isNaN(amt) || amt <= 0) {
+      showToastMessage('กรุณาระบุจำนวนเงินที่มากกว่า 0', 'error');
+      return;
+    }
+    if (slipOwnerCheck.needsProxy && !slipForm.isProxyConfirmed) {
+      showToastMessage('ชื่อบัญชีไม่ตรงกับ กฤตยะ ปั๋นแก้ว กรุณากดยืนยันปุ่ม "บัญชีนี้โอนแทนให้"', 'error');
+      return;
+    }
+
+    const newTx = {
+      id: `tx-${Date.now()}`,
+      type: slipForm.direction,
+      personName: person,
+      senderName: isOwnerName(slipForm.senderName)
+        ? OWNER_NAME
+        : stripNamePrefix(slipForm.senderName) || OWNER_NAME,
+      recipientName: isOwnerName(slipForm.recipientName)
+        ? OWNER_NAME
+        : stripNamePrefix(slipForm.recipientName) || OWNER_NAME,
+      amount: amt,
+      date: slipForm.date || getTodayDate(),
+      time: slipForm.time || getNowTime(),
+      nickname: slipForm.nickname.trim(),
+      note: slipForm.note.trim(),
+      isProxy: slipOwnerCheck.needsProxy && slipForm.isProxyConfirmed,
+      proxyAccountName: slipOwnerCheck.needsProxy ? slipOwnerCheck.proxyAccount : '',
+      qrRef: slipForm.qrRef.trim(),
+      bankName: slipForm.bankName.trim(),
+      slipPreview: slipForm.slipPreview,
+      createdAt: Date.now(),
+    };
+
+    setTransactions((prev) => [newTx, ...prev]);
+
+    setPeopleMap((prev) => {
+      const existing = prev[person] || { name: person, nickname: '', note: '' };
+      return {
+        ...prev,
+        [person]: {
+          name: person,
+          nickname: slipForm.nickname.trim() || existing.nickname,
+          note: existing.note,
+        },
+      };
+    });
+
+    setSlipForm({
+      direction: 'transfer_out',
+      senderName: OWNER_NAME,
+      recipientName: '',
+      amount: '',
+      date: getTodayDate(),
+      time: getNowTime(),
+      nickname: '',
+      note: '',
+      bankName: '',
+      qrRef: '',
+      qrStatus: 'idle',
+      qrRaw: '',
+      slipPreview: '',
+      isProxyConfirmed: false,
+    });
+    setApiVerifyStatus('idle');
+    setApiVerifyMessage('');
+    setLastApiJson(null);
+    setShowRawJson(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+
+    showToastMessage(`บันทึกรายการของ ${person} เรียบร้อยแล้ว`, 'success');
+    setActiveTab('history');
+  };
+
+  const handleSaveManualDebt = (e) => {
+    e.preventDefault();
+    const person = stripNamePrefix(debtForm.personName);
+    const amt = parseFloat(debtForm.amount);
+    if (!person || isOwnerName(person)) {
+      showToastMessage('กรุณาระบุชื่อบุคคลให้ถูกต้อง', 'error');
+      return;
+    }
+    if (isNaN(amt) || amt <= 0) {
+      showToastMessage('กรุณาระบุยอดเงินที่มากกว่า 0', 'error');
+      return;
+    }
+
+    const newTx = {
+      id: `tx-${Date.now()}`,
+      type: debtForm.mode,
+      personName: person,
+      senderName: debtForm.mode === 'debt_they_owe' ? OWNER_NAME : person,
+      recipientName: debtForm.mode === 'debt_they_owe' ? person : OWNER_NAME,
+      amount: amt,
+      date: debtForm.date || getTodayDate(),
+      time: debtForm.time || getNowTime(),
+      nickname: debtForm.nickname.trim(),
+      note: debtForm.note.trim(),
+      isProxy: false,
+      proxyAccountName: '',
+      qrRef: '',
+      bankName: '',
+      slipPreview: '',
+      createdAt: Date.now(),
+    };
+
+    setTransactions((prev) => [newTx, ...prev]);
+    setPeopleMap((prev) => {
+      const existing = prev[person] || { name: person, nickname: '', note: '' };
+      return {
+        ...prev,
+        [person]: {
+          name: person,
+          nickname: debtForm.nickname.trim() || existing.nickname,
+          note: existing.note,
+        },
+      };
+    });
+
+    setShowDebtModal(false);
+    setDebtForm({
+      mode: 'debt_they_owe',
+      personName: '',
+      nickname: '',
+      amount: '',
+      date: getTodayDate(),
+      time: getNowTime(),
+      note: '',
+    });
+    showToastMessage(`บันทึกยอดหนี้ของ ${person} สำเร็จ`, 'success');
+  };
+
+  const handleSavePersonEdit = (e) => {
+    e.preventDefault();
+    if (!editingPerson) return;
+    setPeopleMap((prev) => ({
+      ...prev,
+      [editingPerson.name]: {
+        name: editingPerson.name,
+        nickname: editingPerson.nickname.trim(),
+        note: editingPerson.note.trim(),
+      },
+    }));
+    setEditingPerson(null);
+    showToastMessage('อัปเดตชื่อเล่นและหมายเหตุแล้ว', 'success');
+  };
+
+  const confirmDeleteTx = () => {
+    if (!deleteTarget) return;
+    setTransactions((prev) => prev.filter((t) => t.id !== deleteTarget.id));
+    setDeleteTarget(null);
+    setViewingTx(null);
+    showToastMessage('ลบรายการและคำนวณยอดหนี้ใหม่แล้ว', 'neutral');
+  };
+
+  const getNameSuggestions = (query, includeOwner = false) => {
+    const q = stripNamePrefix(query).toLowerCase();
+    const pool = ledgerSummary.peopleList.map((p) => ({
+      name: p.name,
+      nickname: p.nickname || '',
+      isOwner: false,
+    }));
+    if (includeOwner) {
+      pool.unshift({ name: OWNER_NAME, nickname: 'เจ้าของบัญชี', isOwner: true });
+    }
+    if (!q) return pool.slice(0, 6);
+    const scored = [];
+    for (const item of pool) {
+      const nl = item.name.toLowerCase();
+      const nick = item.nickname.toLowerCase();
+      if (nl.startsWith(q)) scored.push({ ...item, rank: 1 });
+      else if (nick && nick.startsWith(q)) scored.push({ ...item, rank: 2 });
+      else if (nl.includes(q) || (nick && nick.includes(q))) scored.push({ ...item, rank: 3 });
+    }
+    scored.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, 'th'));
+    return scored.slice(0, 6);
+  };
+
+  const handleExportPersonSheet = (person) => {
+    if (!person) return;
+    const chronoTxs = [...person.transactions].sort((a, b) => {
+      const dtA = `${a.date} ${a.time}`;
+      const dtB = `${b.date} ${b.time}`;
+      if (dtA !== dtB) return dtA.localeCompare(dtB);
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+    const statusLabel =
+      person.netBalance > 0
+        ? 'เขาติดเรา'
+        : person.netBalance < 0
+        ? 'เราติดเขา'
+        : 'เคลียร์ยอดครบแล้ว';
+
+    const rows = [
+      ['สรุปบัญชีรายบุคคล (Private Ledger)', OWNER_NAME],
+      ['ชื่อ-นามสกุล', person.name],
+      ['ชื่อเล่น', person.nickname || '-'],
+      ['หมายเหตุ', person.note || '-'],
+      ['วันที่ส่งออก', `${getTodayDate()} ${getNowTime()}`],
+      ['ยอดโอนออกให้รวม (บาท)', person.totalOut.toFixed(2)],
+      ['ยอดรับโอนคืนรวม (บาท)', person.totalIn.toFixed(2)],
+      ['ยอดคงเหลือสุทธิ (บาท)', person.netBalance.toFixed(2)],
+      ['สถานะปัจจุบัน', statusLabel],
+      [],
+      [
+        'ลำดับ',
+        'วันที่',
+        'เวลา',
+        'ประเภทรายการ',
+        'ผู้โอน',
+        'ผู้รับ',
+        'บัญชีโอนแทน',
+        'ยอดเงิน (บาท)',
+        'ผลกระทบยอด (+/-)',
+        'ยอดสะสมหลังรายการ (บาท)',
+        'ธนาคาร',
+        'เลขอ้างอิง (Ref)',
+        'หมายเหตุ',
+      ],
+    ];
+
+    let running = 0;
+    chronoTxs.forEach((tx, idx) => {
+      const delta = getTxDelta(tx);
+      running += delta;
+      const meta = getTypeMeta(tx.type, tx.isProxy);
+      rows.push([
+        idx + 1,
+        tx.date || '',
+        tx.time || '',
+        meta.label,
+        tx.senderName || '',
+        tx.recipientName || '',
+        tx.isProxy ? tx.proxyAccountName || 'ใช่' : '-',
+        (Number(tx.amount) || 0).toFixed(2),
+        delta >= 0 ? `+${delta.toFixed(2)}` : delta.toFixed(2),
+        running.toFixed(2),
+        tx.bankName || '-',
+        tx.qrRef || '-',
+        tx.note || '-',
+      ]);
+    });
+
+    const csvContent = '\uFEFF' + rows.map((r) => r.map(escapeCsvCell).join(',')).join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = person.name.replace(/[\\/:*?"<>|\s]+/g, '_');
+    a.download = `sheet_${safeName}_${getTodayDate()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToastMessage(`สร้างไฟล์ชีตสรุปของ ${person.name} เรียบร้อยแล้ว`, 'success');
+  };
+
+  const openSlipForPerson = (person, defaultDir) => {
+    setSlipForm({
+      direction: defaultDir,
+      senderName: defaultDir === 'transfer_out' ? OWNER_NAME : person.name,
+      recipientName: defaultDir === 'transfer_out' ? person.name : OWNER_NAME,
+      amount: person.netBalance !== 0 ? String(Math.abs(person.netBalance)) : '',
+      date: getTodayDate(),
+      time: getNowTime(),
+      nickname: person.nickname || '',
+      note: '',
+      bankName: '',
+      qrRef: '',
+      qrStatus: 'idle',
+      qrRaw: '',
+      slipPreview: '',
+      isProxyConfirmed: false,
+    });
+    setApiVerifyStatus('idle');
+    setApiVerifyMessage('');
+    setLastApiJson(null);
+    setShowRawJson(false);
+    setSelectedPerson(null);
+    setActiveTab('scan');
+  };
+
+  const handleCopySyncCode = () => {
+    const payload = JSON.stringify({
+      owner: OWNER_NAME,
+      transactions,
+      peopleMap,
+      exportedAt: new Date().toISOString(),
+    });
+    const encoded = btoa(unescape(encodeURIComponent(payload)));
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(encoded);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = encoded;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToastMessage('คัดลอกรหัสซิงค์ข้ามอุปกรณ์แล้ว นำไปวางบนเครื่องอื่นได้ทันที', 'success');
+    } catch {
+      showToastMessage('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาใช้ปุ่มส่งออกไฟล์ JSON', 'error');
+    }
+  };
+
+  const handleImportSyncCode = () => {
+    if (!syncCodeInput.trim()) return;
+    try {
+      const decoded = decodeURIComponent(escape(atob(syncCodeInput.trim())));
+      const parsed = JSON.parse(decoded);
+      if (parsed.owner !== OWNER_NAME) {
+        showToastMessage(`ข้อมูลนี้ไม่ใช่ของ ${OWNER_NAME}`, 'error');
+        return;
+      }
+      if (Array.isArray(parsed.transactions)) setTransactions(parsed.transactions);
+      if (parsed.peopleMap) setPeopleMap(parsed.peopleMap);
+      setSyncCodeInput('');
+      showToastMessage('นำเข้าข้อมูลจากรหัสซิงค์เรียบร้อยแล้ว', 'success');
+    } catch {
+      showToastMessage('รหัสซิงค์ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', 'error');
+    }
+  };
+
+  const handleExportJSON = () => {
+    const payload = JSON.stringify(
+      {
+        owner: OWNER_NAME,
+        transactions,
+        peopleMap,
+        exportedAt: new Date().toISOString(),
+      },
+      null,
+      2
+    );
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ledger-${getTodayDate()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToastMessage('ดาวน์โหลดไฟล์สำรองข้อมูล JSON แล้ว', 'success');
+  };
+
+  const handleImportJSONFile = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.target.result);
+        if (parsed.owner && parsed.owner !== OWNER_NAME) {
+          showToastMessage(`ไฟล์นี้ไม่ได้เป็นของ ${OWNER_NAME}`, 'error');
+          return;
+        }
+        if (Array.isArray(parsed.transactions)) setTransactions(parsed.transactions);
+        if (parsed.peopleMap) setPeopleMap(parsed.peopleMap);
+        showToastMessage('นำเข้าข้อมูลจากไฟล์ JSON สำเร็จ', 'success');
+      } catch {
+        showToastMessage('ไฟล์ JSON ไม่ถูกต้อง', 'error');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleCloudSync = async (action) => {
+    const url = cloudUrl.trim();
+    if (!url.startsWith('https://')) {
+      setCloudStatus('กรุณากรอก Cloud Endpoint ที่ขึ้นต้นด้วย https:// เท่านั้น');
+      return;
+    }
+    setIsSyncing(true);
+    setCloudStatus('');
+    try {
+      if (action === 'push') {
+        const res = await fetch(url, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            owner: OWNER_NAME,
+            transactions,
+            peopleMap,
+            updatedAt: Date.now(),
+          }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        setCloudStatus('ส่งข้อมูลขึ้น Cloud สำเร็จ พร้อมเปิดดูบนมือถือและคอมได้ทันที');
+        showToastMessage('ซิงค์ขึ้น Cloud เรียบร้อย', 'success');
+      } else {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (data && Array.isArray(data.transactions)) {
+          setTransactions(data.transactions);
+          if (data.peopleMap) setPeopleMap(data.peopleMap);
+          setCloudStatus('ดึงข้อมูลล่าสุดจาก Cloud สำเร็จ');
+          showToastMessage('อัปเดตข้อมูลจาก Cloud แล้ว', 'success');
+        } else {
+          setCloudStatus('ไม่พบข้อมูลในปลายทาง Cloud นี้');
+        }
+      }
+    } catch {
+      setCloudStatus('เชื่อมต่อ Cloud ไม่สำเร็จ กรุณาตรวจสอบ URL และสิทธิ์ CORS ของฐานข้อมูล');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleChangePin = (e) => {
+    e.preventDefault();
+    if (newPinForm.current !== adminPin) {
+      showToastMessage('รหัสผ่านเดิมไม่ถูกต้อง', 'error');
+      return;
+    }
+    if (newPinForm.next.length < 4) {
+      showToastMessage('รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร', 'error');
+      return;
+    }
+    if (newPinForm.next !== newPinForm.confirm) {
+      showToastMessage('ยืนยันรหัสผ่านใหม่ไม่ตรงกัน', 'error');
+      return;
+    }
+    setAdminPin(newPinForm.next);
+    setNewPinForm({ current: '', next: '', confirm: '' });
+    showToastMessage('เปลี่ยนรหัสผ่าน Admin เรียบร้อยแล้ว', 'success');
+  };
+
+  // Flagship Architectural Monochrome Grey Design Tokens
+  const bgPage = darkMode ? 'bg-[#09090B] text-zinc-100' : 'bg-[#F4F4F5] text-zinc-950';
+  const bgCard = darkMode
+    ? 'bg-[#121215] border-zinc-800/90 text-zinc-100 shadow-[0_1px_0_0_rgba(255,255,255,0.03)_inset]'
+    : 'bg-white border-zinc-200/90 text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
+  const bgSubtle = darkMode
+    ? 'bg-zinc-900/90 border-zinc-800/90 text-zinc-200'
+    : 'bg-zinc-50 border-zinc-200/80 text-zinc-800';
+  const textMuted = darkMode ? 'text-zinc-400' : 'text-zinc-500';
+  const inputCls = darkMode
+    ? 'bg-[#0C0C0E] border-zinc-800 text-zinc-100 placeholder-zinc-500 focus:border-zinc-400 focus:ring-2 focus:ring-zinc-600/40'
+    : 'bg-zinc-50/70 border-zinc-300/90 text-zinc-950 placeholder-zinc-400 focus:border-zinc-950 focus:ring-2 focus:ring-zinc-900/10';
+  const btnPrimary = darkMode
+    ? 'bg-zinc-100 text-zinc-950 hover:bg-white active:scale-[0.985]'
+    : 'bg-zinc-950 text-white hover:bg-zinc-800 active:scale-[0.985]';
+
+  const navItems = [
+    { id: 'dashboard', label: 'ภาพรวม', icon: LayoutDashboard },
+    { id: 'people', label: 'รายชื่อหนี้', icon: Users },
+    { id: 'scan', label: 'สแกนสลิป', icon: QrCode },
+    { id: 'history', label: 'ประวัติโอน', icon: History },
+    { id: 'sync', label: 'ตั้งค่า', icon: Settings },
+  ];
+  const activeNavIndex = navItems.findIndex((item) => item.id === activeTab);
+
+  // ==========================
+  // FLAGSHIP ADMIN LOCK SCREEN
+  // ==========================
+  if (!isUnlocked) {
+    const dotCount = Math.max(4, Math.min(8, adminPin.length));
+    const isNumericPin = /^\d+$/.test(adminPin);
+    const activePinMode = isNumericPin ? pinMode : 'keyboard';
+
+    return (
+      <div
+        className={`min-h-screen flex flex-col items-center justify-center p-4 transition-colors duration-200 relative overflow-hidden ${bgPage} ${
+          darkMode ? 'vault-grid-dark' : 'vault-grid-light'
+        }`}
+        style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
+      >
+        <style>{MOTION_STYLES}</style>
+
+        <div
+          className={`w-full max-w-[390px] rounded-[32px] border p-6 sm:p-7 shadow-2xl anim-modal relative z-10 ${
+            darkMode
+              ? 'bg-[#111114]/95 border-zinc-800/90 backdrop-blur-xl ring-1 ring-inset ring-white/[0.04]'
+              : 'bg-white/95 border-zinc-200/90 backdrop-blur-xl ring-1 ring-inset ring-black/[0.02]'
+          }`}
+        >
+          {/* Vault Header */}
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-11 h-11 rounded-2xl flex items-center justify-center ring-1 ring-inset ${
+                  darkMode
+                    ? 'bg-zinc-900 text-zinc-100 ring-white/10'
+                    : 'bg-zinc-950 text-white ring-black/10'
+                }`}
+              >
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <p className={`text-[10px] uppercase tracking-[0.18em] font-semibold ${textMuted}`}>
+                  Private Ledger Vault
+                </p>
+                <h1 className="text-[15px] font-semibold tracking-tight">{OWNER_NAME}</h1>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {isNumericPin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinMode((m) => (m === 'keypad' ? 'keyboard' : 'keypad'));
+                    setPinError('');
+                  }}
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+                  aria-label="สลับโหมดแป้นพิมพ์"
+                  title={activePinMode === 'keypad' ? 'สลับเป็นช่องพิมพ์' : 'สลับเป็นปุ่มกดตัวเลข'}
+                >
+                  {activePinMode === 'keypad' ? (
+                    <Keyboard className="w-4 h-4" />
+                  ) : (
+                    <Grid className="w-4 h-4" />
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+                aria-label="สลับโหมดสีเทา"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Owner Security Banner */}
+          <div className={`rounded-2xl border px-3.5 py-3 mb-6 flex items-center gap-3 ${bgSubtle}`}>
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <div className="text-[11px] leading-snug">
+              <span className="font-semibold">ระบบปิดส่วนบุคคลเฉพาะ Admin</span>
+              <span className={`block mt-0.5 ${textMuted}`}>
+                ล็อกสิทธิ์การใช้งานเฉพาะ {OWNER_NAME}
+              </span>
+            </div>
+          </div>
+
+          {activePinMode === 'keypad' ? (
+            <div>
+              {/* 6-Dot Visual PIN Indicator */}
+              <div
+                key={pinShakeKey}
+                className={`flex items-center justify-center gap-3 py-3 mb-2 ${
+                  pinShakeKey > 0 && pinError ? 'anim-pin-shake' : ''
+                }`}
+              >
+                {Array.from({ length: dotCount }).map((_, idx) => {
+                  const filled = idx < pinInput.length;
+                  return (
+                    <span
+                      key={idx}
+                      className={`w-3.5 h-3.5 rounded-full border transition-all duration-150 ${
+                        filled
+                          ? darkMode
+                            ? 'bg-zinc-100 border-zinc-100 scale-110'
+                            : 'bg-zinc-950 border-zinc-950 scale-110'
+                          : darkMode
+                          ? 'bg-transparent border-zinc-700'
+                          : 'bg-transparent border-zinc-300'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="min-h-[22px] text-center mb-4">
+                {pinError ? (
+                  <p className="text-xs text-red-500 font-medium flex items-center justify-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    {pinError}
+                  </p>
+                ) : (
+                  <p className={`text-[11px] ${textMuted}`}>กรอกรหัสผ่าน Admin เพื่อปลดล็อก</p>
+                )}
+              </div>
+
+              {/* Tactile Monochrome Numeric Keypad */}
+              <div className="grid grid-cols-3 gap-2.5 max-w-[270px] mx-auto">
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                  <button
+                    key={digit}
+                    type="button"
+                    onClick={() => handleKeypadDigit(digit)}
+                    className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
+                      darkMode
+                        ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
+                        : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
+                    }`}
+                  >
+                    {digit}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinInput('');
+                    setPinError('');
+                  }}
+                  className={`h-14 rounded-2xl border text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer ${
+                    darkMode
+                      ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
+                      : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
+                  }`}
+                >
+                  ล้าง
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleKeypadDigit('0')}
+                  className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
+                    darkMode
+                      ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
+                      : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
+                  }`}
+                >
+                  0
+                </button>
+                <button
+                  type="button"
+                  onClick={handleKeypadBackspace}
+                  className={`h-14 rounded-2xl border flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer ${
+                    darkMode
+                      ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
+                      : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
+                  }`}
+                  aria-label="ลบตัวเลข"
+                >
+                  <Delete className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleUnlock} className="space-y-4">
+              <div>
+                <label className={`block text-xs font-medium mb-1.5 ${textMuted}`}>
+                  รหัสผ่านผู้ดูแลระบบ (Admin Passcode)
+                </label>
+                <div className="relative">
+                  <KeyRound
+                    className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`}
+                  />
+                  <input
+                    type={showPinValue ? 'text' : 'password'}
+                    value={pinInput}
+                    onChange={(e) => {
+                      setPinInput(e.target.value);
+                      setPinError('');
+                    }}
+                    placeholder="กรอกรหัสผ่าน Admin"
+                    autoFocus
+                    className={`w-full pl-10 pr-11 py-3 rounded-2xl border text-sm outline-none transition-all tracking-widest tabular-nums ${inputCls}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPinValue((s) => !s)}
+                    className={`absolute right-3 top-1/2 -translate-y-1/2 p-1.5 cursor-pointer ${textMuted}`}
+                    aria-label="แสดงหรือซ่อนรหัสผ่าน"
+                  >
+                    {showPinValue ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {pinError && (
+                  <p className="mt-2 text-xs text-red-500 flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    {pinError}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className={`w-full min-h-[46px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${btnPrimary}`}
+              >
+                <Unlock className="w-4 h-4" />
+                ปลดล็อกเข้าสู่ระบบ
+              </button>
+            </form>
+          )}
+
+          <div
+            className={`mt-6 pt-4 border-t flex items-center justify-between text-[11px] ${
+              darkMode ? 'border-zinc-800/80 text-zinc-500' : 'border-zinc-200/80 text-zinc-500'
+            }`}
+          >
+            <span className="tabular-nums">รหัสเริ่มต้น: {DEFAULT_PIN}</span>
+            <span className="flex items-center gap-1.5">
+              <Smartphone className="w-3.5 h-3.5" />
+              <Tablet className="w-3.5 h-3.5" />
+              <Monitor className="w-3.5 h-3.5" />
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const activePersonObj = selectedPerson ? ledgerSummary.peopleByName[selectedPerson] : null;
+  const topExposurePeople = ledgerSummary.peopleList.filter((p) => p.netBalance !== 0).slice(0, 5);
+
+  // ==========================
+  // MAIN FLAGSHIP APPLICATION
+  // ==========================
+  return (
+    <div
+      className={`min-h-screen pb-32 transition-colors duration-200 ${bgPage}`}
+      style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
+    >
+      <style>{MOTION_STYLES}</style>
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          key={toast.id}
+          className={`fixed top-4 left-1/2 z-50 px-4 py-2.5 rounded-2xl shadow-2xl border flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-[92vw] anim-toast backdrop-blur-xl ${
+            darkMode
+              ? 'bg-zinc-900/95 border-zinc-700/80 text-zinc-100'
+              : 'bg-zinc-950/95 border-zinc-800 text-white'
+          }`}
+        >
+          {toast.tone === 'error' ? (
+            <AlertTriangle className="w-4 h-4 text-zinc-300 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-zinc-200 shrink-0" />
+          )}
+          <span className="truncate">{toast.message}</span>
+        </div>
+      )}
+
+      {/* Architectural Sticky Header */}
+      <header
+        className={`sticky top-0 z-30 border-b backdrop-blur-xl transition-colors duration-200 ${
+          darkMode ? 'bg-[#09090B]/85 border-zinc-800/80' : 'bg-[#F4F4F5]/85 border-zinc-200/80'
+        }`}
+      >
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPerson(null);
+              setActiveTab('dashboard');
+            }}
+            className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+          >
+            <div
+              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ring-1 ring-inset transition-transform duration-150 group-active:scale-95 ${
+                darkMode
+                  ? 'bg-zinc-900 text-zinc-100 ring-white/10'
+                  : 'bg-zinc-950 text-white ring-black/10'
+              }`}
+            >
+              <Wallet className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm sm:text-[15px] font-semibold tracking-tight truncate">
+                  {OWNER_NAME}
+                </h1>
+                <span
+                  className={`hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full border ${
+                    darkMode
+                      ? 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                      : 'bg-white border-zinc-200 text-zinc-600'
+                  }`}
+                >
+                  <ShieldCheck className="w-3 h-3" />
+                  Admin
+                </span>
+              </div>
+              <p className={`text-[11px] truncate ${textMuted}`}>
+                Private Debt &amp; Slip Verification Ledger
+              </p>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowDebtModal(true)}
+              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>ติดหนี้</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+              aria-label="สลับโหมดสีเทา"
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsUnlocked(false);
+                setPinInput('');
+                setPinError('');
+              }}
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+              aria-label="ล็อกระบบ"
+              title="ล็อกระบบส่วนตัว"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content Container */}
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7">
+        {/* ========================== */}
+        {/* TAB 1: FLAGSHIP DASHBOARD  */}
+        {/* ========================== */}
+        {activeTab === 'dashboard' && (
+          <div key="tab-dashboard" className="space-y-5 anim-view">
+            {/* Hero Private Vault Card */}
+            <section
+              className={`rounded-[30px] border p-5 sm:p-7 relative overflow-hidden vault-hero-grid ${
+                darkMode
+                  ? 'bg-[#141418] border-zinc-800 text-zinc-100 ring-1 ring-inset ring-white/[0.04]'
+                  : 'bg-[#111114] border-zinc-900 text-zinc-100 shadow-xl'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 relative z-10">
+                <div>
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] font-semibold text-zinc-400">
+                      <Scale className="w-3.5 h-3.5" />
+                      Net Balance Position
+                    </span>
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/10 text-zinc-200 border border-white/10">
+                      {ledgerSummary.netPosition > 0
+                        ? 'สถานะเจ้าหนี้สุทธิ'
+                        : ledgerSummary.netPosition < 0
+                        ? 'สถานะลูกหนี้สุทธิ'
+                        : 'ยอดสมดุล'}
+                    </span>
+                  </div>
+                  <p className="text-3xl sm:text-5xl font-semibold tracking-tight tabular-nums leading-none">
+                    {ledgerSummary.netPosition >= 0 ? '+' : '-'}฿
+                    {formatMoney(ledgerSummary.netPosition)}
+                  </p>
+                  <p className="text-xs text-zinc-400 mt-2.5">
+                    บัญชีของ {OWNER_NAME} — รวม {ledgerSummary.peopleList.length} บุคคล และ{' '}
+                    {transactions.length} รายการทั้งหมด
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('scan')}
+                    className="min-h-[44px] px-4 rounded-2xl bg-white text-zinc-950 hover:bg-zinc-200 active:scale-[0.985] text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer"
+                  >
+                    <QrCode className="w-4 h-4" />
+                    <span>สแกนสลิปใหม่</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowDebtModal(true)}
+                    className="min-h-[44px] px-4 rounded-2xl bg-white/10 hover:bg-white/15 active:scale-[0.985] border border-white/15 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>บันทึกหนี้</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Embedded Dual KPI Strip + Proportion Bar */}
+              <div className="mt-6 pt-5 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3.5 relative z-10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPeopleFilter('owed_to_me');
+                    setSelectedPerson(null);
+                    setActiveTab('people');
+                  }}
+                  className="rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-4 text-left transition-colors cursor-pointer group"
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs text-zinc-400 font-medium flex items-center gap-1.5">
+                      <ArrowDownLeft className="w-3.5 h-3.5 text-zinc-200" />
+                      ต้องได้คืนรวม (เขาติดเรา)
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                  <p className="text-2xl font-semibold tracking-tight tabular-nums text-white">
+                    ฿{formatMoney(ledgerSummary.totalReceivable)}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    {ledgerSummary.peopleOwingMe} คน ที่ยังมียอดค้างคืน
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPeopleFilter('i_owe');
+                    setSelectedPerson(null);
+                    setActiveTab('people');
+                  }}
+                  className="rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-4 text-left transition-colors cursor-pointer group"
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs text-zinc-400 font-medium flex items-center gap-1.5">
+                      <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400" />
+                      ต้องจ่ายคืนรวม (เราติดเขา)
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-zinc-500 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                  <p className="text-2xl font-semibold tracking-tight tabular-nums text-zinc-200">
+                    ฿{formatMoney(ledgerSummary.totalPayable)}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 mt-1">
+                    {ledgerSummary.peopleIOwe} คน ที่เรายังติดยอดอยู่
+                  </p>
+                </button>
+              </div>
+
+              {/* Monochrome Balance Ratio Meter */}
+              <div className="mt-4 relative z-10">
+                <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1.5 tabular-nums">
+                  <span>สัดส่วนต้องได้คืน {ledgerSummary.receivableRatio}%</span>
+                  <span>สัดส่วนต้องจ่ายคืน {100 - ledgerSummary.receivableRatio}%</span>
+                </div>
+                <div className="h-2 rounded-full bg-white/10 overflow-hidden flex">
+                  <div
+                    className="h-full bg-white rounded-l-full bar-fill"
+                    style={{ width: `${ledgerSummary.receivableRatio}%` }}
+                  />
+                </div>
+              </div>
+            </section>
+
+            {/* Segmented Tab Card: สัดส่วนยอดค้าง | รายการล่าสุด */}
+            <section className={`rounded-[26px] border p-4 sm:p-5 anim-stagger-1 ${bgCard}`}>
+              <div className={`grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border mb-4 ${bgSubtle}`}>
+                <button
+                  type="button"
+                  onClick={() => setDashboardSubTab('exposure')}
+                  className={`min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    dashboardSubTab === 'exposure'
+                      ? darkMode
+                        ? 'bg-zinc-100 text-zinc-950 shadow-sm'
+                        : 'bg-zinc-950 text-white shadow-sm'
+                      : textMuted
+                  }`}
+                >
+                  <Activity className="w-4 h-4" />
+                  <span>สัดส่วนยอดค้าง</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDashboardSubTab('recent')}
+                  className={`min-h-[40px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    dashboardSubTab === 'recent'
+                      ? darkMode
+                        ? 'bg-zinc-100 text-zinc-950 shadow-sm'
+                        : 'bg-zinc-950 text-white shadow-sm'
+                      : textMuted
+                  }`}
+                >
+                  <History className="w-4 h-4" />
+                  <span>รายการล่าสุด</span>
+                </button>
+              </div>
+
+              {dashboardSubTab === 'exposure' ? (
+                <div key="dash-exposure" className="anim-view">
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <p className={`text-xs ${textMuted}`}>
+                      แตะรายการของแต่ละคนเพื่อเปิดดูประวัติและบันทึกโอน
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPeopleFilter('all');
+                        setSelectedPerson(null);
+                        setActiveTab('people');
+                      }}
+                      className={`text-xs font-medium flex items-center gap-0.5 shrink-0 cursor-pointer ${textMuted} hover:underline`}
+                    >
+                      ดูทั้งหมด
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {topExposurePeople.length === 0 ? (
+                    <div className={`rounded-2xl border p-8 text-center ${bgSubtle}`}>
+                      <Scale className={`w-7 h-7 mx-auto mb-2 ${textMuted}`} />
+                      <p className="text-xs sm:text-sm font-semibold">ยังไม่มีรายการยอดค้าง</p>
+                      <p className={`text-[11px] mt-1 ${textMuted}`}>
+                        เริ่มสแกนสลิปหรือกดปุ่ม + ติดหนี้ ด้านบนเพื่อบันทึกรายการแรก
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {topExposurePeople.map((person) => {
+                        const isReceivable = person.netBalance > 0;
+                        const pct =
+                          ledgerSummary.maxAbsBalance > 0
+                            ? Math.max(
+                                10,
+                                Math.round(
+                                  (Math.abs(person.netBalance) / ledgerSummary.maxAbsBalance) * 100
+                                )
+                              )
+                            : 0;
+                        return (
+                          <button
+                            key={person.name}
+                            type="button"
+                            onClick={() => {
+                              setSelectedPerson(person.name);
+                              setActiveTab('people');
+                            }}
+                            className={`w-full rounded-2xl border p-3 text-left transition-colors cursor-pointer ${
+                              darkMode
+                                ? 'bg-zinc-900/60 border-zinc-800/80 hover:border-zinc-700'
+                                : 'bg-zinc-50/70 border-zinc-200/80 hover:border-zinc-300'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-3 mb-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div
+                                  className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-semibold shrink-0 ${
+                                    isReceivable
+                                      ? darkMode
+                                        ? 'bg-zinc-100 text-zinc-950'
+                                        : 'bg-zinc-950 text-white'
+                                      : darkMode
+                                      ? 'bg-zinc-800 text-zinc-200 border border-zinc-700'
+                                      : 'bg-white text-zinc-800 border border-zinc-300'
+                                  }`}
+                                >
+                                  {getMonogram(person.name, person.nickname)}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-xs sm:text-sm font-semibold truncate">
+                                      {person.name}
+                                    </span>
+                                    {person.nickname && (
+                                      <span
+                                        className={`text-[10px] px-1.5 py-0.5 rounded-md border shrink-0 ${bgSubtle}`}
+                                      >
+                                        {person.nickname}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className={`text-[11px] ${textMuted}`}>
+                                    {isReceivable ? 'เขาติดเรา' : 'เราติดเขา'} • {person.txCount} รายการ
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <p className="text-sm font-semibold tabular-nums">
+                                  {isReceivable ? '+' : '-'}฿{formatMoney(person.netBalance)}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div
+                              className={`h-1.5 rounded-full overflow-hidden ${
+                                darkMode ? 'bg-zinc-800' : 'bg-zinc-200/90'
+                              }`}
+                            >
+                              <div
+                                className={`h-full rounded-full bar-fill ${
+                                  isReceivable
+                                    ? darkMode
+                                      ? 'bg-zinc-100'
+                                      : 'bg-zinc-950'
+                                    : darkMode
+                                    ? 'bg-zinc-500'
+                                    : 'bg-zinc-400'
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div key="dash-recent" className="anim-view">
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <p className={`text-xs ${textMuted}`}>
+                      ความเคลื่อนไหวล่าสุด 5 รายการ
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('history')}
+                      className={`text-xs font-medium flex items-center gap-0.5 shrink-0 cursor-pointer ${textMuted} hover:underline`}
+                    >
+                      ประวัติทั้งหมด
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {ledgerSummary.sortedTxs.length === 0 ? (
+                    <div className={`rounded-2xl border p-8 text-center ${bgSubtle}`}>
+                      <History className={`w-7 h-7 mx-auto mb-2 ${textMuted}`} />
+                      <p className="text-xs sm:text-sm font-semibold">ยังไม่มีประวัติการโอน</p>
+                      <p className={`text-[11px] mt-1 ${textMuted}`}>
+                        รายการที่บันทึกจะแสดงเรียงตามเวลาล่าสุดที่นี่
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {ledgerSummary.sortedTxs.slice(0, 5).map((tx) => {
+                        const meta = getTypeMeta(tx.type, tx.isProxy);
+                        return (
+                          <button
+                            key={tx.id}
+                            type="button"
+                            onClick={() => setViewingTx(tx)}
+                            className={`w-full rounded-2xl border p-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                              darkMode
+                                ? 'bg-zinc-900/50 border-zinc-800/80 hover:bg-zinc-900'
+                                : 'bg-zinc-50/70 border-zinc-200/70 hover:bg-zinc-100/80'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                                  meta.direction === 'out'
+                                    ? darkMode
+                                      ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
+                                      : 'bg-zinc-950 text-white border-zinc-950'
+                                    : darkMode
+                                    ? 'bg-zinc-800 text-zinc-200 border-zinc-700'
+                                    : 'bg-white text-zinc-800 border-zinc-300'
+                                }`}
+                              >
+                                {meta.direction === 'out' ? (
+                                  <ArrowUpRight className="w-4 h-4" />
+                                ) : (
+                                  <ArrowDownLeft className="w-4 h-4" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-xs sm:text-sm font-semibold truncate">
+                                    {tx.personName}
+                                  </p>
+                                  {tx.isProxy && (
+                                    <span
+                                      className={`text-[10px] px-1.5 py-0.5 rounded-md border shrink-0 ${bgSubtle}`}
+                                    >
+                                      โอนแทน
+                                    </span>
+                                  )}
+                                </div>
+                                <p className={`text-[11px] truncate ${textMuted}`}>
+                                  {meta.short} • {formatThaiDateLabel(tx.date)} {tx.time}
+                                  {tx.bankName ? ` • ${tx.bankName}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="text-xs sm:text-sm font-semibold tabular-nums">
+                                {meta.direction === 'out' ? '+' : '-'}฿{formatMoney(tx.amount)}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <div className="anim-stagger-2">
+              {/* Quick System Status & Rules Card */}
+              <section className={`rounded-[26px] border p-5 flex flex-col justify-between ${bgCard}`}>
+                <div>
+                  <div className="flex items-center gap-2 mb-4">
+                    <ShieldCheck className="w-4 h-4" />
+                    <h2 className="text-sm font-semibold tracking-tight">สถานะระบบและการเชื่อมต่อ</h2>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className={`rounded-2xl border p-3.5 flex items-center justify-between ${bgSubtle}`}>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <UserCheck className="w-4 h-4 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold">เจ้าของระบบ</p>
+                          <p className={`text-[11px] truncate ${textMuted}`}>
+                            รับโอนเฉพาะ {OWNER_NAME} (หรือกดยืนยันโอนแทน)
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                          darkMode ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-200/80 text-zinc-800'
+                        }`}
+                      >
+                        ล็อกแล้ว
+                      </span>
+                    </div>
+
+                    <div className={`rounded-2xl border p-3.5 flex items-center justify-between ${bgSubtle}`}>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <QrCode className="w-4 h-4 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold">API ตรวจสลิปธนาคาร</p>
+                          <p className={`text-[11px] truncate ${textMuted}`}>
+                            {slipApiProvider === 'slipok'
+                              ? 'SlipOK API'
+                              : slipApiProvider === 'easyslip'
+                              ? 'EasySlip API'
+                              : 'Custom / Python API'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('sync')}
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border cursor-pointer shrink-0 ${
+                          darkMode
+                            ? 'bg-zinc-950 border-zinc-700 text-zinc-200 hover:bg-zinc-800'
+                            : 'bg-white border-zinc-300 text-zinc-800 hover:bg-zinc-100'
+                        }`}
+                      >
+                        ตั้งค่า
+                      </button>
+                    </div>
+
+                    <div className={`rounded-2xl border p-3.5 flex items-center justify-between ${bgSubtle}`}>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Cloud className="w-4 h-4 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold">ซิงค์ข้ามอุปกรณ์</p>
+                          <p className={`text-[11px] truncate ${textMuted}`}>
+                            {cloudUrl ? 'เชื่อมต่อ Cloud Endpoint แล้ว' : 'รองรับ Cloud / Sync Code / JSON'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('sync')}
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border cursor-pointer shrink-0 ${
+                          darkMode
+                            ? 'bg-zinc-950 border-zinc-700 text-zinc-200 hover:bg-zinc-800'
+                            : 'bg-white border-zinc-300 text-zinc-800 hover:bg-zinc-100'
+                        }`}
+                      >
+                        ซิงค์
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className={`mt-4 pt-3.5 border-t flex items-center justify-between text-[11px] ${
+                    darkMode ? 'border-zinc-800 text-zinc-400' : 'border-zinc-200 text-zinc-500'
+                  }`}
+                >
+                  <span>ยอดเคลียร์แล้ว {ledgerSummary.settledCount} คน</span>
+                  <span className="tabular-nums">รองรับ 28 ธนาคารในไทย</span>
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        {/* ========================== */}
+        {/* TAB 2: PEOPLE LEDGER       */}
+        {/* ========================== */}
+        {activeTab === 'people' && (
+          <div key="tab-people" className="space-y-4 anim-view">
+            {activePersonObj ? (
+              /* Person Detail View */
+              <div className="space-y-4 anim-view">
+                <div className="flex items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPerson(null)}
+                    className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${bgCard}`}
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>กลับไปรายชื่อทั้งหมด</span>
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleExportPersonSheet(activePersonObj)}
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary}`}
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>สร้างไฟล์ชีต</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingPerson({
+                          name: activePersonObj.name,
+                          nickname: activePersonObj.nickname || '',
+                          note: activePersonObj.note || '',
+                        })
+                      }
+                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${bgCard}`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">แก้ไข</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Person Summary Hero */}
+                <div className={`rounded-[28px] border p-5 sm:p-6 ${bgCard}`}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <div
+                        className={`w-14 h-14 rounded-2xl flex items-center justify-center text-lg font-semibold shrink-0 ${
+                          darkMode ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-950 text-white'
+                        }`}
+                      >
+                        {getMonogram(activePersonObj.name, activePersonObj.nickname)}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
+                            {activePersonObj.name}
+                          </h2>
+                          {activePersonObj.nickname && (
+                            <span className={`text-xs px-2.5 py-0.5 rounded-full border ${bgSubtle}`}>
+                              {activePersonObj.nickname}
+                            </span>
+                          )}
+                        </div>
+                        <p className={`text-xs mt-1 ${textMuted}`}>
+                          {activePersonObj.note || 'ยังไม่มีหมายเหตุสำหรับบุคคลนี้'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="sm:text-right">
+                      <p className={`text-[11px] uppercase tracking-[0.14em] font-semibold ${textMuted}`}>
+                        {activePersonObj.netBalance > 0
+                          ? 'เขาติดเราอยู่'
+                          : activePersonObj.netBalance < 0
+                          ? 'เราติดเขาอยู่'
+                          : 'เคลียร์ยอดครบแล้ว'}
+                      </p>
+                      <p className="text-3xl font-semibold tracking-tight tabular-nums mt-0.5">
+                        {activePersonObj.netBalance > 0
+                          ? '+'
+                          : activePersonObj.netBalance < 0
+                          ? '-'
+                          : ''}
+                        ฿{formatMoney(activePersonObj.netBalance)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-5 pt-5 border-t border-zinc-200/70 dark:border-zinc-800">
+                    <div className={`rounded-2xl border p-3 ${bgSubtle}`}>
+                      <p className={`text-[11px] ${textMuted}`}>ยอดโอนออกให้</p>
+                      <p className="text-sm font-semibold tabular-nums mt-0.5">
+                        ฿{formatMoney(activePersonObj.totalOut)}
+                      </p>
+                    </div>
+                    <div className={`rounded-2xl border p-3 ${bgSubtle}`}>
+                      <p className={`text-[11px] ${textMuted}`}>ยอดรับโอนคืน</p>
+                      <p className="text-sm font-semibold tabular-nums mt-0.5">
+                        ฿{formatMoney(activePersonObj.totalIn)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openSlipForPerson(activePersonObj, 'transfer_out')}
+                      className={`rounded-2xl px-3 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
+                    >
+                      <ArrowUpRight className="w-4 h-4" />
+                      <span>โอนออกให้คนนี้</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSlipForPerson(activePersonObj, 'transfer_in')}
+                      className={`rounded-2xl border px-3 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+                    >
+                      <ArrowDownLeft className="w-4 h-4" />
+                      <span>แนบสลิปโอนเข้า</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Person Transactions */}
+                <div className={`rounded-[26px] border p-5 ${bgCard}`}>
+                  <h3 className="text-sm font-semibold mb-3.5">
+                    ประวัติรายการทั้งหมด ({activePersonObj.transactions.length})
+                  </h3>
+                  <div className="space-y-2.5">
+                    {activePersonObj.transactions.map((tx) => {
+                      const meta = getTypeMeta(tx.type, tx.isProxy);
+                      return (
+                        <button
+                          key={tx.id}
+                          type="button"
+                          onClick={() => setViewingTx(tx)}
+                          className={`w-full rounded-2xl border p-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${bgSubtle}`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                                meta.direction === 'out'
+                                  ? darkMode
+                                    ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
+                                    : 'bg-zinc-950 text-white border-zinc-950'
+                                  : darkMode
+                                  ? 'bg-zinc-800 text-zinc-200 border-zinc-700'
+                                  : 'bg-white text-zinc-800 border-zinc-300'
+                              }`}
+                            >
+                              {meta.direction === 'out' ? (
+                                <ArrowUpRight className="w-4 h-4" />
+                              ) : (
+                                <ArrowDownLeft className="w-4 h-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs sm:text-sm font-semibold truncate">
+                                {meta.label}
+                              </p>
+                              <p className={`text-[11px] truncate ${textMuted}`}>
+                                {formatThaiDateLabel(tx.date)} {tx.time}
+                                {tx.bankName ? ` • ${tx.bankName}` : ''}
+                                {tx.note ? ` • ${tx.note}` : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-sm font-semibold tabular-nums">
+                              {meta.direction === 'out' ? '+' : '-'}฿{formatMoney(tx.amount)}
+                            </p>
+                            {tx.qrRef && (
+                              <p className={`text-[10px] font-mono ${textMuted}`}>
+                                Ref: {tx.qrRef.slice(-8)}
+                              </p>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* People List View */
+              <>
+                <div className={`rounded-[26px] border p-4 sm:p-5 space-y-3.5 ${bgCard}`}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-semibold tracking-tight">
+                        บัญชีรายชื่อและยอดหนี้
+                      </h2>
+                      <p className={`text-xs ${textMuted}`}>
+                        แบ่งกลุ่มอัตโนมัติตามชื่อคู่รายการ พร้อมชื่อเล่นและหมายเหตุ
+                      </p>
+                    </div>
+                    <div className="relative w-full sm:w-64">
+                      <Search
+                        className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`}
+                      />
+                      <input
+                        type="text"
+                        value={peopleSearch}
+                        onChange={(e) => setPeopleSearch(e.target.value)}
+                        placeholder="ค้นหาชื่อ ชื่อเล่น หมายเหตุ..."
+                        className={`w-full pl-10 pr-4 py-2.5 rounded-xl border text-xs sm:text-sm outline-none transition-all ${inputCls}`}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Filter Pills with Counts */}
+                  <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                    {[
+                      { id: 'all', label: 'ทั้งหมด', count: ledgerSummary.peopleList.length },
+                      { id: 'owed_to_me', label: 'เขาติดเรา', count: ledgerSummary.peopleOwingMe },
+                      { id: 'i_owe', label: 'เราติดเขา', count: ledgerSummary.peopleIOwe },
+                      { id: 'settled', label: 'เคลียร์แล้ว', count: ledgerSummary.settledCount },
+                    ].map((f) => {
+                      const active = peopleFilter === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setPeopleFilter(f.id)}
+                          className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-all cursor-pointer border ${
+                            active
+                              ? darkMode
+                                ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
+                                : 'bg-zinc-950 text-white border-zinc-950'
+                              : `${bgSubtle} hover:opacity-90`
+                          }`}
+                        >
+                          <span>{f.label}</span>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.2 rounded-md tabular-nums ${
+                              active
+                                ? darkMode
+                                  ? 'bg-zinc-900/15 text-zinc-950'
+                                  : 'bg-white/20 text-white'
+                                : darkMode
+                                ? 'bg-zinc-800 text-zinc-400'
+                                : 'bg-zinc-200/80 text-zinc-600'
+                            }`}
+                          >
+                            {f.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {filteredPeople.length === 0 ? (
+                  <div className={`rounded-[26px] border p-10 text-center ${bgCard}`}>
+                    <Users className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
+                    <p className="text-sm font-semibold">ไม่พบรายชื่อที่ตรงกับเงื่อนไข</p>
+                    <p className={`text-xs mt-1 ${textMuted}`}>
+                      ลองเปลี่ยนตัวกรอง หรือเพิ่มรายการใหม่ผ่านแท็บสแกนสลิป
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {filteredPeople.map((person) => {
+                      const isReceivable = person.netBalance > 0;
+                      const isPayable = person.netBalance < 0;
+                      return (
+                        <div
+                          key={person.name}
+                          onClick={() => setSelectedPerson(person.name)}
+                          className={`rounded-[24px] border p-4 sm:p-5 transition-all cursor-pointer group ${bgCard} ${
+                            darkMode ? 'hover:border-zinc-700' : 'hover:border-zinc-300'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`w-11 h-11 rounded-2xl flex items-center justify-center text-sm font-semibold shrink-0 ${
+                                  isReceivable
+                                    ? darkMode
+                                      ? 'bg-zinc-100 text-zinc-950'
+                                      : 'bg-zinc-950 text-white'
+                                    : isPayable
+                                    ? darkMode
+                                      ? 'bg-zinc-800 text-zinc-200 border border-zinc-700'
+                                      : 'bg-zinc-100 text-zinc-900 border border-zinc-300'
+                                    : darkMode
+                                    ? 'bg-zinc-900 text-zinc-500 border border-zinc-800'
+                                    : 'bg-zinc-50 text-zinc-400 border border-zinc-200'
+                                }`}
+                              >
+                                {getMonogram(person.name, person.nickname)}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <h3 className="text-sm font-semibold truncate">{person.name}</h3>
+                                  {person.nickname && (
+                                    <span
+                                      className={`text-[10px] px-1.5 py-0.5 rounded-md border shrink-0 ${bgSubtle}`}
+                                    >
+                                      {person.nickname}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className={`text-xs truncate mt-0.5 ${textMuted}`}>
+                                  {person.note || `${person.txCount} รายการ`}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              <p
+                                className={`text-[10px] uppercase tracking-[0.1em] font-semibold ${textMuted}`}
+                              >
+                                {isReceivable
+                                  ? 'เขาติดเรา'
+                                  : isPayable
+                                  ? 'เราติดเขา'
+                                  : 'เคลียร์แล้ว'}
+                              </p>
+                              <p className="text-base font-semibold tabular-nums mt-0.5">
+                                {isReceivable ? '+' : isPayable ? '-' : ''}฿
+                                {formatMoney(person.netBalance)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div
+                            className={`mt-4 pt-3 border-t flex items-center justify-between text-[11px] ${
+                              darkMode ? 'border-zinc-800/80' : 'border-zinc-200/70'
+                            }`}
+                          >
+                            <span className={textMuted}>
+                              ล่าสุด: {person.lastDate ? person.lastDate : '-'}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setEditingPerson({
+                                    name: person.name,
+                                    nickname: person.nickname || '',
+                                    note: person.note || '',
+                                  });
+                                }}
+                                className={`px-2.5 py-1 rounded-lg border font-medium transition-colors cursor-pointer ${bgSubtle}`}
+                              >
+                                แก้ไข
+                              </button>
+                              <span className="inline-flex items-center gap-0.5 font-semibold group-hover:translate-x-0.5 transition-transform">
+                                รายละเอียด
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ========================== */}
+        {/* TAB 3: QR -> API SCANNER   */}
+        {/* ========================== */}
+        {activeTab === 'scan' && (
+          <div key="tab-scan" className="space-y-5 anim-view">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Left Column: Slip Uploader & QR API Status */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className={`rounded-[26px] border p-5 ${bgCard}`}>
+                  <div className="flex items-center justify-between mb-3.5">
+                    <div className="flex items-center gap-2">
+                      <ScanLine className="w-4 h-4" />
+                      <h2 className="text-sm font-semibold">แนบสลิปและอ่าน QR Code</h2>
+                    </div>
+                    <span
+                      className={`text-[10px] font-semibold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full border ${bgSubtle}`}
+                    >
+                      API Verified
+                    </span>
+                  </div>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleSlipImageUpload}
+                    className="hidden"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current && fileInputRef.current.click()}
+                    className={`w-full rounded-2xl border-2 border-dashed p-5 flex flex-col items-center justify-center text-center transition-colors cursor-pointer relative overflow-hidden ${
+                      darkMode
+                        ? 'border-zinc-700 hover:border-zinc-500 bg-zinc-900/40'
+                        : 'border-zinc-300 hover:border-zinc-500 bg-zinc-50/70'
+                    }`}
+                  >
+                    {slipForm.slipPreview ? (
+                      <div className="w-full relative">
+                        <img
+                          src={slipForm.slipPreview}
+                          alt="ตัวอย่างสลิป"
+                          className="max-h-72 mx-auto rounded-xl object-contain shadow-sm"
+                        />
+                        {slipForm.qrStatus === 'scanning' && (
+                          <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
+                            <div className="w-full h-0.5 bg-zinc-950 dark:bg-white shadow-[0_0_12px_rgba(255,255,255,0.9)] anim-scan-line" />
+                          </div>
+                        )}
+                        <p className={`text-xs mt-3 font-medium ${textMuted}`}>
+                          แตะเพื่อเปลี่ยนรูปสลิปใหม่
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="py-6">
+                        <div
+                          className={`w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto mb-3 ${bgSubtle}`}
+                        >
+                          <Upload className="w-5 h-5" />
+                        </div>
+                        <p className="text-sm font-semibold">แตะเพื่อเลือกรูปสลิปธนาคาร</p>
+                        <p className={`text-xs mt-1 ${textMuted}`}>
+                          อ่าน QR Code อัตโนมัติทุกอุปกรณ์ (iOS / iPad / Android / PC)
+                        </p>
+                      </div>
+                    )}
+                  </button>
+
+                  {/* QR Status Strip */}
+                  <div className={`mt-3.5 rounded-2xl border p-3.5 text-xs space-y-2 ${bgSubtle}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={textMuted}>สถานะการอ่าน QR</span>
+                      <span className="font-semibold">
+                        {slipForm.qrStatus === 'idle' && 'รอแนบรูปสลิป'}
+                        {slipForm.qrStatus === 'scanning' && 'กำลังถอดรหัส QR...'}
+                        {slipForm.qrStatus === 'success' && 'อ่าน QR สำเร็จ'}
+                        {slipForm.qrStatus === 'not_found' && 'ไม่พบ QR บนภาพ'}
+                        {slipForm.qrStatus === 'unsupported' && 'โหลดตัวอ่าน QR ไม่สำเร็จ'}
+                      </span>
+                    </div>
+                    {slipForm.qrRef && (
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
+                        <span className={textMuted}>Ref ID</span>
+                        <span className="font-mono text-[11px] font-semibold truncate max-w-[200px]">
+                          {slipForm.qrRef}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Slip API Verification Panel */}
+                  <div className={`mt-3 rounded-2xl border p-3.5 text-xs space-y-2.5 ${bgSubtle}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        ตรวจข้อมูลจากธนาคาร (API)
+                      </span>
+                      <span className={`text-[10px] font-semibold uppercase ${textMuted}`}>
+                        {apiVerifyStatus === 'verified'
+                          ? 'Verified'
+                          : apiVerifyStatus === 'verifying'
+                          ? 'Checking...'
+                          : apiVerifyStatus === 'error'
+                          ? 'Error'
+                          : 'Standby'}
+                      </span>
+                    </div>
+
+                    {apiVerifyMessage && (
+                      <p className={`text-[11px] leading-relaxed ${textMuted}`}>
+                        {apiVerifyMessage}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap gap-2 pt-0.5">
+                      {slipForm.qrRaw && (
+                        <button
+                          type="button"
+                          onClick={() => runSlipApiVerification()}
+                          disabled={apiVerifyStatus === 'verifying'}
+                          className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary}`}
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${
+                              apiVerifyStatus === 'verifying' ? 'animate-spin' : ''
+                            }`}
+                          />
+                          <span>ส่งตรวจ API อีกครั้ง</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={simulateBankApiResponse}
+                        className={`min-h-[34px] px-3 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          darkMode
+                            ? 'bg-zinc-950 border-zinc-700 hover:bg-zinc-800'
+                            : 'bg-white border-zinc-300 hover:bg-zinc-100'
+                        }`}
+                      >
+                        <Code2 className="w-3.5 h-3.5" />
+                        <span>จำลอง JSON ธนาคาร</span>
+                      </button>
+                      {lastApiJson && (
+                        <button
+                          type="button"
+                          onClick={() => setShowRawJson((s) => !s)}
+                          className={`min-h-[34px] px-3 rounded-xl border text-[11px] font-medium cursor-pointer ${
+                            darkMode ? 'border-zinc-700 text-zinc-300' : 'border-zinc-300 text-zinc-700'
+                          }`}
+                        >
+                          {showRawJson ? 'ซ่อน JSON' : 'ดู JSON'}
+                        </button>
+                      )}
+                    </div>
+
+                    {showRawJson && lastApiJson && (
+                      <pre
+                        className={`mt-2 p-3 rounded-xl text-[10px] font-mono overflow-x-auto max-h-48 border ${
+                          darkMode
+                            ? 'bg-zinc-950 border-zinc-800 text-zinc-300'
+                            : 'bg-zinc-900 border-zinc-800 text-zinc-100'
+                        }`}
+                      >
+                        {JSON.stringify(lastApiJson, null, 2)}
+                      </pre>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column: Slip Details Form */}
+              <form
+                onSubmit={handleSaveSlip}
+                className={`lg:col-span-7 rounded-[26px] border p-5 sm:p-6 space-y-4 ${bgCard}`}
+              >
+                <div>
+                  <label className={`block text-xs font-semibold mb-2 ${textMuted}`}>
+                    ประเภทรายการโอน
+                  </label>
+                  <div
+                    className={`grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border ${bgSubtle}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSlipDirectionChange('transfer_out')}
+                      className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        slipForm.direction === 'transfer_out'
+                          ? darkMode
+                            ? 'bg-zinc-100 text-zinc-950 shadow-sm'
+                            : 'bg-zinc-950 text-white shadow-sm'
+                          : textMuted
+                      }`}
+                    >
+                      <ArrowUpRight className="w-4 h-4" />
+                      <span>เราโอนออกให้คนอื่น</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSlipDirectionChange('transfer_in')}
+                      className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        slipForm.direction === 'transfer_in'
+                          ? darkMode
+                            ? 'bg-zinc-100 text-zinc-950 shadow-sm'
+                            : 'bg-zinc-950 text-white shadow-sm'
+                          : textMuted
+                      }`}
+                    >
+                      <ArrowDownLeft className="w-4 h-4" />
+                      <span>คนอื่นโอนเข้ามาให้</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sender & Recipient with Live Name Autocomplete */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="relative min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      ชื่อบัญชีผู้โอน
+                    </label>
+                    <div className="relative">
+                      <User
+                        className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`}
+                      />
+                      <input
+                        type="text"
+                        value={slipForm.senderName}
+                        onFocus={() => setActiveSuggestField('slip_sender')}
+                        onBlur={() => setTimeout(() => setActiveSuggestField((f) => (f === 'slip_sender' ? null : f)), 160)}
+                        onChange={(e) => handleSlipCounterpartyChange('senderName', e.target.value)}
+                        placeholder="ระบุชื่อผู้โอน"
+                        className={`w-full min-w-0 pl-8 pr-2.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none transition-all ${inputCls}`}
+                      />
+                    </div>
+                    {activeSuggestField === 'slip_sender' &&
+                      getNameSuggestions(slipForm.senderName, true).length > 0 && (
+                        <div
+                          className={`absolute left-0 right-0 mt-1 z-40 rounded-xl border shadow-xl overflow-hidden anim-dropdown ${
+                            darkMode ? 'bg-[#151519] border-zinc-700' : 'bg-white border-zinc-200'
+                          }`}
+                        >
+                          <div className="max-h-44 overflow-y-auto p-1 space-y-0.5">
+                            {getNameSuggestions(slipForm.senderName, true).map((item) => (
+                              <button
+                                key={`sender-${item.name}`}
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleSlipCounterpartyChange('senderName', item.name);
+                                  setActiveSuggestField(null);
+                                }}
+                                className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                                  darkMode ? 'hover:bg-zinc-800 text-zinc-100' : 'hover:bg-zinc-100 text-zinc-900'
+                                }`}
+                              >
+                                <span className="truncate font-medium">{item.name}</span>
+                                {item.nickname && (
+                                  <span className={`text-[10px] shrink-0 ${textMuted}`}>
+                                    {item.nickname}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                  </div>
+
+                  <div className="relative min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      ชื่อบัญชีปลายทาง
+                    </label>
+                    <div className="relative">
+                      <User
+                        className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`}
+                      />
+                      <input
+                        type="text"
+                        value={slipForm.recipientName}
+                        onFocus={() => setActiveSuggestField('slip_recipient')}
+                        onBlur={() => setTimeout(() => setActiveSuggestField((f) => (f === 'slip_recipient' ? null : f)), 160)}
+                        onChange={(e) =>
+                          handleSlipCounterpartyChange('recipientName', e.target.value)
+                        }
+                        placeholder="ระบุชื่อปลายทาง"
+                        className={`w-full min-w-0 pl-8 pr-2.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none transition-all ${inputCls}`}
+                      />
+                    </div>
+                    {activeSuggestField === 'slip_recipient' &&
+                      getNameSuggestions(slipForm.recipientName, true).length > 0 && (
+                        <div
+                          className={`absolute left-0 right-0 mt-1 z-40 rounded-xl border shadow-xl overflow-hidden anim-dropdown ${
+                            darkMode ? 'bg-[#151519] border-zinc-700' : 'bg-white border-zinc-200'
+                          }`}
+                        >
+                          <div className="max-h-44 overflow-y-auto p-1 space-y-0.5">
+                            {getNameSuggestions(slipForm.recipientName, true).map((item) => (
+                              <button
+                                key={`recip-${item.name}`}
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleSlipCounterpartyChange('recipientName', item.name);
+                                  setActiveSuggestField(null);
+                                }}
+                                className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                                  darkMode ? 'hover:bg-zinc-800 text-zinc-100' : 'hover:bg-zinc-100 text-zinc-900'
+                                }`}
+                              >
+                                <span className="truncate font-medium">{item.name}</span>
+                                {item.nickname && (
+                                  <span className={`text-[10px] shrink-0 ${textMuted}`}>
+                                    {item.nickname}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                  </div>
+                </div>
+
+                <datalist id="known-people-datalist">
+                  {ledgerSummary.peopleList.map((p) => (
+                    <option key={p.name} value={p.name} />
+                  ))}
+                </datalist>
+
+                {/* Owner Account Guard & Proxy Confirmation */}
+                {slipOwnerCheck.needsProxy && (
+                  <div
+                    className={`rounded-2xl border p-4 space-y-3 ${
+                      slipForm.isProxyConfirmed
+                        ? darkMode
+                          ? 'bg-zinc-900 border-zinc-600'
+                          : 'bg-zinc-100 border-zinc-400'
+                        : darkMode
+                        ? 'bg-zinc-900/90 border-zinc-700'
+                        : 'bg-zinc-50 border-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
+                      <div className="text-xs leading-relaxed">
+                        <p className="font-semibold">
+                          ชื่อบัญชีไม่ตรงกับเจ้าของระบบ ({OWNER_NAME})
+                        </p>
+                        <p className={textMuted}>
+                          {slipForm.direction === 'transfer_in'
+                            ? `สลิปนี้โอนเข้าบัญชี "${slipOwnerCheck.proxyAccount}" ซึ่งไม่ใช่ "${OWNER_NAME}"`
+                            : `สลิปนี้โอนออกจากบัญชี "${slipOwnerCheck.proxyAccount}" ซึ่งไม่ใช่ "${OWNER_NAME}"`}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSlipForm((prev) => ({
+                          ...prev,
+                          isProxyConfirmed: !prev.isProxyConfirmed,
+                        }))
+                      }
+                      className={`w-full min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                        slipForm.isProxyConfirmed
+                          ? darkMode
+                            ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
+                            : 'bg-zinc-950 text-white border-zinc-950'
+                          : darkMode
+                          ? 'bg-zinc-950 text-zinc-100 border-zinc-700 hover:bg-zinc-800'
+                          : 'bg-white text-zinc-950 border-zinc-300 hover:bg-zinc-100'
+                      }`}
+                    >
+                      {slipForm.isProxyConfirmed ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>ยืนยันแล้ว: บัญชีนี้โอนแทนให้ {OWNER_NAME}</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserCheck className="w-4 h-4" />
+                          <span>ยืนยันสำหรับเจ้าของ: บัญชีนี้โอนแทนให้</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
+                {/* Amount & Ref ID (compact pair) */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      ยอดเงิน (บาท)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={slipForm.amount}
+                      onChange={(e) => setSlipForm((p) => ({ ...p, amount: e.target.value }))}
+                      placeholder="0.00"
+                      className={`w-full min-w-0 max-w-full box-border px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none transition-all ${inputCls}`}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      เลขอ้างอิง (Ref)
+                    </label>
+                    <div className="relative">
+                      <Receipt
+                        className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`}
+                      />
+                      <input
+                        type="text"
+                        value={slipForm.qrRef}
+                        onChange={(e) => setSlipForm((p) => ({ ...p, qrRef: e.target.value }))}
+                        placeholder="จาก QR"
+                        className={`w-full min-w-0 pl-8 pr-2.5 py-2.5 rounded-xl border text-xs sm:text-sm font-mono outline-none transition-all ${inputCls}`}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Date & Time (compact pair, iOS-safe) */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="min-w-0 overflow-hidden">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      วันที่โอน
+                    </label>
+                    <input
+                      type="date"
+                      value={slipForm.date}
+                      onChange={(e) => setSlipForm((p) => ({ ...p, date: e.target.value }))}
+                      className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2.5 rounded-xl border text-xs sm:text-sm tabular-nums outline-none transition-all ${inputCls}`}
+                    />
+                  </div>
+                  <div className="min-w-0 overflow-hidden">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      เวลาโอน
+                    </label>
+                    <input
+                      type="time"
+                      value={slipForm.time}
+                      onChange={(e) => setSlipForm((p) => ({ ...p, time: e.target.value }))}
+                      className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2.5 rounded-xl border text-xs sm:text-sm tabular-nums outline-none transition-all ${inputCls}`}
+                    />
+                  </div>
+                </div>
+
+                {/* Searchable Animated Dropdown for All 28 Real Thai Banks */}
+                <div ref={bankDropdownRef} className="relative">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    ธนาคาร (เรียงตามความนิยมในไทย)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBankDropdownOpen((o) => !o);
+                      setBankSearch('');
+                    }}
+                    className={`w-full min-h-[42px] px-3 py-2.5 rounded-xl border text-sm text-left flex items-center justify-between gap-2 outline-none transition-all cursor-pointer ${inputCls}`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Building2 className={`w-4 h-4 shrink-0 ${textMuted}`} />
+                      <span className={`truncate ${slipForm.bankName ? '' : textMuted}`}>
+                        {slipForm.bankName || 'เลือกธนาคาร...'}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 transition-transform duration-150 ${textMuted} ${
+                        bankDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {bankDropdownOpen && (
+                    <div
+                      className={`absolute left-0 right-0 mt-1.5 z-40 rounded-2xl border shadow-2xl overflow-hidden anim-dropdown ${
+                        darkMode
+                          ? 'bg-[#151519] border-zinc-700/90'
+                          : 'bg-white border-zinc-200/95'
+                      }`}
+                    >
+                      <div
+                        className={`p-2.5 border-b ${
+                          darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
+                        }`}
+                      >
+                        <div className="relative">
+                          <Search
+                            className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`}
+                          />
+                          <input
+                            type="text"
+                            value={bankSearch}
+                            onChange={(e) => setBankSearch(e.target.value)}
+                            placeholder="ค้นหาชื่อธนาคาร หรือตัวย่อ (KBANK, SCB...)"
+                            autoFocus
+                            className={`w-full pl-8 pr-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
+                          />
+                        </div>
+                      </div>
+                      <div className="max-h-60 overflow-y-auto p-1.5 space-y-0.5">
+                        {filteredThaiBanks.length === 0 ? (
+                          <p className={`text-xs text-center py-4 ${textMuted}`}>
+                            ไม่พบธนาคารที่ค้นหา
+                          </p>
+                        ) : (
+                          filteredThaiBanks.map((bank) => {
+                            const selected = slipForm.bankName === bank.name;
+                            return (
+                              <button
+                                key={`${bank.code}-${bank.abbr}`}
+                                type="button"
+                                onClick={() => {
+                                  setSlipForm((p) => ({ ...p, bankName: bank.name }));
+                                  setBankDropdownOpen(false);
+                                }}
+                                className={`w-full px-3 py-2.5 rounded-xl text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                  selected
+                                    ? darkMode
+                                      ? 'bg-zinc-100 text-zinc-950 font-semibold'
+                                      : 'bg-zinc-950 text-white font-semibold'
+                                    : darkMode
+                                    ? 'hover:bg-zinc-800/80 text-zinc-200'
+                                    : 'hover:bg-zinc-100 text-zinc-800'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md shrink-0 ${
+                                      selected
+                                        ? darkMode
+                                          ? 'bg-zinc-900/15 text-zinc-950'
+                                          : 'bg-white/20 text-white'
+                                        : darkMode
+                                        ? 'bg-zinc-800 text-zinc-400'
+                                        : 'bg-zinc-200/80 text-zinc-700'
+                                    }`}
+                                  >
+                                    {bank.abbr}
+                                  </span>
+                                  <span className="truncate">{bank.name}</span>
+                                </div>
+                                {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Nickname & Note (compact pair) */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      ชื่อเล่น
+                    </label>
+                    <div className="relative">
+                      <Tag
+                        className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`}
+                      />
+                      <input
+                        type="text"
+                        value={slipForm.nickname}
+                        onChange={(e) => setSlipForm((p) => ({ ...p, nickname: e.target.value }))}
+                        placeholder="ระบุชื่อเล่น"
+                        className={`w-full min-w-0 pl-8 pr-2.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none transition-all ${inputCls}`}
+                      />
+                    </div>
+                  </div>
+                  <div className="min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      หมายเหตุ
+                    </label>
+                    <div className="relative">
+                      <FileText
+                        className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`}
+                      />
+                      <input
+                        type="text"
+                        value={slipForm.note}
+                        onChange={(e) => setSlipForm((p) => ({ ...p, note: e.target.value }))}
+                        placeholder="ระบุหมายเหตุ"
+                        className={`w-full min-w-0 pl-8 pr-2.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none transition-all ${inputCls}`}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Balance Impact Preview */}
+                {slipImpactPreview && (
+                  <div className={`rounded-2xl border p-4 space-y-2 ${bgSubtle}`}>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className={`font-medium ${textMuted}`}>
+                        ผลกระทบยอดหนี้ของ {slipImpactPreview.person}
+                      </span>
+                      <div className="flex items-center gap-1.5 font-semibold tabular-nums">
+                        <span>
+                          {slipImpactPreview.currentBal >= 0 ? '+' : '-'}฿
+                          {formatMoney(slipImpactPreview.currentBal)}
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                        <span>
+                          {slipImpactPreview.nextBal >= 0 ? '+' : '-'}฿
+                          {formatMoney(slipImpactPreview.nextBal)}
+                        </span>
+                      </div>
+                    </div>
+                    <p className={`text-xs ${textMuted}`}>{slipImpactPreview.explanation}</p>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className={`w-full min-h-[48px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${btnPrimary}`}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>บันทึกรายการและอัปเดตยอดหนี้</span>
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ========================== */}
+        {/* TAB 4: GROUPED HISTORY     */}
+        {/* ========================== */}
+        {activeTab === 'history' && (
+          <div key="tab-history" className="space-y-4 anim-view">
+            <div className={`rounded-[26px] border p-4 sm:p-5 space-y-3.5 ${bgCard}`}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold tracking-tight">ประวัติการโอนและหนี้ทั้งหมด</h2>
+                  <p className={`text-xs ${textMuted}`}>
+                    จัดกลุ่มตามวันที่อัตโนมัติ แตะรายการเพื่อดูรายละเอียดหรือสลิปแนบ
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1 sm:w-56">
+                    <Search
+                      className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`}
+                    />
+                    <input
+                      type="text"
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                      placeholder="ค้นหาชื่อ, Ref, ธนาคาร..."
+                      className={`w-full pl-10 pr-3.5 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                    />
+                  </div>
+                  <select
+                    value={historyPersonFilter}
+                    onChange={(e) => setHistoryPersonFilter(e.target.value)}
+                    className={`py-2 px-3 rounded-xl border text-xs sm:text-sm outline-none cursor-pointer ${inputCls}`}
+                    aria-label="กรองตามรายชื่อ"
+                  >
+                    <option value="all">ทุกคน</option>
+                    {ledgerSummary.peopleList.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                {[
+                  { id: 'all', label: 'ทั้งหมด' },
+                  { id: 'transfer_out', label: 'โอนออก' },
+                  { id: 'transfer_in', label: 'โอนเข้า' },
+                  { id: 'debt', label: 'บันทึกหนี้' },
+                  { id: 'proxy', label: 'บัญชีโอนแทน' },
+                ].map((f) => {
+                  const active = historyFilter === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setHistoryFilter(f.id)}
+                      className={`min-h-[34px] px-3.5 rounded-xl text-xs font-semibold shrink-0 border transition-colors cursor-pointer ${
+                        active
+                          ? darkMode
+                            ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
+                            : 'bg-zinc-950 text-white border-zinc-950'
+                          : bgSubtle
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {groupedHistory.length === 0 ? (
+              <div className={`rounded-[26px] border p-10 text-center ${bgCard}`}>
+                <History className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
+                <p className="text-sm font-semibold">ไม่พบรายการที่ตรงกับตัวกรอง</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {groupedHistory.map((group) => (
+                  <div key={group.date} className="space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span
+                        className={`text-[11px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1.5 ${textMuted}`}
+                      >
+                        <Calendar className="w-3.5 h-3.5" />
+                        {group.label}
+                      </span>
+                      <span className={`text-[11px] tabular-nums ${textMuted}`}>
+                        {group.items.length} รายการ
+                      </span>
+                    </div>
+
+                    <div className={`rounded-[24px] border divide-y overflow-hidden ${bgCard} ${
+                      darkMode ? 'divide-zinc-800/80' : 'divide-zinc-200/70'
+                    }`}>
+                      {group.items.map((tx) => {
+                        const meta = getTypeMeta(tx.type, tx.isProxy);
+                        return (
+                          <button
+                            key={tx.id}
+                            type="button"
+                            onClick={() => setViewingTx(tx)}
+                            className={`w-full p-4 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                              darkMode ? 'hover:bg-zinc-900/70' : 'hover:bg-zinc-50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div
+                                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                                  meta.direction === 'out'
+                                    ? darkMode
+                                      ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
+                                      : 'bg-zinc-950 text-white border-zinc-950'
+                                    : darkMode
+                                    ? 'bg-zinc-800 text-zinc-200 border-zinc-700'
+                                    : 'bg-zinc-100 text-zinc-800 border-zinc-300'
+                                }`}
+                              >
+                                {meta.direction === 'out' ? (
+                                  <ArrowUpRight className="w-4 h-4" />
+                                ) : (
+                                  <ArrowDownLeft className="w-4 h-4" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="text-sm font-semibold truncate">{tx.personName}</p>
+                                  {tx.nickname && (
+                                    <span
+                                      className={`text-[10px] px-1.5 py-0.5 rounded-md border ${bgSubtle}`}
+                                    >
+                                      {tx.nickname}
+                                    </span>
+                                  )}
+                                  {tx.isProxy && (
+                                    <span
+                                      className={`text-[10px] px-1.5 py-0.5 rounded-md border font-semibold ${bgSubtle}`}
+                                    >
+                                      โอนแทน
+                                    </span>
+                                  )}
+                                </div>
+                                <p className={`text-xs truncate mt-0.5 ${textMuted}`}>
+                                  {meta.label} • {tx.time}
+                                  {tx.bankName ? ` • ${tx.bankName}` : ''}
+                                  {tx.note ? ` • ${tx.note}` : ''}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              <p className="text-sm font-semibold tabular-nums">
+                                {meta.direction === 'out' ? '+' : '-'}฿{formatMoney(tx.amount)}
+                              </p>
+                              {tx.qrRef && (
+                                <p className={`text-[10px] font-mono ${textMuted}`}>
+                                  {tx.qrRef.slice(-8)}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ========================== */}
+        {/* TAB 5: SETTINGS CATEGORIES */}
+        {/* ========================== */}
+        {activeTab === 'sync' && (
+          <div key={`tab-sync-${settingsSection || 'root'}`} className="space-y-4 anim-view">
+            {!settingsSection ? (
+              /* Main Settings Category Menu */
+              <div className="space-y-4">
+                <div className={`rounded-[26px] border p-5 ${bgCard}`}>
+                  <h2 className="text-base font-semibold tracking-tight">การตั้งค่าระบบ</h2>
+                  <p className={`text-xs mt-0.5 ${textMuted}`}>
+                    เลือกหมวดหมู่ที่ต้องการจัดการสำหรับบัญชีของ {OWNER_NAME}
+                  </p>
+                </div>
+
+                <div
+                  className={`rounded-[26px] border divide-y overflow-hidden ${bgCard} ${
+                    darkMode ? 'divide-zinc-800/80' : 'divide-zinc-200/80'
+                  }`}
+                >
+                  {[
+                    {
+                      id: 'api',
+                      icon: QrCode,
+                      title: 'ตรวจสลิปธนาคาร (API)',
+                      subtitle:
+                        slipApiProvider === 'slipok'
+                          ? 'SlipOK API — ดึงชื่อ ยอด และเวลาตรงจากธนาคาร'
+                          : slipApiProvider === 'easyslip'
+                          ? 'EasySlip API — ดึงชื่อ ยอด และเวลาตรงจากธนาคาร'
+                          : 'Custom / Python API — เชื่อมต่อเซิร์ฟเวอร์ส่วนตัว',
+                      badge: slipApiKey || slipApiUrl ? 'ตั้งค่าแล้ว' : 'ยังไม่ตั้งค่า',
+                    },
+                    {
+                      id: 'sync',
+                      icon: Cloud,
+                      title: 'ซิงค์และสำรองข้อมูล',
+                      subtitle: 'Firebase Cloud, Sync Code ข้ามอุปกรณ์ และไฟล์ JSON',
+                      badge: cloudUrl ? 'เชื่อม Cloud แล้ว' : 'ในเครื่อง',
+                    },
+                    {
+                      id: 'pwa',
+                      icon: Smartphone,
+                      title: 'ติดตั้งบนหน้าจอโฮม (PWA)',
+                      subtitle: 'เพิ่มเป็นไอคอนแอปบน iPhone, iPad, Android และคอม',
+                      badge: isStandalonePwa ? 'โหมดแอป' : 'พร้อมติดตั้ง',
+                    },
+                    {
+                      id: 'security',
+                      icon: KeyRound,
+                      title: 'ความปลอดภัยและล้างข้อมูล',
+                      subtitle: 'เปลี่ยนรหัสผ่าน Admin และล้างข้อมูลในเครื่องทั้งหมด',
+                      badge: 'Admin',
+                    },
+                  ].map((cat) => {
+                    const Icon = cat.icon;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setSettingsSection(cat.id)}
+                        className={`w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group ${
+                          darkMode ? 'hover:bg-zinc-900/70' : 'hover:bg-zinc-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div
+                            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${bgSubtle}`}
+                          >
+                            <Icon className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold truncate">{cat.title}</p>
+                            <p className={`text-xs truncate mt-0.5 ${textMuted}`}>{cat.subtitle}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`hidden sm:inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full border ${bgSubtle}`}
+                          >
+                            {cat.badge}
+                          </span>
+                          <ChevronRight
+                            className={`w-4 h-4 transition-transform group-hover:translate-x-0.5 ${textMuted}`}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              /* Sub-Setting Detail View */
+              <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={() => setSettingsSection(null)}
+                  className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${bgCard}`}
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>กลับไปหมวดหมู่ตั้งค่า</span>
+                </button>
+
+                {settingsSection === 'api' && (
+                  <section className={`rounded-[26px] border p-5 sm:p-6 space-y-4 ${bgCard}`}>
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center ${bgSubtle}`}
+                      >
+                        <QrCode className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h2 className="text-sm font-semibold">API ตรวจสลิปธนาคาร (QR -&gt; Bank JSON)</h2>
+                        <p className={`text-xs ${textMuted}`}>
+                          ดึงชื่อผู้โอน ชื่อผู้รับ ยอดเงิน และเวลาตรงจากธนาคารโดยไม่ใช้ OCR
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className={`grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl border ${bgSubtle}`}>
+                      {[
+                        { id: 'slipok', label: 'SlipOK' },
+                        { id: 'easyslip', label: 'EasySlip' },
+                        { id: 'custom', label: 'Custom / Python' },
+                      ].map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setSlipApiProvider(p.id)}
+                          className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                            slipApiProvider === p.id
+                              ? darkMode
+                                ? 'bg-zinc-100 text-zinc-950'
+                                : 'bg-zinc-950 text-white'
+                              : textMuted
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {slipApiProvider !== 'easyslip' && (
+                      <div>
+                        <label className={`block text-xs font-medium mb-1.5 ${textMuted}`}>
+                          {slipApiProvider === 'slipok'
+                            ? 'SlipOK API URL (พร้อม Branch ID)'
+                            : 'Custom / Python FastAPI HTTPS URL'}
+                        </label>
+                        <input
+                          type="url"
+                          value={slipApiUrl}
+                          onChange={(e) => setSlipApiUrl(e.target.value)}
+                          placeholder={
+                            slipApiProvider === 'slipok'
+                              ? 'https://api.slipok.com/api/line/apikey/YOUR_BRANCH_ID'
+                              : 'https://your-server.example.com/api/verify-slip'
+                          }
+                          className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label className={`block text-xs font-medium mb-1.5 ${textMuted}`}>
+                        {slipApiProvider === 'easyslip'
+                          ? 'EasySlip Access Token (Bearer)'
+                          : 'API Key / Authorization Token'}
+                      </label>
+                      <input
+                        type="password"
+                        value={slipApiKey}
+                        onChange={(e) => setSlipApiKey(e.target.value)}
+                        placeholder="วาง API Key ของคุณที่นี่ (บันทึกในเครื่องเท่านั้น)"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                      />
+                    </div>
+
+                    <div className={`rounded-2xl border p-3.5 text-[11px] leading-relaxed ${bgSubtle}`}>
+                      ข้อมูล API Key ถูกบันทึกไว้ในเครื่องของคุณเท่านั้น และในไฟล์ ZIP โครงการมีเซิร์ฟเวอร์{' '}
+                      <span className="font-mono font-semibold">backend/slip_verifier.py</span> (FastAPI +
+                      OpenCV + pyzbar) พร้อมใช้งานทันที
+                    </div>
+                  </section>
+                )}
+
+                {settingsSection === 'sync' && (
+                  <section className={`rounded-[26px] border p-5 sm:p-6 space-y-4 ${bgCard}`}>
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center ${bgSubtle}`}
+                      >
+                        <Cloud className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h2 className="text-sm font-semibold">ซิงค์และสำรองข้อมูลข้ามอุปกรณ์</h2>
+                        <p className={`text-xs ${textMuted}`}>
+                          เชื่อมต่อข้อมูลระหว่าง iPhone, iPad และคอมพิวเตอร์
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <label className={`block text-xs font-medium ${textMuted}`}>
+                        Firebase Realtime DB / HTTPS JSON Endpoint
+                      </label>
+                      <input
+                        type="url"
+                        value={cloudUrl}
+                        onChange={(e) => setCloudUrl(e.target.value)}
+                        placeholder="https://your-project.firebaseio.com/ledger.json"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                      />
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          disabled={isSyncing}
+                          onClick={() => handleCloudSync('push')}
+                          className={`min-h-[42px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>ส่งขึ้น Cloud</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSyncing}
+                          onClick={() => handleCloudSync('pull')}
+                          className={`min-h-[42px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>ดึงจาก Cloud</span>
+                        </button>
+                      </div>
+                      {cloudStatus && <p className={`text-xs ${textMuted}`}>{cloudStatus}</p>}
+                    </div>
+
+                    <div
+                      className={`pt-4 border-t space-y-2.5 ${
+                        darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold">รหัสซิงค์ด่วน (Sync Code) และไฟล์สำรอง JSON</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={handleCopySyncCode}
+                          className={`min-h-[40px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>คัดลอก Sync Code</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportJSON}
+                          className={`min-h-[40px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>ส่งออก JSON</span>
+                        </button>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={syncCodeInput}
+                          onChange={(e) => setSyncCodeInput(e.target.value)}
+                          placeholder="วาง Sync Code ที่คัดลอกมาจากอีกเครื่อง..."
+                          className={`flex-1 min-w-0 px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleImportSyncCode}
+                          className={`px-3.5 rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
+                        >
+                          นำเข้า
+                        </button>
+                      </div>
+
+                      <label
+                        className={`w-full min-h-[40px] rounded-xl border border-dashed text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>นำเข้าจากไฟล์สำรอง .json</span>
+                        <input
+                          type="file"
+                          accept="application/json"
+                          onChange={handleImportJSONFile}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </section>
+                )}
+
+                {settingsSection === 'pwa' && (
+                  <section className={`rounded-[26px] border p-5 sm:p-6 space-y-4 ${bgCard}`}>
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${bgSubtle}`}
+                      >
+                        <Smartphone className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className="text-sm font-semibold">เพิ่มเป็นไอคอนบนหน้าจอโฮม (PWA)</h2>
+                          {isStandalonePwa && (
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${bgSubtle}`}
+                            >
+                              เปิดในโหมดแอปแล้ว
+                            </span>
+                          )}
+                        </div>
+                        <p className={`text-xs mt-1 leading-relaxed ${textMuted}`}>
+                          เปิดใช้งานเต็มจอเหมือนแอปจริงโดยไม่มีแถบ URL และอัปเดตอัตโนมัติทุกครั้งที่มีเวอร์ชันใหม่
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className={`rounded-2xl border p-4 space-y-2 text-xs ${bgSubtle}`}>
+                      <p className="font-semibold">วิธีเพิ่มบน iPhone / iPad (Safari)</p>
+                      <p className={textMuted}>
+                        1. เปิดลิงก์เว็บด้วย Safari -&gt; 2. แตะปุ่ม แชร์ ด้านล่าง -&gt; 3. เลือก เพิ่มไปยังหน้าจอโฮม
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleInstallPwa}
+                      className={`w-full min-h-[44px] px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${btnPrimary}`}
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>
+                        {deferredInstallPrompt ? 'ติดตั้งลงหน้าจอโฮมทันที' : 'ตรวจสอบวิธีเพิ่มลงหน้าจอโฮม'}
+                      </span>
+                    </button>
+                  </section>
+                )}
+
+                {settingsSection === 'security' && (
+                  <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 ${bgCard}`}>
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center ${bgSubtle}`}
+                      >
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h2 className="text-sm font-semibold">เปลี่ยนรหัสผ่าน Admin ({OWNER_NAME})</h2>
+                        <p className={`text-xs ${textMuted}`}>
+                          ตั้งรหัสตัวเลข 4–8 หลักเพื่อใช้งานกับปุ่มกดหน้าล็อก หรือใช้ตัวอักษรได้เช่นกัน
+                        </p>
+                      </div>
+                    </div>
+
+                    <form onSubmit={handleChangePin} className="space-y-3">
+                      <input
+                        type="password"
+                        value={newPinForm.current}
+                        onChange={(e) => setNewPinForm((p) => ({ ...p, current: e.target.value }))}
+                        placeholder="รหัสผ่านเดิม"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                      />
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <input
+                          type="password"
+                          value={newPinForm.next}
+                          onChange={(e) => setNewPinForm((p) => ({ ...p, next: e.target.value }))}
+                          placeholder="รหัสผ่านใหม่ (4+ ตัว)"
+                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                        />
+                        <input
+                          type="password"
+                          value={newPinForm.confirm}
+                          onChange={(e) => setNewPinForm((p) => ({ ...p, confirm: e.target.value }))}
+                          placeholder="ยืนยันรหัสใหม่"
+                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className={`w-full min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
+                      >
+                        บันทึกรหัสผ่านใหม่
+                      </button>
+                    </form>
+
+                    <div
+                      className={`pt-4 border-t flex items-center justify-between gap-3 ${
+                        darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
+                      }`}
+                    >
+                      <div>
+                        <p className="text-xs font-semibold">ล้างข้อมูลทั้งหมดในเครื่อง</p>
+                        <p className={`text-[11px] ${textMuted}`}>
+                          ลบรายชื่อและประวัติการโอนทั้งหมดให้เริ่มต้นใหม่แบบว่างเปล่า
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowResetConfirm(true)}
+                        className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer ${bgSubtle}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>ล้างข้อมูล</span>
+                      </button>
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* ========================== */}
+      {/* FLOATING NOTCH NAVIGATION  */}
+      {/* ========================== */}
+      <nav
+        aria-label="แถบนำทางหลัก"
+        className="fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,470px)]"
+      >
+        <div
+          className={`relative p-1.5 rounded-[28px] border shadow-[0_18px_40px_-12px_rgba(0,0,0,0.45)] backdrop-blur-2xl ${
+            darkMode
+              ? 'bg-zinc-900/95 border-zinc-700/80 ring-1 ring-inset ring-white/10'
+              : 'bg-zinc-950/95 border-zinc-800 ring-1 ring-inset ring-white/10'
+          }`}
+        >
+          <div className="relative grid grid-cols-5 items-center">
+            {/* Gliding Notch Pill */}
+            <div
+              className="absolute top-0 bottom-0 left-0 w-1/5 p-0.5 pointer-events-none notch-pill"
+              style={{ transform: `translateX(${Math.max(0, activeNavIndex) * 100}%)` }}
+            >
+              <div className="w-full h-full rounded-[22px] bg-white shadow-sm" />
+            </div>
+
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id !== 'people') setSelectedPerson(null);
+                    if (item.id !== 'sync') setSettingsSection(null);
+                    setActiveTab(item.id);
+                  }}
+                  className={`relative z-10 min-h-[52px] rounded-[22px] flex flex-col items-center justify-center gap-1 transition-colors duration-150 cursor-pointer ${
+                    isActive ? 'text-zinc-950' : 'text-zinc-300 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2.25 : 1.85} />
+                  <span className="text-[10px] font-semibold leading-none tracking-tight">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </nav>
+
+      {/* ========================== */}
+      {/* MODAL: MANUAL DEBT         */}
+      {/* ========================== */}
+      {showDebtModal && (
+        <div
+          onClick={() => setShowDebtModal(false)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-semibold">บันทึกยอดติดหนี้ใหม่</h3>
+              <button
+                type="button"
+                onClick={() => setShowDebtModal(false)}
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveManualDebt} className="space-y-3.5">
+              <div className={`grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border ${bgSubtle}`}>
+                <button
+                  type="button"
+                  onClick={() => setDebtForm((p) => ({ ...p, mode: 'debt_they_owe' }))}
+                  className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${
+                    debtForm.mode === 'debt_they_owe'
+                      ? darkMode
+                        ? 'bg-zinc-100 text-zinc-950'
+                        : 'bg-zinc-950 text-white'
+                      : textMuted
+                  }`}
+                >
+                  เขาติดเงินเรา
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDebtForm((p) => ({ ...p, mode: 'debt_i_owe' }))}
+                  className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${
+                    debtForm.mode === 'debt_i_owe'
+                      ? darkMode
+                        ? 'bg-zinc-100 text-zinc-950'
+                        : 'bg-zinc-950 text-white'
+                      : textMuted
+                  }`}
+                >
+                  เราติดเงินเขา
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="relative min-w-0">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ชื่อบุคคล</label>
+                  <input
+                    type="text"
+                    required
+                    value={debtForm.personName}
+                    onFocus={() => setActiveSuggestField('debt_person')}
+                    onBlur={() => setTimeout(() => setActiveSuggestField((f) => (f === 'debt_person' ? null : f)), 160)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const existing = ledgerSummary.peopleByName[stripNamePrefix(val)];
+                      setDebtForm((p) => ({
+                        ...p,
+                        personName: val,
+                        nickname: existing?.nickname || p.nickname,
+                      }));
+                    }}
+                    placeholder="พิมพ์ชื่อเพื่อเลือก..."
+                    className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
+                  {activeSuggestField === 'debt_person' &&
+                    getNameSuggestions(debtForm.personName, false).length > 0 && (
+                      <div
+                        className={`absolute left-0 right-0 mt-1 z-50 rounded-xl border shadow-xl overflow-hidden anim-dropdown ${
+                          darkMode ? 'bg-[#151519] border-zinc-700' : 'bg-white border-zinc-200'
+                        }`}
+                      >
+                        <div className="max-h-44 overflow-y-auto p-1 space-y-0.5">
+                          {getNameSuggestions(debtForm.personName, false).map((item) => (
+                            <button
+                              key={`debt-${item.name}`}
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setDebtForm((p) => ({
+                                  ...p,
+                                  personName: item.name,
+                                  nickname: item.nickname || p.nickname,
+                                }));
+                                setActiveSuggestField(null);
+                              }}
+                              className={`w-full px-2.5 py-2 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                                darkMode ? 'hover:bg-zinc-800 text-zinc-100' : 'hover:bg-zinc-100 text-zinc-900'
+                              }`}
+                            >
+                              <span className="truncate font-medium">{item.name}</span>
+                              {item.nickname && (
+                                <span className={`text-[10px] shrink-0 ${textMuted}`}>
+                                  {item.nickname}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                </div>
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ชื่อเล่น</label>
+                  <input
+                    type="text"
+                    value={debtForm.nickname}
+                    onChange={(e) => setDebtForm((p) => ({ ...p, nickname: e.target.value }))}
+                    placeholder="ระบุชื่อเล่น"
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="min-w-0">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ยอดเงิน (บาท)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={debtForm.amount}
+                    onChange={(e) => setDebtForm((p) => ({ ...p, amount: e.target.value }))}
+                    placeholder="0.00"
+                    className={`w-full min-w-0 max-w-full box-border px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>หมายเหตุ</label>
+                  <input
+                    type="text"
+                    value={debtForm.note}
+                    onChange={(e) => setDebtForm((p) => ({ ...p, note: e.target.value }))}
+                    placeholder="รายละเอียด..."
+                    className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="min-w-0 overflow-hidden">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>วันที่</label>
+                  <input
+                    type="date"
+                    value={debtForm.date}
+                    onChange={(e) => setDebtForm((p) => ({ ...p, date: e.target.value }))}
+                    className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                  />
+                </div>
+                <div className="min-w-0 overflow-hidden">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>เวลา</label>
+                  <input
+                    type="time"
+                    value={debtForm.time}
+                    onChange={(e) => setDebtForm((p) => ({ ...p, time: e.target.value }))}
+                    className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className={`w-full min-h-[46px] rounded-2xl text-sm font-semibold cursor-pointer ${btnPrimary}`}
+              >
+                บันทึกยอดหนี้
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================== */}
+      {/* MODAL: EDIT PERSON         */}
+      {/* ========================== */}
+      {editingPerson && (
+        <div
+          onClick={() => setEditingPerson(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-sm rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-semibold truncate">{editingPerson.name}</h3>
+              <button
+                type="button"
+                onClick={() => setEditingPerson(null)}
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSavePersonEdit} className="space-y-3.5">
+              <div>
+                <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ชื่อเล่น</label>
+                <input
+                  type="text"
+                  value={editingPerson.nickname}
+                  onChange={(e) => setEditingPerson((p) => ({ ...p, nickname: e.target.value }))}
+                  placeholder="ระบุชื่อเล่น"
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                />
+              </div>
+              <div>
+                <label className={`block text-xs font-medium mb-1 ${textMuted}`}>หมายเหตุ</label>
+                <textarea
+                  rows={3}
+                  value={editingPerson.note}
+                  onChange={(e) => setEditingPerson((p) => ({ ...p, note: e.target.value }))}
+                  placeholder="หมายเหตุประจำตัว..."
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none resize-none ${inputCls}`}
+                />
+              </div>
+              <button
+                type="submit"
+                className={`w-full min-h-[44px] rounded-2xl text-sm font-semibold cursor-pointer ${btnPrimary}`}
+              >
+                บันทึกการเปลี่ยนแปลง
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================== */}
+      {/* MODAL: VIEW TRANSACTION    */}
+      {/* ========================== */}
+      {viewingTx && (
+        <div
+          onClick={() => setViewingTx(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full sm:max-w-md max-h-[88vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-semibold">รายละเอียดรายการ</h3>
+              <button
+                type="button"
+                onClick={() => setViewingTx(null)}
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className={`rounded-2xl border p-4 mb-4 text-center ${bgSubtle}`}>
+              <p className={`text-xs font-medium ${textMuted}`}>
+                {getTypeMeta(viewingTx.type, viewingTx.isProxy).label}
+              </p>
+              <p className="text-3xl font-semibold tabular-nums mt-1">
+                ฿{formatMoney(viewingTx.amount)}
+              </p>
+              <p className={`text-xs mt-1 ${textMuted}`}>
+                {formatThaiDateLabel(viewingTx.date)} เวลา {viewingTx.time} น.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 text-xs sm:text-sm">
+              <div className="flex justify-between gap-3">
+                <span className={textMuted}>คู่รายการ</span>
+                <span className="font-semibold text-right">
+                  {viewingTx.personName}
+                  {viewingTx.nickname ? ` (${viewingTx.nickname})` : ''}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className={textMuted}>ผู้โอน</span>
+                <span className="font-medium text-right">{viewingTx.senderName}</span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className={textMuted}>ผู้รับ</span>
+                <span className="font-medium text-right">{viewingTx.recipientName}</span>
+              </div>
+              {viewingTx.isProxy && (
+                <div className="flex justify-between gap-3">
+                  <span className={textMuted}>บัญชีโอนแทน</span>
+                  <span className="font-semibold text-right">{viewingTx.proxyAccountName}</span>
+                </div>
+              )}
+              {viewingTx.bankName && (
+                <div className="flex justify-between gap-3">
+                  <span className={textMuted}>ธนาคาร</span>
+                  <span className="font-medium text-right">{viewingTx.bankName}</span>
+                </div>
+              )}
+              {viewingTx.qrRef && (
+                <div className="flex justify-between gap-3">
+                  <span className={textMuted}>เลขอ้างอิง (Ref)</span>
+                  <span className="font-mono text-xs text-right break-all">{viewingTx.qrRef}</span>
+                </div>
+              )}
+              {viewingTx.note && (
+                <div className="flex justify-between gap-3">
+                  <span className={textMuted}>หมายเหตุ</span>
+                  <span className="text-right">{viewingTx.note}</span>
+                </div>
+              )}
+            </div>
+
+            {viewingTx.slipPreview && (
+              <div className="mt-4">
+                <img
+                  src={viewingTx.slipPreview}
+                  alt="สลิปแนบ"
+                  className="w-full max-h-64 object-contain rounded-2xl border border-zinc-200 dark:border-zinc-800"
+                />
+              </div>
+            )}
+
+            <div className="mt-5 pt-4 border-t border-zinc-200/70 dark:border-zinc-800 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(viewingTx)}
+                className={`min-h-[42px] px-4 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${bgSubtle}`}
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>ลบรายการ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingTx(null)}
+                className={`flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
+              >
+                ปิดหน้าต่าง
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================== */}
+      {/* MODAL: CONFIRM DELETE      */}
+      {/* ========================== */}
+      {deleteTarget && (
+        <div
+          onClick={() => setDeleteTarget(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl anim-modal ${bgCard}`}
+          >
+            <h3 className="text-base font-semibold">ยืนยันการลบรายการ</h3>
+            <p className={`text-xs mt-1.5 leading-relaxed ${textMuted}`}>
+              ต้องการลบรายการของ {deleteTarget.personName} ยอด ฿{formatMoney(deleteTarget.amount)}{' '}
+              หรือไม่? ยอดหนี้สุทธิจะถูกคำนวณใหม่ทันที
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className={`flex-1 min-h-[42px] rounded-xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteTx}
+                className={`flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
+              >
+                ยืนยันลบ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================== */}
+      {/* MODAL: CONFIRM RESET       */}
+      {/* ========================== */}
+      {showResetConfirm && (
+        <div
+          onClick={() => setShowResetConfirm(false)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl anim-modal ${bgCard}`}
+          >
+            <h3 className="text-base font-semibold">ยืนยันการล้างข้อมูลทั้งหมด</h3>
+            <p className={`text-xs mt-1.5 leading-relaxed ${textMuted}`}>
+              รายชื่อและประวัติการโอนทั้งหมดในเครื่องจะถูกลบออกทั้งหมด ยืนยันหรือไม่?
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(false)}
+                className={`flex-1 min-h-[42px] rounded-xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTransactions([]);
+                  setPeopleMap({});
+                  setShowResetConfirm(false);
+                  showToastMessage('ล้างข้อมูลทั้งหมดเรียบร้อยแล้ว', 'neutral');
+                }}
+                className={`flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
+              >
+                ยืนยันล้างข้อมูล
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
