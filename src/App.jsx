@@ -3023,8 +3023,8 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                                   className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                                     meta.direction === 'out'
                                       ? darkMode
-                                        ? 'bg-blue-500/20 text-blue-300 border-blue-500/30'
-                                        : 'bg-blue-50 text-blue-600 border-blue-200'
+                                        ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                                        : 'bg-rose-50 text-rose-600 border-rose-200'
                                       : darkMode
                                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
                                       : 'bg-emerald-50 text-emerald-600 border-emerald-200'
@@ -3221,11 +3221,11 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                               className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                                 meta.direction === 'out'
                                   ? darkMode
-                                    ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
-                                    : 'bg-zinc-950 text-white border-zinc-950'
+                                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                                    : 'bg-rose-50 text-rose-600 border-rose-200'
                                   : darkMode
-                                  ? 'bg-zinc-800 text-zinc-200 border-zinc-700'
-                                  : 'bg-white text-zinc-800 border-zinc-300'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                  : 'bg-emerald-50 text-emerald-600 border-emerald-200'
                               }`}
                             >
                               {meta.direction === 'out' ? (
@@ -3663,7 +3663,7 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                   <div className={`rounded-2xl border p-4 space-y-2.5 text-sm ${bgSubtle}`}>
                     <div className="flex items-center justify-between">
                       <span className={`text-xs ${textMuted}`}>ประเภท</span>
-                      <span className="font-semibold">
+                      <span className={`font-semibold ${slipForm.direction === 'transfer_out' ? payableText : receivableText}`}>
                         {slipForm.direction === 'transfer_out' ? 'เราโอนออกให้คนอื่น' : 'คนอื่นโอนเข้ามาให้'}
                       </span>
                     </div>
@@ -3757,7 +3757,7 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                         className={`w-full h-full rounded-xl shadow-sm transition-colors duration-200 ${
                           slipForm.direction === 'transfer_in'
                             ? 'bg-gradient-to-r from-emerald-600 to-teal-600 shadow-emerald-600/25'
-                            : 'bg-gradient-to-r from-blue-600 to-indigo-600 shadow-blue-600/25'
+                            : 'bg-gradient-to-r from-rose-600 to-red-600 shadow-rose-600/25'
                         }`}
                       />
                     </div>
