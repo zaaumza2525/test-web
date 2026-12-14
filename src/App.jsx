@@ -1934,21 +1934,32 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isUnlocked]);
 
-  // Flagship Architectural Monochrome Grey Design Tokens
-  const bgPage = darkMode ? 'bg-[#09090B] text-zinc-100' : 'bg-[#F4F4F5] text-zinc-950';
+  // Modern Fintech Color System (Indigo-Blue Brand + Emerald Receivable + Rose Payable)
+  const bgPage = darkMode
+    ? 'bg-[#0B1120] text-slate-100'
+    : 'bg-[#F4F7FB] text-slate-900';
   const bgCard = darkMode
-    ? 'bg-[#121215] border-zinc-800/90 text-zinc-100 shadow-[0_1px_0_0_rgba(255,255,255,0.03)_inset]'
-    : 'bg-white border-zinc-200/90 text-zinc-950 shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
+    ? 'bg-[#111827] border-slate-800/90 text-slate-100 shadow-[0_1px_0_0_rgba(148,163,184,0.06)_inset]'
+    : 'bg-white border-slate-200/90 text-slate-900 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)]';
   const bgSubtle = darkMode
-    ? 'bg-zinc-900/90 border-zinc-800/90 text-zinc-200'
-    : 'bg-zinc-50 border-zinc-200/80 text-zinc-800';
-  const textMuted = darkMode ? 'text-zinc-400' : 'text-zinc-500';
+    ? 'bg-slate-900/90 border-slate-800/90 text-slate-200'
+    : 'bg-slate-50/90 border-slate-200/80 text-slate-700';
+  const textMuted = darkMode ? 'text-slate-400' : 'text-slate-500';
   const inputCls = darkMode
-    ? 'bg-[#0C0C0E] border-zinc-800 text-zinc-100 placeholder-zinc-500 focus:border-zinc-400 focus:ring-2 focus:ring-zinc-600/40'
-    : 'bg-zinc-50/70 border-zinc-300/90 text-zinc-950 placeholder-zinc-400 focus:border-zinc-950 focus:ring-2 focus:ring-zinc-900/10';
-  const btnPrimary = darkMode
-    ? 'bg-zinc-100 text-zinc-950 hover:bg-white active:scale-[0.985]'
-    : 'bg-zinc-950 text-white hover:bg-zinc-800 active:scale-[0.985]';
+    ? 'bg-[#0F172A] border-slate-700/80 text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25'
+    : 'bg-slate-50/70 border-slate-200 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+  const btnPrimary =
+    'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-500 hover:to-indigo-500 shadow-sm shadow-blue-600/25 active:scale-[0.985]';
+  const pillActive =
+    'bg-gradient-to-r from-blue-600 to-indigo-600 text-white border-blue-600 shadow-sm shadow-blue-600/20';
+  const receivableText = darkMode ? 'text-emerald-400' : 'text-emerald-600';
+  const payableText = darkMode ? 'text-rose-400' : 'text-rose-600';
+  const receivableBadge = darkMode
+    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+    : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  const payableBadge = darkMode
+    ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+    : 'bg-rose-50 text-rose-700 border-rose-200';
 
   const navItems = [
     { id: 'dashboard', label: 'ภาพรวม', icon: LayoutDashboard, shortcut: '1' },
@@ -1985,10 +1996,10 @@ export default function App() {
           }`}
         >
           {/* Desktop Left Architectural Vault Panel (Hidden on Mobile) */}
-          <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between p-8 bg-[#111114] text-zinc-100 vault-hero-grid border-r border-zinc-800/90">
+          <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between p-8 bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#1E3A8A] text-white vault-hero-grid border-r border-blue-900/50">
             <div>
               <div className="flex items-center gap-3 mb-8">
-                <div className="w-11 h-11 rounded-2xl bg-white text-zinc-950 flex items-center justify-center shadow-sm">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-lg shadow-blue-950/40 ring-1 ring-white/20">
                   <Wallet className="w-5 h-5" />
                 </div>
                 <div>
@@ -2024,11 +2035,7 @@ export default function App() {
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
               <div
-                className={`w-11 h-11 rounded-2xl flex items-center justify-center ring-1 ring-inset ${
-                  darkMode
-                    ? 'bg-zinc-900 text-zinc-100 ring-white/10'
-                    : 'bg-zinc-950 text-white ring-black/10'
-                }`}
+                className="w-11 h-11 rounded-2xl flex items-center justify-center bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25"
               >
                 <Lock className="w-5 h-5" />
               </div>
@@ -2070,8 +2077,12 @@ export default function App() {
           </div>
 
           {/* Owner Security Banner */}
-          <div className={`rounded-2xl border px-3.5 py-3 mb-6 flex items-center gap-3 ${bgSubtle}`}>
-            <ShieldCheck className="w-4 h-4 shrink-0" />
+          <div className={`rounded-2xl border px-3.5 py-3 mb-6 flex items-center gap-3 ${
+            darkMode
+              ? 'bg-blue-500/10 border-blue-500/25 text-blue-100'
+              : 'bg-blue-50/80 border-blue-200/80 text-slate-800'
+          }`}>
+            <ShieldCheck className={`w-4 h-4 shrink-0 ${darkMode ? 'text-blue-400' : 'text-blue-600'}`} />
             <div className="text-[11px] leading-snug">
               <span className="font-semibold">ระบบปิดส่วนบุคคลเฉพาะ Admin</span>
               <span className={`block mt-0.5 ${textMuted}`}>
@@ -2097,8 +2108,8 @@ export default function App() {
                       className={`w-3.5 h-3.5 rounded-full border transition-all duration-150 ${
                         filled
                           ? darkMode
-                            ? 'bg-zinc-100 border-zinc-100 scale-110'
-                            : 'bg-zinc-950 border-zinc-950 scale-110'
+                            ? 'bg-blue-400 border-blue-400 scale-110 shadow-sm shadow-blue-400/50'
+                            : 'bg-blue-600 border-blue-600 scale-110 shadow-sm shadow-blue-600/40'
                           : darkMode
                           ? 'bg-transparent border-zinc-700'
                           : 'bg-transparent border-zinc-300'
@@ -2271,15 +2282,15 @@ export default function App() {
           className={`fixed top-4 left-1/2 ${
             desktopSidebarOpen ? 'lg:left-[calc(50%+132px)]' : 'lg:left-1/2'
           } z-50 px-4 py-2.5 rounded-2xl shadow-2xl border flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-[92vw] anim-toast backdrop-blur-xl transition-[left] duration-300 ${
-            darkMode
-              ? 'bg-zinc-900/95 border-zinc-700/80 text-zinc-100'
-              : 'bg-zinc-950/95 border-zinc-800 text-white'
+            toast.tone === 'error'
+              ? 'bg-rose-950/95 border-rose-500/40 text-rose-50'
+              : 'bg-slate-900/95 border-blue-500/30 text-white'
           }`}
         >
           {toast.tone === 'error' ? (
-            <AlertTriangle className="w-4 h-4 text-zinc-300 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
           ) : (
-            <CheckCircle2 className="w-4 h-4 text-zinc-200 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           )}
           <span className="truncate">{toast.message}</span>
         </div>
@@ -2296,8 +2307,8 @@ export default function App() {
             desktopSidebarOpen ? 'folding-drawer-open' : 'folding-drawer-closed'
           } ${
             darkMode
-              ? 'bg-[#0D0D10] border-zinc-800/90 text-zinc-100'
-              : 'bg-white border-zinc-200/90 text-zinc-950'
+              ? 'bg-[#0F172A] border-slate-800/90 text-slate-100'
+              : 'bg-white border-slate-200/90 text-slate-900'
           }`}
         >
           {/* Subtle Hinge Shadow Strip along right edge */}
@@ -2328,11 +2339,7 @@ export default function App() {
               className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
             >
               <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-inset transition-transform duration-150 group-active:scale-95 ${
-                  darkMode
-                    ? 'bg-zinc-100 text-zinc-950 ring-white/10'
-                    : 'bg-zinc-950 text-white ring-black/10'
-                }`}
+                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25 transition-transform duration-150 group-active:scale-95"
               >
                 <Wallet className="w-4 h-4" />
               </div>
@@ -2383,12 +2390,10 @@ export default function App() {
                   }}
                   className={`w-full min-h-[42px] px-3 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer ${
                     isActive
-                      ? darkMode
-                        ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
-                        : 'bg-zinc-950 text-white font-semibold shadow-sm'
+                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold shadow-sm shadow-blue-600/25'
                       : darkMode
-                      ? 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/80'
-                      : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100/80'
+                      ? 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
+                      : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50/70'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
@@ -2399,12 +2404,10 @@ export default function App() {
                     <span
                       className={`text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
                         isActive
-                          ? darkMode
-                            ? 'bg-zinc-950/15 text-zinc-950'
-                            : 'bg-white/15 text-white'
+                          ? 'bg-white/20 text-white'
                           : darkMode
-                          ? 'bg-zinc-900 text-zinc-400'
-                          : 'bg-zinc-100 text-zinc-600'
+                          ? 'bg-slate-800 text-slate-300'
+                          : 'bg-slate-100 text-slate-600'
                       }`}
                     >
                       {badgeCount}
@@ -2459,7 +2462,7 @@ export default function App() {
         {/* Desktop Sticky Workspace Topbar (>= 1024px ONLY) */}
         <header
           className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-xl px-8 items-center justify-between gap-4 transition-colors duration-200 ${
-            darkMode ? 'bg-[#09090B]/85 border-zinc-800/80' : 'bg-[#F4F4F5]/85 border-zinc-200/80'
+            darkMode ? 'bg-[#0B1120]/85 border-slate-800/80' : 'bg-[#F4F7FB]/85 border-slate-200/80'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -2527,7 +2530,7 @@ export default function App() {
         {/* Mobile Architectural Sticky Header (< 1024px ONLY) */}
         <header
           className={`lg:hidden sticky top-0 z-30 border-b backdrop-blur-xl transition-colors duration-200 ${
-            darkMode ? 'bg-[#09090B]/85 border-zinc-800/80' : 'bg-[#F4F4F5]/85 border-zinc-200/80'
+            darkMode ? 'bg-[#0B1120]/85 border-slate-800/80' : 'bg-[#F4F7FB]/85 border-slate-200/80'
           }`}
         >
           <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2">
@@ -2540,11 +2543,7 @@ export default function App() {
               className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
             >
               <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-inset transition-transform duration-150 group-active:scale-95 ${
-                  darkMode
-                    ? 'bg-zinc-900 text-zinc-100 ring-white/10'
-                    : 'bg-zinc-950 text-white ring-black/10'
-                }`}
+                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25 transition-transform duration-150 group-active:scale-95"
               >
                 <Wallet className="w-4 h-4" />
               </div>
@@ -2600,18 +2599,26 @@ export default function App() {
                 <section
                   className={`lg:col-span-8 rounded-[26px] border p-4 sm:p-6 relative overflow-hidden vault-hero-grid flex flex-col justify-between ${
                     darkMode
-                      ? 'bg-[#141418] border-zinc-800 text-zinc-100 ring-1 ring-inset ring-white/[0.04]'
-                      : 'bg-[#111114] border-zinc-900 text-zinc-100 shadow-lg'
+                      ? 'bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#1E3A8A] border-blue-800/60 text-white shadow-xl shadow-blue-950/40'
+                      : 'bg-gradient-to-br from-[#1E3A8A] via-[#1D4ED8] to-[#4338CA] border-blue-700/40 text-white shadow-xl shadow-blue-900/20'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3 relative z-10">
                     <div>
                       <div className="flex items-center gap-2 mb-1.5">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-200">
                           <Scale className="w-3.5 h-3.5" />
                           ยอดสุทธิ
                         </span>
-                        <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/10 text-zinc-200 border border-white/10">
+                        <span
+                          className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                            ledgerSummary.netPosition > 0
+                              ? 'bg-emerald-400/20 text-emerald-200 border-emerald-300/30'
+                              : ledgerSummary.netPosition < 0
+                              ? 'bg-rose-400/20 text-rose-200 border-rose-300/30'
+                              : 'bg-white/15 text-blue-100 border-white/20'
+                          }`}
+                        >
                           {ledgerSummary.netPosition > 0
                             ? 'เจ้าหนี้สุทธิ'
                             : ledgerSummary.netPosition < 0
@@ -2646,7 +2653,7 @@ export default function App() {
                     >
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[11px] text-zinc-400 font-medium flex items-center gap-1 truncate">
-                          <ArrowDownLeft className="w-3.5 h-3.5 text-zinc-200 shrink-0" />
+                          <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
                           <span className="truncate">เขาติดเรา</span>
                         </span>
                         <ChevronRight className="w-3.5 h-3.5 text-zinc-500 group-hover:translate-x-0.5 transition-transform shrink-0" />
@@ -2670,7 +2677,7 @@ export default function App() {
                     >
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[11px] text-zinc-400 font-medium flex items-center gap-1 truncate">
-                          <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                          <ArrowUpRight className="w-3.5 h-3.5 text-rose-300 shrink-0" />
                           <span className="truncate">เราติดเขา</span>
                         </span>
                         <ChevronRight className="w-3.5 h-3.5 text-zinc-500 group-hover:translate-x-0.5 transition-transform shrink-0" />
@@ -2691,9 +2698,9 @@ export default function App() {
                         <span>ต้องได้คืน {ledgerSummary.receivableRatio}%</span>
                         <span>ต้องจ่ายคืน {100 - ledgerSummary.receivableRatio}%</span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-white/10 overflow-hidden flex">
+                      <div className="h-1.5 rounded-full bg-rose-400/45 overflow-hidden flex">
                         <div
-                          className="h-full bg-white rounded-l-full bar-fill"
+                          className="h-full bg-gradient-to-r from-emerald-400 to-teal-300 rounded-l-full bar-fill"
                           style={{ width: `${ledgerSummary.receivableRatio}%` }}
                         />
                       </div>
@@ -2708,7 +2715,7 @@ export default function App() {
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3.5">
                       <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4" />
+                        <Clock className="w-4 h-4 text-amber-500" />
                         <h2 className="text-sm font-semibold tracking-tight">ค้างนาน / ครบกำหนด</h2>
                       </div>
                       {overdueOrLongStandingPeople.length > 0 && (
@@ -2773,11 +2780,7 @@ export default function App() {
                       type="button"
                       onClick={() => setDashboardSubTab('exposure')}
                       className={`min-h-[38px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                        dashboardSubTab === 'exposure'
-                          ? darkMode
-                            ? 'bg-zinc-100 text-zinc-950 shadow-sm'
-                            : 'bg-zinc-950 text-white shadow-sm'
-                          : textMuted
+dashboardSubTab === 'exposure' ? pillActive : textMuted
                       }`}
                     >
                       <Users className="w-3.5 h-3.5" />
@@ -2787,11 +2790,7 @@ export default function App() {
                       type="button"
                       onClick={() => setDashboardSubTab('recent')}
                       className={`min-h-[38px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                        dashboardSubTab === 'recent'
-                          ? darkMode
-                            ? 'bg-zinc-100 text-zinc-950 shadow-sm'
-                            : 'bg-zinc-950 text-white shadow-sm'
-                          : textMuted
+dashboardSubTab === 'recent' ? pillActive : textMuted
                       }`}
                     >
                       <History className="w-3.5 h-3.5" />
@@ -2875,11 +2874,11 @@ export default function App() {
                                             className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-semibold shrink-0 ${
                                               isReceivable
                                                 ? darkMode
-                                                  ? 'bg-zinc-100 text-zinc-950'
-                                                  : 'bg-zinc-950 text-white'
+                                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                                  : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
                                                 : darkMode
-                                                ? 'bg-zinc-800 text-zinc-200 border border-zinc-700'
-                                                : 'bg-zinc-100 text-zinc-800 border border-zinc-300'
+                                                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                                : 'bg-rose-100 text-rose-700 border border-rose-200'
                                             }`}
                                           >
                                             {getMonogram(person.name, person.nickname)}
@@ -2895,14 +2894,14 @@ export default function App() {
                                         </div>
                                       </td>
                                       <td className="py-3">
-                                        <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${bgSubtle}`}>
+                                        <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${isReceivable ? receivableBadge : payableBadge}`}>
                                           {isReceivable ? 'เขาติดเรา' : 'เราติดเขา'}
                                         </span>
                                       </td>
                                       <td className={`py-3 text-xs ${textMuted}`}>
                                         {person.lastDate ? formatThaiDateLabel(person.lastDate) : '-'} ({person.txCount} รายการ)
                                       </td>
-                                      <td className="py-3 text-right font-semibold tabular-nums">
+                                      <td className={`py-3 text-right font-semibold tabular-nums ${isReceivable ? receivableText : payableText}`}>
                                         {isReceivable ? '+' : '-'}฿{formatMoney(person.netBalance)}
                                       </td>
                                       <td className="py-3 pr-2 text-right">
@@ -2950,11 +2949,11 @@ export default function App() {
                                       className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-semibold shrink-0 ${
                                         isReceivable
                                           ? darkMode
-                                            ? 'bg-zinc-100 text-zinc-950'
-                                            : 'bg-zinc-950 text-white'
+                                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                            : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
                                           : darkMode
-                                          ? 'bg-zinc-800 text-zinc-200 border border-zinc-700'
-                                          : 'bg-white text-zinc-800 border border-zinc-300'
+                                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                          : 'bg-rose-100 text-rose-700 border border-rose-200'
                                       }`}
                                     >
                                       {getMonogram(person.name, person.nickname)}
@@ -2966,7 +2965,7 @@ export default function App() {
                                       </p>
                                     </div>
                                   </div>
-                                  <span className="text-sm font-semibold tabular-nums shrink-0">
+                                  <span className={`text-sm font-semibold tabular-nums shrink-0 ${isReceivable ? receivableText : payableText}`}>
                                     {isReceivable ? '+' : '-'}฿{formatMoney(person.netBalance)}
                                   </span>
                                 </div>
@@ -2974,12 +2973,8 @@ export default function App() {
                                   <div
                                     className={`h-full rounded-full bar-fill ${
                                       isReceivable
-                                        ? darkMode
-                                          ? 'bg-zinc-100'
-                                          : 'bg-zinc-950'
-                                        : darkMode
-                                        ? 'bg-zinc-500'
-                                        : 'bg-zinc-500'
+                                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
+                                        : 'bg-gradient-to-r from-rose-500 to-pink-500'
                                     }`}
                                     style={{ width: `${pct}%` }}
                                   />
@@ -3021,11 +3016,11 @@ export default function App() {
                                   className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                                     meta.direction === 'out'
                                       ? darkMode
-                                        ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
-                                        : 'bg-zinc-950 text-white border-zinc-950'
+                                        ? 'bg-blue-500/20 text-blue-300 border-blue-500/30'
+                                        : 'bg-blue-50 text-blue-600 border-blue-200'
                                       : darkMode
-                                      ? 'bg-zinc-800 text-zinc-200 border-zinc-700'
-                                      : 'bg-white text-zinc-800 border-zinc-300'
+                                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                      : 'bg-emerald-50 text-emerald-600 border-emerald-200'
                                   }`}
                                 >
                                   {meta.direction === 'out' ? (
@@ -3309,23 +3304,17 @@ export default function App() {
                           type="button"
                           onClick={() => setPeopleFilter(f.id)}
                           className={`min-h-[32px] sm:min-h-[36px] px-2.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-all cursor-pointer border ${
-                            active
-                              ? darkMode
-                                ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
-                                : 'bg-zinc-950 text-white border-zinc-950'
-                              : `${bgSubtle} hover:opacity-90`
+active ? pillActive : `${bgSubtle} hover:opacity-90`
                           }`}
                         >
                           <span>{f.label}</span>
                           <span
                             className={`text-[10px] px-1 sm:px-1.5 py-0.2 rounded-md tabular-nums shrink-0 ${
                               active
-                                ? darkMode
-                                  ? 'bg-zinc-900/15 text-zinc-950'
-                                  : 'bg-white/20 text-white'
+                                ? 'bg-white/20 text-white'
                                 : darkMode
-                                ? 'bg-zinc-800 text-zinc-400'
-                                : 'bg-zinc-200/80 text-zinc-600'
+                                ? 'bg-slate-800 text-slate-300'
+                                : 'bg-slate-200/80 text-slate-600'
                             }`}
                           >
                             {f.count}
@@ -3371,15 +3360,15 @@ export default function App() {
                                 className={`w-11 h-11 rounded-2xl flex items-center justify-center text-sm font-semibold shrink-0 ${
                                   isReceivable
                                     ? darkMode
-                                      ? 'bg-zinc-100 text-zinc-950'
-                                      : 'bg-zinc-950 text-white'
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                      : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
                                     : isPayable
                                     ? darkMode
-                                      ? 'bg-zinc-800 text-zinc-200 border border-zinc-700'
-                                      : 'bg-zinc-100 text-zinc-900 border border-zinc-300'
+                                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                      : 'bg-rose-100 text-rose-700 border border-rose-200'
                                     : darkMode
-                                    ? 'bg-zinc-900 text-zinc-500 border border-zinc-800'
-                                    : 'bg-zinc-50 text-zinc-400 border border-zinc-200'
+                                    ? 'bg-slate-800 text-slate-400 border border-slate-700'
+                                    : 'bg-slate-100 text-slate-500 border border-slate-200'
                                 }`}
                               >
                                 {getMonogram(person.name, person.nickname)}
@@ -3411,7 +3400,7 @@ export default function App() {
                                   ? 'เราติดเขา'
                                   : 'เคลียร์แล้ว'}
                               </p>
-                              <p className="text-base font-semibold tabular-nums mt-0.5">
+                              <p className={`text-base font-semibold tabular-nums mt-0.5 ${isReceivable ? receivableText : isPayable ? payableText : textMuted}`}>
                                 {isReceivable ? '+' : isPayable ? '-' : ''}฿
                                 {formatMoney(person.netBalance)}
                               </p>
@@ -3568,7 +3557,7 @@ export default function App() {
                   <div className={`mt-3 rounded-2xl border p-3.5 text-xs space-y-2.5 ${bgSubtle}`}>
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 shrink-0" />
+                        <ShieldCheck className={`w-4 h-4 shrink-0 ${darkMode ? 'text-blue-400' : 'text-blue-600'}`} />
                         ตรวจข้อมูลจากธนาคาร
                       </span>
                       <span className={`text-[11px] font-semibold ${textMuted}`}>
@@ -3758,8 +3747,10 @@ export default function App() {
                       }}
                     >
                       <div
-                        className={`w-full h-full rounded-xl shadow-sm ${
-                          darkMode ? 'bg-zinc-100' : 'bg-zinc-950'
+                        className={`w-full h-full rounded-xl shadow-sm transition-colors duration-200 ${
+                          slipForm.direction === 'transfer_in'
+                            ? 'bg-gradient-to-r from-emerald-600 to-teal-600 shadow-emerald-600/25'
+                            : 'bg-gradient-to-r from-blue-600 to-indigo-600 shadow-blue-600/25'
                         }`}
                       />
                     </div>
@@ -3767,11 +3758,7 @@ export default function App() {
                       type="button"
                       onClick={() => handleSlipDirectionChange('transfer_out')}
                       className={`relative z-10 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer ${
-                        slipForm.direction === 'transfer_out'
-                          ? darkMode
-                            ? 'text-zinc-950'
-                            : 'text-white'
-                          : textMuted
+slipForm.direction === 'transfer_out' ? 'text-white' : textMuted
                       }`}
                     >
                       <ArrowUpRight className="w-4 h-4" />
@@ -3781,11 +3768,7 @@ export default function App() {
                       type="button"
                       onClick={() => handleSlipDirectionChange('transfer_in')}
                       className={`relative z-10 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer ${
-                        slipForm.direction === 'transfer_in'
-                          ? darkMode
-                            ? 'text-zinc-950'
-                            : 'text-white'
-                          : textMuted
+slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                       }`}
                     >
                       <ArrowDownLeft className="w-4 h-4" />
@@ -4284,11 +4267,7 @@ export default function App() {
                       type="button"
                       onClick={() => setHistoryFilter(f.id)}
                       className={`min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer ${
-                        active
-                          ? darkMode
-                            ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
-                            : 'bg-zinc-950 text-white border-zinc-950'
-                          : bgSubtle
+active ? pillActive : bgSubtle
                       }`}
                     >
                       {f.label}
@@ -4427,6 +4406,7 @@ export default function App() {
                     {
                       id: 'api',
                       icon: QrCode,
+                      iconCls: darkMode ? 'bg-blue-500/15 text-blue-300 border-blue-500/30' : 'bg-blue-50 text-blue-600 border-blue-200',
                       title: 'ตรวจสลิปกับธนาคาร',
                       subtitle: 'ตั้งค่า SlipOK หรือ EasySlip',
                       badge: slipApiKey || slipApiUrl ? 'ตั้งค่าแล้ว' : 'ยังไม่ตั้งค่า',
@@ -4434,6 +4414,7 @@ export default function App() {
                     {
                       id: 'sync',
                       icon: Cloud,
+                      iconCls: darkMode ? 'bg-sky-500/15 text-sky-300 border-sky-500/30' : 'bg-sky-50 text-sky-600 border-sky-200',
                       title: 'ซิงค์และสำรองข้อมูล',
                       subtitle: 'Cloud, รหัสซิงค์ และไฟล์ JSON',
                       badge: cloudUrl ? 'เชื่อม Cloud แล้ว' : 'ในเครื่อง',
@@ -4441,6 +4422,7 @@ export default function App() {
                     {
                       id: 'pwa',
                       icon: Smartphone,
+                      iconCls: darkMode ? 'bg-violet-500/15 text-violet-300 border-violet-500/30' : 'bg-violet-50 text-violet-600 border-violet-200',
                       title: 'ติดตั้งบนหน้าจอโฮม',
                       subtitle: 'เพิ่มไอคอนแอปบนมือถือและคอม',
                       badge: isStandalonePwa ? 'โหมดแอป' : 'พร้อมติดตั้ง',
@@ -4448,6 +4430,7 @@ export default function App() {
                     {
                       id: 'security',
                       icon: KeyRound,
+                      iconCls: darkMode ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-rose-50 text-rose-600 border-rose-200',
                       title: 'ความปลอดภัยและล้างข้อมูล',
                       subtitle: 'เปลี่ยนรหัส Admin และล้างข้อมูล',
                       badge: 'Admin',
@@ -4465,7 +4448,7 @@ export default function App() {
                       >
                         <div className="flex items-center gap-3.5 min-w-0">
                           <div
-                            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${bgSubtle}`}
+                            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${cat.iconCls}`}
                           >
                             <Icon className="w-5 h-5" />
                           </div>
@@ -4577,11 +4560,7 @@ export default function App() {
                           type="button"
                           onClick={() => setSlipApiProvider(p.id)}
                           className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                            slipApiProvider === p.id
-                              ? darkMode
-                                ? 'bg-zinc-100 text-zinc-950'
-                                : 'bg-zinc-950 text-white'
-                              : textMuted
+slipApiProvider === p.id ? pillActive : textMuted
                           }`}
                         >
                           {p.label}
@@ -4940,10 +4919,10 @@ export default function App() {
         className="lg:hidden fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,470px)]"
       >
         <div
-          className={`relative p-1.5 rounded-[28px] border shadow-[0_18px_40px_-12px_rgba(0,0,0,0.45)] backdrop-blur-2xl ${
+          className={`relative p-1.5 rounded-[28px] border shadow-[0_18px_40px_-12px_rgba(15,23,42,0.55)] backdrop-blur-2xl ${
             darkMode
-              ? 'bg-zinc-900/95 border-zinc-700/80 ring-1 ring-inset ring-white/10'
-              : 'bg-zinc-950/95 border-zinc-800 ring-1 ring-inset ring-white/10'
+              ? 'bg-[#0F172A]/95 border-blue-500/25 ring-1 ring-inset ring-white/10'
+              : 'bg-[#0F172A]/95 border-blue-400/20 ring-1 ring-inset ring-white/10'
           }`}
         >
           <div className="relative grid grid-cols-5 items-center">
@@ -4952,7 +4931,7 @@ export default function App() {
               className="absolute top-0 bottom-0 left-0 w-1/5 p-0.5 pointer-events-none notch-pill"
               style={{ transform: `translateX(${Math.max(0, activeNavIndex) * 100}%)` }}
             >
-              <div className="w-full h-full rounded-[22px] bg-white shadow-sm" />
+              <div className="w-full h-full rounded-[22px] bg-gradient-to-r from-blue-600 to-indigo-600 shadow-md shadow-blue-600/35" />
             </div>
 
             {navItems.map((item) => {
@@ -4968,7 +4947,7 @@ export default function App() {
                     setActiveTab(item.id);
                   }}
                   className={`relative z-10 min-h-[52px] rounded-[22px] flex flex-col items-center justify-center gap-1 transition-colors duration-150 cursor-pointer ${
-                    isActive ? 'text-zinc-950' : 'text-zinc-300 hover:text-white'
+                    isActive ? 'text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2.25 : 1.85} />
@@ -5012,9 +4991,7 @@ export default function App() {
                   onClick={() => setDebtForm((p) => ({ ...p, mode: 'debt_they_owe' }))}
                   className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${
                     debtForm.mode === 'debt_they_owe'
-                      ? darkMode
-                        ? 'bg-zinc-100 text-zinc-950'
-                        : 'bg-zinc-950 text-white'
+                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm'
                       : textMuted
                   }`}
                 >
@@ -5025,9 +5002,7 @@ export default function App() {
                   onClick={() => setDebtForm((p) => ({ ...p, mode: 'debt_i_owe' }))}
                   className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${
                     debtForm.mode === 'debt_i_owe'
-                      ? darkMode
-                        ? 'bg-zinc-100 text-zinc-950'
-                        : 'bg-zinc-950 text-white'
+                      ? 'bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-sm'
                       : textMuted
                   }`}
                 >
