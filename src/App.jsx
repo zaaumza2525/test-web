@@ -55,6 +55,9 @@ import {
   ArrowRight,
   Activity,
   FileSpreadsheet,
+  Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 
 const OWNER_NAME = 'กฤตยะ ปั๋นแก้ว';
@@ -63,40 +66,82 @@ const DEFAULT_PIN = '000000';
 
 // Ordered by real-world user popularity in Thailand (most used at top)
 const THAI_BANK_LIST = [
-  { code: '004', abbr: 'KBANK', name: 'ธนาคารกสิกรไทย (KBANK)' },
-  { code: '004', abbr: 'MAKE', name: 'MAKE by KBank (ธนาคารกสิกรไทย)' },
-  { code: '014', abbr: 'SCB', name: 'ธนาคารไทยพาณิชย์ (SCB)' },
-  { code: '006', abbr: 'KTB', name: 'ธนาคารกรุงไทย (KTB)' },
-  { code: '002', abbr: 'BBL', name: 'ธนาคารกรุงเทพ (BBL)' },
-  { code: '030', abbr: 'GSB', name: 'ธนาคารออมสิน (GSB)' },
-  { code: '025', abbr: 'BAY', name: 'ธนาคารกรุงศรีอยุธยา (BAY)' },
-  { code: '011', abbr: 'ttb', name: 'ทีเอ็มบีธนชาต (ttb)' },
-  { code: '034', abbr: 'BAAC', name: 'ธนาคารเพื่อการเกษตรและสหกรณ์การเกษตร (ธ.ก.ส.)' },
-  { code: '033', abbr: 'GHB', name: 'ธนาคารอาคารสงเคราะห์ (ธอส.)' },
-  { code: '069', abbr: 'KKP', name: 'ธนาคารเกียรตินาคินภัทร (KKP)' },
-  { code: '024', abbr: 'UOB', name: 'ธนาคารยูโอบี (UOB)' },
-  { code: '022', abbr: 'CIMB', name: 'ธนาคารซีไอเอ็มบี ไทย (CIMB)' },
-  { code: '073', abbr: 'LH', name: 'ธนาคารแลนด์ แอนด์ เฮ้าส์ (LH Bank)' },
-  { code: '067', abbr: 'TISCO', name: 'ธนาคารทิสโก้ (TISCO)' },
-  { code: '066', abbr: 'IBANK', name: 'ธนาคารอิสลามแห่งประเทศไทย (IBANK)' },
-  { code: '071', abbr: 'TCRB', name: 'ธนาคารไทยเครดิต (Thai Credit)' },
-  { code: '070', abbr: 'ICBC', name: 'ธนาคารไอซีบีซี ไทย (ICBC Thai)' },
-  { code: '098', abbr: 'SME', name: 'ธนาคารพัฒนาวิสาหกิจขนาดกลางและขนาดย่อม (SME D Bank)' },
-  { code: '035', abbr: 'EXIM', name: 'ธนาคารเพื่อการส่งออกและนำเข้า (EXIM Bank)' },
-  { code: '017', abbr: 'CITI', name: 'ธนาคารซิตี้แบงก์ (Citibank)' },
-  { code: '020', abbr: 'SCBT', name: 'ธนาคารสแตนดาร์ดชาร์เตอร์ด (SCBT)' },
-  { code: '031', abbr: 'HSBC', name: 'ธนาคารฮ่องกงและเซี่ยงไฮ้ (HSBC)' },
-  { code: '052', abbr: 'BOC', name: 'ธนาคารแห่งประเทศจีน (BOC Thai)' },
-  { code: '018', abbr: 'SMBC', name: 'ธนาคารซูมิโตโม มิตซุย (SMBC)' },
-  { code: '039', abbr: 'MIZUHO', name: 'ธนาคารมิซูโฮ (Mizuho)' },
-  { code: 'TMN', abbr: 'TMN', name: 'ทรูมันนี่ วอลเล็ท (TrueMoney Wallet)' },
-  { code: 'PP', abbr: 'PP', name: 'พร้อมเพย์ (PromptPay)' },
+  { code: '004', abbr: 'KBANK', name: 'ธนาคารกสิกรไทย (KBANK)', bg: '#138F2D', fg: '#FFFFFF', short: 'K' },
+  { code: '004', abbr: 'MAKE', name: 'MAKE by KBank (ธนาคารกสิกรไทย)', bg: '#00B14F', fg: '#FFFFFF', short: 'MK' },
+  { code: '014', abbr: 'SCB', name: 'ธนาคารไทยพาณิชย์ (SCB)', bg: '#4E2A84', fg: '#FFFFFF', short: 'SCB' },
+  { code: '006', abbr: 'KTB', name: 'ธนาคารกรุงไทย (KTB)', bg: '#1BA5E1', fg: '#FFFFFF', short: 'KTB' },
+  { code: '002', abbr: 'BBL', name: 'ธนาคารกรุงเทพ (BBL)', bg: '#1E4598', fg: '#FFFFFF', short: 'BBL' },
+  { code: '030', abbr: 'GSB', name: 'ธนาคารออมสิน (GSB)', bg: '#EB198D', fg: '#FFFFFF', short: 'GSB' },
+  { code: '025', abbr: 'BAY', name: 'ธนาคารกรุงศรีอยุธยา (BAY)', bg: '#FEC43B', fg: '#3A2B00', short: 'BAY' },
+  { code: '011', abbr: 'ttb', name: 'ทีเอ็มบีธนชาต (ttb)', bg: '#0050F0', fg: '#FFFFFF', short: 'ttb' },
+  { code: '034', abbr: 'BAAC', name: 'ธนาคารเพื่อการเกษตรและสหกรณ์การเกษตร (ธ.ก.ส.)', bg: '#4B9B1D', fg: '#FFFFFF', short: 'ธกส' },
+  { code: '033', abbr: 'GHB', name: 'ธนาคารอาคารสงเคราะห์ (ธอส.)', bg: '#F58523', fg: '#FFFFFF', short: 'ธอส' },
+  { code: '069', abbr: 'KKP', name: 'ธนาคารเกียรตินาคินภัทร (KKP)', bg: '#594F74', fg: '#FFFFFF', short: 'KKP' },
+  { code: '024', abbr: 'UOB', name: 'ธนาคารยูโอบี (UOB)', bg: '#0B3979', fg: '#FFFFFF', short: 'UOB' },
+  { code: '022', abbr: 'CIMB', name: 'ธนาคารซีไอเอ็มบี ไทย (CIMB)', bg: '#7E2F36', fg: '#FFFFFF', short: 'CMB' },
+  { code: '073', abbr: 'LH', name: 'ธนาคารแลนด์ แอนด์ เฮ้าส์ (LH Bank)', bg: '#6D6E71', fg: '#FFFFFF', short: 'LH' },
+  { code: '067', abbr: 'TISCO', name: 'ธนาคารทิสโก้ (TISCO)', bg: '#12549F', fg: '#FFFFFF', short: 'TIS' },
+  { code: '066', abbr: 'IBANK', name: 'ธนาคารอิสลามแห่งประเทศไทย (IBANK)', bg: '#184615', fg: '#FFFFFF', short: 'IBK' },
+  { code: '071', abbr: 'TCRB', name: 'ธนาคารไทยเครดิต (Thai Credit)', bg: '#0066B3', fg: '#FFFFFF', short: 'TCR' },
+  { code: '070', abbr: 'ICBC', name: 'ธนาคารไอซีบีซี ไทย (ICBC Thai)', bg: '#C50F1F', fg: '#FFFFFF', short: 'ICB' },
+  { code: '098', abbr: 'SME', name: 'ธนาคารพัฒนาวิสาหกิจขนาดกลางและขนาดย่อม (SME D Bank)', bg: '#0072BC', fg: '#FFFFFF', short: 'SME' },
+  { code: '035', abbr: 'EXIM', name: 'ธนาคารเพื่อการส่งออกและนำเข้า (EXIM Bank)', bg: '#005BAA', fg: '#FFFFFF', short: 'EXM' },
+  { code: '017', abbr: 'CITI', name: 'ธนาคารซิตี้แบงก์ (Citibank)', bg: '#003B70', fg: '#FFFFFF', short: 'CIT' },
+  { code: '020', abbr: 'SCBT', name: 'ธนาคารสแตนดาร์ดชาร์เตอร์ด (SCBT)', bg: '#0F6EAE', fg: '#FFFFFF', short: 'SC' },
+  { code: '031', abbr: 'HSBC', name: 'ธนาคารฮ่องกงและเซี่ยงไฮ้ (HSBC)', bg: '#DB0011', fg: '#FFFFFF', short: 'HSB' },
+  { code: '052', abbr: 'BOC', name: 'ธนาคารแห่งประเทศจีน (BOC Thai)', bg: '#A71E32', fg: '#FFFFFF', short: 'BOC' },
+  { code: '018', abbr: 'SMBC', name: 'ธนาคารซูมิโตโม มิตซุย (SMBC)', bg: '#004831', fg: '#FFFFFF', short: 'SMB' },
+  { code: '039', abbr: 'MIZUHO', name: 'ธนาคารมิซูโฮ (Mizuho)', bg: '#150C6E', fg: '#FFFFFF', short: 'MZH' },
+  { code: 'TMN', abbr: 'TMN', name: 'ทรูมันนี่ วอลเล็ท (TrueMoney Wallet)', bg: '#FF6B00', fg: '#FFFFFF', short: 'TMN' },
+  { code: 'PP', abbr: 'PP', name: 'พร้อมเพย์ (PromptPay)', bg: '#113566', fg: '#FFFFFF', short: 'PP' },
 ];
 
 const THAI_BANKS = THAI_BANK_LIST.reduce((acc, b) => {
   if (!acc[b.code]) acc[b.code] = b.name;
   return acc;
 }, {});
+
+function findThaiBank(bankName) {
+  if (!bankName) return null;
+  const q = String(bankName).toLowerCase().trim();
+  return (
+    THAI_BANK_LIST.find((b) => b.name.toLowerCase() === q) ||
+    THAI_BANK_LIST.find(
+      (b) => q.includes(b.abbr.toLowerCase()) || b.name.toLowerCase().includes(q)
+    ) ||
+    null
+  );
+}
+
+function BankLogo({ bankName, bankObj = null, size = 'sm' }) {
+  const bank = bankObj || findThaiBank(bankName);
+  const dim =
+    size === 'xs'
+      ? 'w-4 h-4 rounded-[5px] text-[7px]'
+      : size === 'md'
+      ? 'w-7 h-7 rounded-lg text-[9px]'
+      : 'w-5 h-5 rounded-md text-[8px]';
+  if (!bank) {
+    return (
+      <span
+        className={`${dim} inline-flex items-center justify-center shrink-0 bg-zinc-500/20 text-zinc-400 border border-current/15 font-bold`}
+        aria-hidden="true"
+      >
+        <Building2 className={size === 'xs' ? 'w-2.5 h-2.5' : 'w-3 h-3'} />
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`${dim} inline-flex items-center justify-center shrink-0 font-extrabold tracking-tight leading-none select-none shadow-sm ring-1 ring-inset ring-black/15`}
+      style={{ backgroundColor: bank.bg, color: bank.fg }}
+      title={bank.name}
+      aria-hidden="true"
+    >
+      {bank.short}
+    </span>
+  );
+}
 
 const THAI_MONTHS_SHORT = [
   'ม.ค.',
@@ -640,6 +685,38 @@ const MOTION_STYLES = `
   .notch-pill {
     transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
   }
+  .sliding-pill {
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+  .folding-stage {
+    perspective: 1400px;
+    perspective-origin: left center;
+  }
+  .folding-drawer {
+    transform-origin: left center;
+    transform-style: preserve-3d;
+    backface-visibility: hidden;
+    transition:
+      transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 340ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform, opacity;
+  }
+  .folding-drawer-open {
+    transform: translateX(0) rotateY(0deg);
+    opacity: 1;
+    box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+  }
+  .folding-drawer-closed {
+    transform: translateX(-20px) rotateY(-84deg);
+    opacity: 0;
+    pointer-events: none;
+    box-shadow: 24px 0 48px rgba(0, 0, 0, 0.35);
+  }
+  .folding-content-shift {
+    transition: padding-left 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
   .vault-grid-light {
     background-image: radial-gradient(rgba(24, 24, 27, 0.09) 1px, transparent 1px);
     background-size: 20px 20px;
@@ -661,7 +738,7 @@ const MOTION_STYLES = `
     .anim-toast, .anim-dropdown, .anim-pin-shake, .anim-scan-line {
       animation: none !important;
     }
-    .notch-pill, .bar-fill {
+    .notch-pill, .sliding-pill, .folding-drawer, .folding-content-shift, .bar-fill {
       transition-duration: 0.01ms !important;
     }
   }
@@ -676,6 +753,8 @@ export default function App() {
   const [pinShakeKey, setPinShakeKey] = useState(0);
   const [pinMode, setPinMode] = useState('keypad'); // 'keypad' | 'keyboard'
   const [showPinValue, setShowPinValue] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [isSavingSlip, setIsSavingSlip] = useState(false);
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [dashboardSubTab, setDashboardSubTab] = useState('exposure');
@@ -1348,6 +1427,8 @@ export default function App() {
 
   const handleSaveSlip = (e) => {
     e.preventDefault();
+    if (isSavingSlip) return;
+
     const person = slipOwnerCheck.counterparty;
     const amt = parseFloat(slipForm.amount);
 
@@ -1368,67 +1449,76 @@ export default function App() {
       return;
     }
 
-    const newTx = {
-      id: `tx-${Date.now()}`,
-      type: slipForm.direction,
-      personName: person,
-      senderName: isOwnerName(slipForm.senderName)
-        ? OWNER_NAME
-        : stripNamePrefix(slipForm.senderName) || OWNER_NAME,
-      recipientName: isOwnerName(slipForm.recipientName)
-        ? OWNER_NAME
-        : stripNamePrefix(slipForm.recipientName) || OWNER_NAME,
-      amount: amt,
-      date: slipForm.date || getTodayDate(),
-      time: slipForm.time || getNowTime(),
-      nickname: slipForm.nickname.trim(),
-      note: slipForm.note.trim(),
-      isProxy: slipOwnerCheck.needsProxy && slipForm.isProxyConfirmed,
-      proxyAccountName: slipOwnerCheck.needsProxy ? slipOwnerCheck.proxyAccount : '',
-      qrRef: slipForm.qrRef.trim(),
-      bankName: slipForm.bankName.trim(),
-      slipPreview: slipForm.slipPreview,
-      createdAt: Date.now(),
-    };
+    const snapshot = { ...slipForm };
+    const isProxyFlag = slipOwnerCheck.needsProxy && snapshot.isProxyConfirmed;
+    const proxyAccountName = slipOwnerCheck.needsProxy ? slipOwnerCheck.proxyAccount : '';
 
-    setTransactions((prev) => [newTx, ...prev]);
+    setIsSavingSlip(true);
 
-    setPeopleMap((prev) => {
-      const existing = prev[person] || { name: person, nickname: '', note: '' };
-      return {
-        ...prev,
-        [person]: {
-          name: person,
-          nickname: slipForm.nickname.trim() || existing.nickname,
-          note: existing.note,
-        },
+    setTimeout(() => {
+      const newTx = {
+        id: `tx-${Date.now()}`,
+        type: snapshot.direction,
+        personName: person,
+        senderName: isOwnerName(snapshot.senderName)
+          ? OWNER_NAME
+          : stripNamePrefix(snapshot.senderName) || OWNER_NAME,
+        recipientName: isOwnerName(snapshot.recipientName)
+          ? OWNER_NAME
+          : stripNamePrefix(snapshot.recipientName) || OWNER_NAME,
+        amount: amt,
+        date: snapshot.date || getTodayDate(),
+        time: snapshot.time || getNowTime(),
+        nickname: snapshot.nickname.trim(),
+        note: snapshot.note.trim(),
+        isProxy: isProxyFlag,
+        proxyAccountName,
+        qrRef: snapshot.qrRef.trim(),
+        bankName: snapshot.bankName.trim(),
+        slipPreview: snapshot.slipPreview,
+        createdAt: Date.now(),
       };
-    });
 
-    setSlipForm({
-      direction: 'transfer_out',
-      senderName: OWNER_NAME,
-      recipientName: '',
-      amount: '',
-      date: getTodayDate(),
-      time: getNowTime(),
-      nickname: '',
-      note: '',
-      bankName: '',
-      qrRef: '',
-      qrStatus: 'idle',
-      qrRaw: '',
-      slipPreview: '',
-      isProxyConfirmed: false,
-    });
-    setApiVerifyStatus('idle');
-    setApiVerifyMessage('');
-    setLastApiJson(null);
-    setShowRawJson(false);
-    if (fileInputRef.current) fileInputRef.current.value = '';
+      setTransactions((prev) => [newTx, ...prev]);
 
-    showToastMessage(`บันทึกรายการของ ${person} เรียบร้อยแล้ว`, 'success');
-    setActiveTab('history');
+      setPeopleMap((prev) => {
+        const existing = prev[person] || { name: person, nickname: '', note: '' };
+        return {
+          ...prev,
+          [person]: {
+            name: person,
+            nickname: snapshot.nickname.trim() || existing.nickname,
+            note: existing.note,
+          },
+        };
+      });
+
+      setSlipForm({
+        direction: 'transfer_out',
+        senderName: OWNER_NAME,
+        recipientName: '',
+        amount: '',
+        date: getTodayDate(),
+        time: getNowTime(),
+        nickname: '',
+        note: '',
+        bankName: '',
+        qrRef: '',
+        qrStatus: 'idle',
+        qrRaw: '',
+        slipPreview: '',
+        isProxyConfirmed: false,
+      });
+      setApiVerifyStatus('idle');
+      setApiVerifyMessage('');
+      setLastApiJson(null);
+      setShowRawJson(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+
+      setIsSavingSlip(false);
+      showToastMessage(`บันทึกรายการของ ${person} เรียบร้อยแล้ว`, 'success');
+      setActiveTab('history');
+    }, 650);
   };
 
   const handleSaveManualDebt = (e) => {
@@ -1815,6 +1905,9 @@ export default function App() {
         setIsUnlocked(false);
         setPinInput('');
         setPinError('');
+      } else if (e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        setDesktopSidebarOpen((open) => !open);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -2165,7 +2258,9 @@ export default function App() {
       {toast && (
         <div
           key={toast.id}
-          className={`fixed top-4 left-1/2 lg:left-[calc(50%+132px)] z-50 px-4 py-2.5 rounded-2xl shadow-2xl border flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-[92vw] anim-toast backdrop-blur-xl ${
+          className={`fixed top-4 left-1/2 ${
+            desktopSidebarOpen ? 'lg:left-[calc(50%+132px)]' : 'lg:left-1/2'
+          } z-50 px-4 py-2.5 rounded-2xl shadow-2xl border flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-[92vw] anim-toast backdrop-blur-xl transition-[left] duration-300 ${
             darkMode
               ? 'bg-zinc-900/95 border-zinc-700/80 text-zinc-100'
               : 'bg-zinc-950/95 border-zinc-800 text-white'
@@ -2181,240 +2276,263 @@ export default function App() {
       )}
 
       {/* ========================================= */}
-      {/* DESKTOP SIDEBAR RAIL (>= 1024px ONLY)     */}
+      {/* DESKTOP FOLDING SCREEN DRAWER (>= 1024px) */}
       {/* ========================================= */}
-      <aside
-        aria-label="แถบนำทางเดสก์ท็อป"
-        className={`hidden lg:flex lg:flex-col lg:w-[264px] lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 border-r transition-colors duration-200 ${
-          darkMode
-            ? 'bg-[#0D0D10] border-zinc-800/90 text-zinc-100'
-            : 'bg-white border-zinc-200/90 text-zinc-950'
-        }`}
-      >
-        {/* Sidebar Brand Header */}
-        <div
-          className={`h-16 px-5 border-b flex items-center justify-between gap-2 shrink-0 ${
-            darkMode ? 'border-zinc-800/80' : 'border-zinc-200/80'
+      <div className="hidden lg:block lg:fixed lg:inset-y-0 lg:left-0 lg:w-[264px] lg:z-30 folding-stage pointer-events-none">
+        <aside
+          aria-label="แถบนำทางเดสก์ท็อป"
+          aria-hidden={!desktopSidebarOpen}
+          className={`h-full w-[264px] flex flex-col border-r folding-drawer pointer-events-auto relative ${
+            desktopSidebarOpen ? 'folding-drawer-open' : 'folding-drawer-closed'
+          } ${
+            darkMode
+              ? 'bg-[#0D0D10] border-zinc-800/90 text-zinc-100'
+              : 'bg-white border-zinc-200/90 text-zinc-950'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedPerson(null);
-              setSettingsSection(null);
-              setActiveTab('dashboard');
-            }}
-            className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
-          >
-            <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-inset transition-transform duration-150 group-active:scale-95 ${
-                darkMode
-                  ? 'bg-zinc-100 text-zinc-950 ring-white/10'
-                  : 'bg-zinc-950 text-white ring-black/10'
-              }`}
-            >
-              <Wallet className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm font-semibold tracking-tight truncate">{OWNER_NAME}</span>
-              </div>
-              <p className={`text-[10px] uppercase tracking-[0.14em] font-semibold truncate ${textMuted}`}>
-                Desktop Ledger
-              </p>
-            </div>
-          </button>
-          <span
-            className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.1em] px-2 py-0.5 rounded-full border shrink-0 ${
+          {/* Subtle Hinge Shadow Strip along right edge */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-y-0 right-0 w-3 transition-opacity duration-300 ${
+              desktopSidebarOpen ? 'opacity-0' : 'opacity-100'
+            } ${
               darkMode
-                ? 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                : 'bg-zinc-50 border-zinc-200 text-zinc-600'
+                ? 'bg-gradient-to-l from-black/60 to-transparent'
+                : 'bg-gradient-to-l from-black/15 to-transparent'
+            }`}
+          />
+
+          {/* Sidebar Brand Header */}
+          <div
+            className={`h-16 px-4 border-b flex items-center justify-between gap-2 shrink-0 ${
+              darkMode ? 'border-zinc-800/80' : 'border-zinc-200/80'
             }`}
           >
-            Admin
-          </span>
-        </div>
-
-        {/* Sidebar Primary Actions */}
-        <div className="p-4 pb-2 space-y-2">
-          <button
-            type="button"
-            onClick={() => setShowDebtModal(true)}
-            className={`w-full min-h-[42px] px-3.5 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${btnPrimary}`}
-          >
-            <span className="flex items-center gap-2">
-              <Plus className="w-4 h-4" />
-              บันทึกหนี้ใหม่
-            </span>
-            <kbd
-              className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
-                darkMode ? 'bg-zinc-950/15 text-zinc-900' : 'bg-white/15 text-zinc-200'
-              }`}
-            >
-              N
-            </kbd>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedPerson(null);
-              setActiveTab('scan');
-            }}
-            className={`w-full min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${bgSubtle} ${
-              darkMode ? 'hover:bg-zinc-800/80' : 'hover:bg-zinc-100'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <QrCode className="w-4 h-4" />
-              สแกนสลิปธนาคาร
-            </span>
-            <kbd className={`text-[10px] font-mono ${textMuted}`}>3</kbd>
-          </button>
-        </div>
-
-        {/* Sidebar Vertical Navigation */}
-        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
-          <p className={`px-3 pb-1.5 text-[10px] uppercase tracking-[0.16em] font-semibold ${textMuted}`}>
-            เมนูจัดการบัญชี
-          </p>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            const badgeCount =
-              item.id === 'people'
-                ? ledgerSummary.peopleList.length
-                : item.id === 'history'
-                ? transactions.length
-                : null;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (item.id !== 'people') setSelectedPerson(null);
-                  if (item.id !== 'sync') setSettingsSection(null);
-                  setActiveTab(item.id);
-                }}
-                className={`w-full min-h-[42px] px-3 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer ${
-                  isActive
-                    ? darkMode
-                      ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
-                      : 'bg-zinc-950 text-white font-semibold shadow-sm'
-                    : darkMode
-                    ? 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/80'
-                    : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100/80'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0" strokeWidth={isActive ? 2.2 : 1.85} />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                <span className="flex items-center gap-1.5 shrink-0">
-                  {badgeCount !== null && (
-                    <span
-                      className={`text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md ${
-                        isActive
-                          ? darkMode
-                            ? 'bg-zinc-950/15 text-zinc-950'
-                            : 'bg-white/15 text-white'
-                          : darkMode
-                          ? 'bg-zinc-900 text-zinc-400'
-                          : 'bg-zinc-100 text-zinc-600'
-                      }`}
-                    >
-                      {badgeCount}
-                    </span>
-                  )}
-                  <kbd
-                    className={`text-[10px] font-mono ${
-                      isActive
-                        ? darkMode
-                          ? 'text-zinc-700'
-                          : 'text-zinc-300'
-                        : darkMode
-                        ? 'text-zinc-600'
-                        : 'text-zinc-400'
-                    }`}
-                  >
-                    {item.shortcut}
-                  </kbd>
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Sidebar Bottom Live Net Balance Card & Controls */}
-        <div
-          className={`p-4 border-t space-y-3 shrink-0 ${
-            darkMode ? 'border-zinc-800/80' : 'border-zinc-200/80'
-          }`}
-        >
-          <div className={`rounded-2xl border p-3.5 ${bgSubtle}`}>
-            <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.14em] font-semibold mb-1">
-              <span className={textMuted}>ยอดสุทธิปัจจุบัน</span>
-              <span className={textMuted}>
-                {ledgerSummary.netPosition > 0
-                  ? 'เจ้าหนี้สุทธิ'
-                  : ledgerSummary.netPosition < 0
-                  ? 'ลูกหนี้สุทธิ'
-                  : 'สมดุล'}
-              </span>
-            </div>
-            <p className="text-lg font-semibold tracking-tight tabular-nums">
-              {ledgerSummary.netPosition >= 0 ? '+' : '-'}฿
-              {formatMoney(ledgerSummary.netPosition)}
-            </p>
-            <div
-              className={`mt-2.5 pt-2 border-t grid grid-cols-2 gap-2 text-[10px] ${
-                darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
-              }`}
-            >
-              <div>
-                <span className={`block ${textMuted}`}>เขาติดเรา</span>
-                <span className="font-semibold tabular-nums">
-                  ฿{formatMoney(ledgerSummary.totalOwedToMe)}
-                </span>
-              </div>
-              <div className="text-right">
-                <span className={`block ${textMuted}`}>เราติดเขา</span>
-                <span className="font-semibold tabular-nums">
-                  ฿{formatMoney(ledgerSummary.totalIOwe)}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              className={`min-h-[36px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+              onClick={() => {
+                setSelectedPerson(null);
+                setSettingsSection(null);
+                setActiveTab('dashboard');
+              }}
+              className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
             >
-              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-              <span>{darkMode ? 'โหมดสว่าง' : 'โหมดมืด'}</span>
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-inset transition-transform duration-150 group-active:scale-95 ${
+                  darkMode
+                    ? 'bg-zinc-100 text-zinc-950 ring-white/10'
+                    : 'bg-zinc-950 text-white ring-black/10'
+                }`}
+              >
+                <Wallet className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-semibold tracking-tight truncate">{OWNER_NAME}</span>
+                </div>
+                <p className={`text-[10px] uppercase tracking-[0.12em] font-semibold truncate ${textMuted}`}>
+                  Desktop Ledger
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopSidebarOpen(false)}
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${bgSubtle} ${
+                darkMode ? 'hover:bg-zinc-800' : 'hover:bg-zinc-100'
+              }`}
+              aria-label="พับแถบเมนูด้านข้าง"
+              title="พับแถบเมนู (คีย์ลัด B)"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Sidebar Primary Actions */}
+          <div className="p-4 pb-2 space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowDebtModal(true)}
+              className={`w-full min-h-[42px] px-3.5 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${btnPrimary}`}
+            >
+              <span className="flex items-center gap-2">
+                <Plus className="w-4 h-4" />
+                บันทึกหนี้ใหม่
+              </span>
+              <kbd
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                  darkMode ? 'bg-zinc-950/15 text-zinc-900' : 'bg-white/15 text-zinc-200'
+                }`}
+              >
+                N
+              </kbd>
             </button>
             <button
               type="button"
               onClick={() => {
-                setIsUnlocked(false);
-                setPinInput('');
-                setPinError('');
+                setSelectedPerson(null);
+                setActiveTab('scan');
               }}
-              className={`min-h-[36px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
-              title="ล็อกระบบ (คีย์ลัด L)"
+              className={`w-full min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${bgSubtle} ${
+                darkMode ? 'hover:bg-zinc-800/80' : 'hover:bg-zinc-100'
+              }`}
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>ล็อก</span>
+              <span className="flex items-center gap-2">
+                <QrCode className="w-4 h-4" />
+                สแกนสลิปธนาคาร
+              </span>
+              <kbd className={`text-[10px] font-mono ${textMuted}`}>3</kbd>
             </button>
           </div>
-        </div>
-      </aside>
+
+          {/* Sidebar Vertical Navigation */}
+          <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
+            <p className={`px-3 pb-1.5 text-[10px] uppercase tracking-[0.16em] font-semibold ${textMuted}`}>
+              เมนูจัดการบัญชี
+            </p>
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              const badgeCount =
+                item.id === 'people'
+                  ? ledgerSummary.peopleList.length
+                  : item.id === 'history'
+                  ? transactions.length
+                  : null;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id !== 'people') setSelectedPerson(null);
+                    if (item.id !== 'sync') setSettingsSection(null);
+                    setActiveTab(item.id);
+                  }}
+                  className={`w-full min-h-[42px] px-3 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer ${
+                    isActive
+                      ? darkMode
+                        ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
+                        : 'bg-zinc-950 text-white font-semibold shadow-sm'
+                      : darkMode
+                      ? 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/80'
+                      : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100/80'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" strokeWidth={isActive ? 2.2 : 1.85} />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {badgeCount !== null && (
+                      <span
+                        className={`text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md ${
+                          isActive
+                            ? darkMode
+                              ? 'bg-zinc-950/15 text-zinc-950'
+                              : 'bg-white/15 text-white'
+                            : darkMode
+                            ? 'bg-zinc-900 text-zinc-400'
+                            : 'bg-zinc-100 text-zinc-600'
+                        }`}
+                      >
+                        {badgeCount}
+                      </span>
+                    )}
+                    <kbd
+                      className={`text-[10px] font-mono ${
+                        isActive
+                          ? darkMode
+                            ? 'text-zinc-700'
+                            : 'text-zinc-300'
+                          : darkMode
+                          ? 'text-zinc-600'
+                          : 'text-zinc-400'
+                      }`}
+                    >
+                      {item.shortcut}
+                    </kbd>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Sidebar Bottom Live Net Balance Card & Controls */}
+          <div
+            className={`p-4 border-t space-y-3 shrink-0 ${
+              darkMode ? 'border-zinc-800/80' : 'border-zinc-200/80'
+            }`}
+          >
+            <div className={`rounded-2xl border p-3.5 ${bgSubtle}`}>
+              <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.14em] font-semibold mb-1">
+                <span className={textMuted}>ยอดสุทธิปัจจุบัน</span>
+                <span className={textMuted}>
+                  {ledgerSummary.netPosition > 0
+                    ? 'เจ้าหนี้สุทธิ'
+                    : ledgerSummary.netPosition < 0
+                    ? 'ลูกหนี้สุทธิ'
+                    : 'สมดุล'}
+                </span>
+              </div>
+              <p className="text-lg font-semibold tracking-tight tabular-nums">
+                {ledgerSummary.netPosition >= 0 ? '+' : '-'}฿
+                {formatMoney(ledgerSummary.netPosition)}
+              </p>
+              <div
+                className={`mt-2.5 pt-2 border-t grid grid-cols-2 gap-2 text-[10px] ${
+                  darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
+                }`}
+              >
+                <div>
+                  <span className={`block ${textMuted}`}>เขาติดเรา</span>
+                  <span className="font-semibold tabular-nums">
+                    ฿{formatMoney(ledgerSummary.totalReceivable)}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className={`block ${textMuted}`}>เราติดเขา</span>
+                  <span className="font-semibold tabular-nums">
+                    ฿{formatMoney(ledgerSummary.totalPayable)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className={`min-h-[36px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+              >
+                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                <span>{darkMode ? 'โหมดสว่าง' : 'โหมดมืด'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsUnlocked(false);
+                  setPinInput('');
+                  setPinError('');
+                }}
+                className={`min-h-[36px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+                title="ล็อกระบบ (คีย์ลัด L)"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>ล็อก</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
 
       {/* ========================================= */}
       {/* CONTENT COLUMN (Offset for Sidebar on lg) */}
       {/* ========================================= */}
-      <div className="lg:pl-[264px] min-h-screen flex flex-col">
+      <div
+        className={`min-h-screen flex flex-col folding-content-shift ${
+          desktopSidebarOpen ? 'lg:pl-[264px]' : 'lg:pl-0'
+        }`}
+      >
         {/* Desktop Sticky Workspace Topbar (>= 1024px ONLY) */}
         <header
           className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-xl px-8 items-center justify-between gap-4 transition-colors duration-200 ${
@@ -2422,6 +2540,21 @@ export default function App() {
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setDesktopSidebarOpen((o) => !o)}
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${bgSubtle} ${
+                darkMode ? 'hover:bg-zinc-800' : 'hover:bg-zinc-100'
+              }`}
+              aria-label={desktopSidebarOpen ? 'พับแถบเมนูด้านข้าง' : 'กางแถบเมนูด้านข้าง'}
+              title={desktopSidebarOpen ? 'พับแถบเมนู (B)' : 'กางแถบเมนู (B)'}
+            >
+              {desktopSidebarOpen ? (
+                <PanelLeftClose className="w-4 h-4" />
+              ) : (
+                <PanelLeftOpen className="w-4 h-4" />
+              )}
+            </button>
             <h1 className="text-base font-semibold tracking-tight truncate">
               {activePersonObj && activeTab === 'people'
                 ? `${activeNavLabel} / ${activePersonObj.name}`
@@ -2904,9 +3037,17 @@ export default function App() {
                                     </span>
                                   )}
                                 </div>
-                                <p className={`text-[11px] truncate ${textMuted}`}>
-                                  {meta.short} • {formatThaiDateLabel(tx.date)} {tx.time}
-                                  {tx.bankName ? ` • ${tx.bankName}` : ''}
+                                <p className={`text-[11px] flex items-center gap-1.5 truncate ${textMuted}`}>
+                                  <span className="truncate">
+                                    {meta.short} • {formatThaiDateLabel(tx.date)} {tx.time}
+                                  </span>
+                                  {tx.bankName && (
+                                    <span className="inline-flex items-center gap-1 shrink-0">
+                                      <span>•</span>
+                                      <BankLogo bankName={tx.bankName} size="xs" />
+                                      <span className="truncate max-w-[140px]">{tx.bankName}</span>
+                                    </span>
+                                  )}
                                 </p>
                               </div>
                             </div>
@@ -3028,6 +3169,7 @@ export default function App() {
                 <div className="space-y-2 text-xs">
                   {[
                     { key: '1 – 5', desc: 'สลับแท็บเมนูหลักทันที' },
+                    { key: 'B', desc: 'พับ/กางแถบเมนูด้านข้าง' },
                     { key: 'N', desc: 'เปิดหน้าต่างบันทึกหนี้ใหม่' },
                     { key: 'L', desc: 'ล็อกหน้าจอ Vault ส่วนตัว' },
                   ].map((s) => (
@@ -3212,10 +3354,18 @@ export default function App() {
                               <p className="text-xs sm:text-sm font-semibold truncate">
                                 {meta.label}
                               </p>
-                              <p className={`text-[11px] truncate ${textMuted}`}>
-                                {formatThaiDateLabel(tx.date)} {tx.time}
-                                {tx.bankName ? ` • ${tx.bankName}` : ''}
-                                {tx.note ? ` • ${tx.note}` : ''}
+                              <p className={`text-[11px] flex items-center gap-1.5 flex-wrap ${textMuted}`}>
+                                <span>
+                                  {formatThaiDateLabel(tx.date)} {tx.time}
+                                </span>
+                                {tx.bankName && (
+                                  <span className="inline-flex items-center gap-1">
+                                    <span>•</span>
+                                    <BankLogo bankName={tx.bankName} size="xs" />
+                                    <span>{tx.bankName}</span>
+                                  </span>
+                                )}
+                                {tx.note && <span>• {tx.note}</span>}
                               </p>
                             </div>
                           </div>
@@ -3598,16 +3748,32 @@ export default function App() {
                     ประเภทรายการโอน
                   </label>
                   <div
-                    className={`grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border ${bgSubtle}`}
+                    className={`relative grid grid-cols-2 p-1.5 rounded-2xl border ${bgSubtle}`}
                   >
+                    {/* Gliding Sliding Pill */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-1.5 bottom-1.5 left-1.5 w-[calc(50%-6px)] pointer-events-none sliding-pill"
+                      style={{
+                        transform: `translateX(${
+                          slipForm.direction === 'transfer_in' ? '100%' : '0%'
+                        })`,
+                      }}
+                    >
+                      <div
+                        className={`w-full h-full rounded-xl shadow-sm ${
+                          darkMode ? 'bg-zinc-100' : 'bg-zinc-950'
+                        }`}
+                      />
+                    </div>
                     <button
                       type="button"
                       onClick={() => handleSlipDirectionChange('transfer_out')}
-                      className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`relative z-10 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer ${
                         slipForm.direction === 'transfer_out'
                           ? darkMode
-                            ? 'bg-zinc-100 text-zinc-950 shadow-sm'
-                            : 'bg-zinc-950 text-white shadow-sm'
+                            ? 'text-zinc-950'
+                            : 'text-white'
                           : textMuted
                       }`}
                     >
@@ -3617,11 +3783,11 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleSlipDirectionChange('transfer_in')}
-                      className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      className={`relative z-10 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer ${
                         slipForm.direction === 'transfer_in'
                           ? darkMode
-                            ? 'bg-zinc-100 text-zinc-950 shadow-sm'
-                            : 'bg-zinc-950 text-white shadow-sm'
+                            ? 'text-zinc-950'
+                            : 'text-white'
                           : textMuted
                       }`}
                     >
@@ -3879,8 +4045,12 @@ export default function App() {
                     }}
                     className={`w-full min-h-[42px] px-3 py-2.5 rounded-xl border text-sm text-left flex items-center justify-between gap-2 outline-none transition-all cursor-pointer ${inputCls}`}
                   >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <Building2 className={`w-4 h-4 shrink-0 ${textMuted}`} />
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      {slipForm.bankName ? (
+                        <BankLogo bankName={slipForm.bankName} size="sm" />
+                      ) : (
+                        <Building2 className={`w-4 h-4 shrink-0 ${textMuted}`} />
+                      )}
                       <span className={`truncate ${slipForm.bankName ? '' : textMuted}`}>
                         {slipForm.bankName || 'เลือกธนาคาร...'}
                       </span>
@@ -3935,7 +4105,7 @@ export default function App() {
                                   setSlipForm((p) => ({ ...p, bankName: bank.name }));
                                   setBankDropdownOpen(false);
                                 }}
-                                className={`w-full px-3 py-2.5 rounded-xl text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                className={`w-full px-3 py-2 rounded-xl text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                                   selected
                                     ? darkMode
                                       ? 'bg-zinc-100 text-zinc-950 font-semibold'
@@ -3945,20 +4115,8 @@ export default function App() {
                                     : 'hover:bg-zinc-100 text-zinc-800'
                                 }`}
                               >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <span
-                                    className={`text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md shrink-0 ${
-                                      selected
-                                        ? darkMode
-                                          ? 'bg-zinc-900/15 text-zinc-950'
-                                          : 'bg-white/20 text-white'
-                                        : darkMode
-                                        ? 'bg-zinc-800 text-zinc-400'
-                                        : 'bg-zinc-200/80 text-zinc-700'
-                                    }`}
-                                  >
-                                    {bank.abbr}
-                                  </span>
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <BankLogo bankObj={bank} size="md" />
                                   <span className="truncate">{bank.name}</span>
                                 </div>
                                 {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -4034,10 +4192,27 @@ export default function App() {
 
                 <button
                   type="submit"
-                  className={`w-full min-h-[48px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${btnPrimary}`}
+                  disabled={isSavingSlip}
+                  aria-busy={isSavingSlip}
+                  className={`w-full min-h-[48px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
+                    isSavingSlip
+                      ? darkMode
+                        ? 'bg-zinc-200/80 text-zinc-900 cursor-not-allowed opacity-90'
+                        : 'bg-zinc-900/85 text-white cursor-not-allowed opacity-90'
+                      : `cursor-pointer ${btnPrimary}`
+                  }`}
                 >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>บันทึกรายการและอัปเดตยอดหนี้</span>
+                  {isSavingSlip ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>กำลังบันทึกรายการ...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>บันทึกรายการและอัปเดตยอดหนี้</span>
+                    </>
+                  )}
                 </button>
               </form>
             </div>
@@ -4186,10 +4361,18 @@ export default function App() {
                                     </span>
                                   )}
                                 </div>
-                                <p className={`text-xs truncate mt-0.5 ${textMuted}`}>
-                                  {meta.label} • {tx.time}
-                                  {tx.bankName ? ` • ${tx.bankName}` : ''}
-                                  {tx.note ? ` • ${tx.note}` : ''}
+                                <p className={`text-xs flex items-center gap-1.5 flex-wrap mt-0.5 ${textMuted}`}>
+                                  <span>
+                                    {meta.label} • {tx.time}
+                                  </span>
+                                  {tx.bankName && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <span>•</span>
+                                      <BankLogo bankName={tx.bankName} size="xs" />
+                                      <span>{tx.bankName}</span>
+                                    </span>
+                                  )}
+                                  {tx.note && <span>• {tx.note}</span>}
                                 </p>
                               </div>
                             </div>
@@ -4974,9 +5157,12 @@ export default function App() {
                 </div>
               )}
               {viewingTx.bankName && (
-                <div className="flex justify-between gap-3">
+                <div className="flex items-center justify-between gap-3">
                   <span className={textMuted}>ธนาคาร</span>
-                  <span className="font-medium text-right">{viewingTx.bankName}</span>
+                  <span className="font-medium text-right inline-flex items-center gap-2">
+                    <BankLogo bankName={viewingTx.bankName} size="sm" />
+                    <span>{viewingTx.bankName}</span>
+                  </span>
                 </div>
               )}
               {viewingTx.qrRef && (
