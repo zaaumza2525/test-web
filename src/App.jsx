@@ -1785,6 +1785,42 @@ export default function App() {
     showToastMessage('เปลี่ยนรหัสผ่าน Admin เรียบร้อยแล้ว', 'success');
   };
 
+  // Desktop Keyboard Shortcuts (1-5 tabs, N new debt, L lock vault)
+  useEffect(() => {
+    if (!isUnlocked) return;
+    const handleKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+        return;
+      }
+      const tabKeys = {
+        '1': 'dashboard',
+        '2': 'people',
+        '3': 'scan',
+        '4': 'history',
+        '5': 'sync',
+      };
+      if (tabKeys[e.key]) {
+        e.preventDefault();
+        const nextTab = tabKeys[e.key];
+        if (nextTab !== 'people') setSelectedPerson(null);
+        if (nextTab !== 'sync') setSettingsSection(null);
+        setActiveTab(nextTab);
+      } else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        setShowDebtModal(true);
+      } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        setIsUnlocked(false);
+        setPinInput('');
+        setPinError('');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isUnlocked]);
+
   // Flagship Architectural Monochrome Grey Design Tokens
   const bgPage = darkMode ? 'bg-[#09090B] text-zinc-100' : 'bg-[#F4F4F5] text-zinc-950';
   const bgCard = darkMode
@@ -1802,13 +1838,14 @@ export default function App() {
     : 'bg-zinc-950 text-white hover:bg-zinc-800 active:scale-[0.985]';
 
   const navItems = [
-    { id: 'dashboard', label: 'ภาพรวม', icon: LayoutDashboard },
-    { id: 'people', label: 'รายชื่อหนี้', icon: Users },
-    { id: 'scan', label: 'สแกนสลิป', icon: QrCode },
-    { id: 'history', label: 'ประวัติโอน', icon: History },
-    { id: 'sync', label: 'ตั้งค่า', icon: Settings },
+    { id: 'dashboard', label: 'ภาพรวม', icon: LayoutDashboard, shortcut: '1' },
+    { id: 'people', label: 'รายชื่อหนี้', icon: Users, shortcut: '2' },
+    { id: 'scan', label: 'สแกนสลิป', icon: QrCode, shortcut: '3' },
+    { id: 'history', label: 'ประวัติโอน', icon: History, shortcut: '4' },
+    { id: 'sync', label: 'ตั้งค่า', icon: Settings, shortcut: '5' },
   ];
   const activeNavIndex = navItems.findIndex((item) => item.id === activeTab);
+  const activeNavLabel = navItems.find((item) => item.id === activeTab)?.label || 'ภาพรวม';
 
   // ==========================
   // FLAGSHIP ADMIN LOCK SCREEN
@@ -1820,7 +1857,7 @@ export default function App() {
 
     return (
       <div
-        className={`min-h-screen flex flex-col items-center justify-center p-4 transition-colors duration-200 relative overflow-hidden ${bgPage} ${
+        className={`min-h-screen flex flex-col items-center justify-center p-4 lg:p-8 transition-colors duration-200 relative overflow-hidden ${bgPage} ${
           darkMode ? 'vault-grid-dark' : 'vault-grid-light'
         }`}
         style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
@@ -1828,12 +1865,67 @@ export default function App() {
         <style>{MOTION_STYLES}</style>
 
         <div
-          className={`w-full max-w-[390px] rounded-[32px] border p-6 sm:p-7 shadow-2xl anim-modal relative z-10 ${
+          className={`w-full max-w-[390px] lg:max-w-[840px] rounded-[32px] border shadow-2xl anim-modal relative z-10 overflow-hidden lg:grid lg:grid-cols-12 ${
             darkMode
               ? 'bg-[#111114]/95 border-zinc-800/90 backdrop-blur-xl ring-1 ring-inset ring-white/[0.04]'
               : 'bg-white/95 border-zinc-200/90 backdrop-blur-xl ring-1 ring-inset ring-black/[0.02]'
           }`}
         >
+          {/* Desktop Left Architectural Vault Panel (Hidden on Mobile) */}
+          <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between p-8 bg-[#111114] text-zinc-100 vault-hero-grid border-r border-zinc-800/90">
+            <div>
+              <div className="flex items-center gap-3 mb-8">
+                <div className="w-11 h-11 rounded-2xl bg-white text-zinc-950 flex items-center justify-center shadow-sm">
+                  <Wallet className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.18em] font-semibold text-zinc-400">
+                    Desktop Workspace
+                  </p>
+                  <h2 className="text-base font-semibold tracking-tight text-white">
+                    {OWNER_NAME}
+                  </h2>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.16em] font-semibold px-2.5 py-1 rounded-full bg-white/10 text-zinc-200 border border-white/10">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Private Ledger Vault
+                </span>
+                <h3 className="text-2xl font-semibold tracking-tight leading-snug text-white">
+                  ระบบจัดการบัญชีหนี้และตรวจสลิปส่วนบุคคล
+                </h3>
+                <p className="text-xs leading-relaxed text-zinc-400">
+                  อินเทอร์เฟซเฉพาะสำหรับจอคอมพิวเตอร์ แสดงผลแบบ Sidebar + พื้นที่ทำงานเต็มจอ แยกอิสระจากหน้าจอมือถือ
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-6 border-t border-white/10">
+              <div className="flex items-center justify-between text-[11px] text-zinc-300">
+                <span className="flex items-center gap-2">
+                  <Monitor className="w-3.5 h-3.5 text-zinc-400" />
+                  โหมดหน้าจอคอมพิวเตอร์
+                </span>
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-white/10 text-zinc-200">
+                  Ready
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                <span>คีย์ลัดหลังปลดล็อก</span>
+                <span className="font-mono text-[10px] text-zinc-300">1–5 · N · L</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                <span>รองรับการตรวจสลิป</span>
+                <span className="text-zinc-300">28 ธนาคารในไทย</span>
+              </div>
+            </div>
+          </aside>
+
+          {/* Right Unlock Panel (Full card on Mobile, 7 cols on Desktop) */}
+          <div className="p-6 sm:p-7 lg:p-8 lg:col-span-7 flex flex-col justify-between">
+          <div>
           {/* Vault Header */}
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-3">
@@ -2036,6 +2128,8 @@ export default function App() {
             </form>
           )}
 
+          </div>
+
           <div
             className={`mt-6 pt-4 border-t flex items-center justify-between text-[11px] ${
               darkMode ? 'border-zinc-800/80 text-zinc-500' : 'border-zinc-200/80 text-zinc-500'
@@ -2047,6 +2141,7 @@ export default function App() {
               <Tablet className="w-3.5 h-3.5" />
               <Monitor className="w-3.5 h-3.5" />
             </span>
+          </div>
           </div>
         </div>
       </div>
@@ -2061,7 +2156,7 @@ export default function App() {
   // ==========================
   return (
     <div
-      className={`min-h-screen pb-32 transition-colors duration-200 ${bgPage}`}
+      className={`min-h-screen pb-32 lg:pb-10 transition-colors duration-200 ${bgPage}`}
       style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
     >
       <style>{MOTION_STYLES}</style>
@@ -2070,7 +2165,7 @@ export default function App() {
       {toast && (
         <div
           key={toast.id}
-          className={`fixed top-4 left-1/2 z-50 px-4 py-2.5 rounded-2xl shadow-2xl border flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-[92vw] anim-toast backdrop-blur-xl ${
+          className={`fixed top-4 left-1/2 lg:left-[calc(50%+132px)] z-50 px-4 py-2.5 rounded-2xl shadow-2xl border flex items-center gap-2.5 text-xs sm:text-sm font-medium max-w-[92vw] anim-toast backdrop-blur-xl ${
             darkMode
               ? 'bg-zinc-900/95 border-zinc-700/80 text-zinc-100'
               : 'bg-zinc-950/95 border-zinc-800 text-white'
@@ -2085,68 +2180,219 @@ export default function App() {
         </div>
       )}
 
-      {/* Architectural Sticky Header */}
-      <header
-        className={`sticky top-0 z-30 border-b backdrop-blur-xl transition-colors duration-200 ${
-          darkMode ? 'bg-[#09090B]/85 border-zinc-800/80' : 'bg-[#F4F4F5]/85 border-zinc-200/80'
+      {/* ========================================= */}
+      {/* DESKTOP SIDEBAR RAIL (>= 1024px ONLY)     */}
+      {/* ========================================= */}
+      <aside
+        aria-label="แถบนำทางเดสก์ท็อป"
+        className={`hidden lg:flex lg:flex-col lg:w-[264px] lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 border-r transition-colors duration-200 ${
+          darkMode
+            ? 'bg-[#0D0D10] border-zinc-800/90 text-zinc-100'
+            : 'bg-white border-zinc-200/90 text-zinc-950'
         }`}
       >
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        {/* Sidebar Brand Header */}
+        <div
+          className={`h-16 px-5 border-b flex items-center justify-between gap-2 shrink-0 ${
+            darkMode ? 'border-zinc-800/80' : 'border-zinc-200/80'
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
               setSelectedPerson(null);
+              setSettingsSection(null);
               setActiveTab('dashboard');
             }}
             className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
           >
             <div
-              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ring-1 ring-inset transition-transform duration-150 group-active:scale-95 ${
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ring-1 ring-inset transition-transform duration-150 group-active:scale-95 ${
                 darkMode
-                  ? 'bg-zinc-900 text-zinc-100 ring-white/10'
+                  ? 'bg-zinc-100 text-zinc-950 ring-white/10'
                   : 'bg-zinc-950 text-white ring-black/10'
               }`}
             >
               <Wallet className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-[15px] font-semibold tracking-tight truncate">
-                  {OWNER_NAME}
-                </h1>
-                <span
-                  className={`hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full border ${
-                    darkMode
-                      ? 'bg-zinc-900 border-zinc-800 text-zinc-400'
-                      : 'bg-white border-zinc-200 text-zinc-600'
-                  }`}
-                >
-                  <ShieldCheck className="w-3 h-3" />
-                  Admin
-                </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm font-semibold tracking-tight truncate">{OWNER_NAME}</span>
               </div>
-              <p className={`text-[11px] truncate ${textMuted}`}>
-                Private Debt &amp; Slip Verification Ledger
+              <p className={`text-[10px] uppercase tracking-[0.14em] font-semibold truncate ${textMuted}`}>
+                Desktop Ledger
               </p>
             </div>
           </button>
+          <span
+            className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.1em] px-2 py-0.5 rounded-full border shrink-0 ${
+              darkMode
+                ? 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                : 'bg-zinc-50 border-zinc-200 text-zinc-600'
+            }`}
+          >
+            Admin
+          </span>
+        </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowDebtModal(true)}
-              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
+        {/* Sidebar Primary Actions */}
+        <div className="p-4 pb-2 space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowDebtModal(true)}
+            className={`w-full min-h-[42px] px-3.5 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${btnPrimary}`}
+          >
+            <span className="flex items-center gap-2">
+              <Plus className="w-4 h-4" />
+              บันทึกหนี้ใหม่
+            </span>
+            <kbd
+              className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                darkMode ? 'bg-zinc-950/15 text-zinc-900' : 'bg-white/15 text-zinc-200'
+              }`}
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>ติดหนี้</span>
-            </button>
+              N
+            </kbd>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPerson(null);
+              setActiveTab('scan');
+            }}
+            className={`w-full min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${bgSubtle} ${
+              darkMode ? 'hover:bg-zinc-800/80' : 'hover:bg-zinc-100'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <QrCode className="w-4 h-4" />
+              สแกนสลิปธนาคาร
+            </span>
+            <kbd className={`text-[10px] font-mono ${textMuted}`}>3</kbd>
+          </button>
+        </div>
+
+        {/* Sidebar Vertical Navigation */}
+        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
+          <p className={`px-3 pb-1.5 text-[10px] uppercase tracking-[0.16em] font-semibold ${textMuted}`}>
+            เมนูจัดการบัญชี
+          </p>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            const badgeCount =
+              item.id === 'people'
+                ? ledgerSummary.peopleList.length
+                : item.id === 'history'
+                ? transactions.length
+                : null;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id !== 'people') setSelectedPerson(null);
+                  if (item.id !== 'sync') setSettingsSection(null);
+                  setActiveTab(item.id);
+                }}
+                className={`w-full min-h-[42px] px-3 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer ${
+                  isActive
+                    ? darkMode
+                      ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-sm'
+                      : 'bg-zinc-950 text-white font-semibold shadow-sm'
+                    : darkMode
+                    ? 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900/80'
+                    : 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-100/80'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="w-4 h-4 shrink-0" strokeWidth={isActive ? 2.2 : 1.85} />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  {badgeCount !== null && (
+                    <span
+                      className={`text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md ${
+                        isActive
+                          ? darkMode
+                            ? 'bg-zinc-950/15 text-zinc-950'
+                            : 'bg-white/15 text-white'
+                          : darkMode
+                          ? 'bg-zinc-900 text-zinc-400'
+                          : 'bg-zinc-100 text-zinc-600'
+                      }`}
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
+                  <kbd
+                    className={`text-[10px] font-mono ${
+                      isActive
+                        ? darkMode
+                          ? 'text-zinc-700'
+                          : 'text-zinc-300'
+                        : darkMode
+                        ? 'text-zinc-600'
+                        : 'text-zinc-400'
+                    }`}
+                  >
+                    {item.shortcut}
+                  </kbd>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Sidebar Bottom Live Net Balance Card & Controls */}
+        <div
+          className={`p-4 border-t space-y-3 shrink-0 ${
+            darkMode ? 'border-zinc-800/80' : 'border-zinc-200/80'
+          }`}
+        >
+          <div className={`rounded-2xl border p-3.5 ${bgSubtle}`}>
+            <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.14em] font-semibold mb-1">
+              <span className={textMuted}>ยอดสุทธิปัจจุบัน</span>
+              <span className={textMuted}>
+                {ledgerSummary.netPosition > 0
+                  ? 'เจ้าหนี้สุทธิ'
+                  : ledgerSummary.netPosition < 0
+                  ? 'ลูกหนี้สุทธิ'
+                  : 'สมดุล'}
+              </span>
+            </div>
+            <p className="text-lg font-semibold tracking-tight tabular-nums">
+              {ledgerSummary.netPosition >= 0 ? '+' : '-'}฿
+              {formatMoney(ledgerSummary.netPosition)}
+            </p>
+            <div
+              className={`mt-2.5 pt-2 border-t grid grid-cols-2 gap-2 text-[10px] ${
+                darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
+              }`}
+            >
+              <div>
+                <span className={`block ${textMuted}`}>เขาติดเรา</span>
+                <span className="font-semibold tabular-nums">
+                  ฿{formatMoney(ledgerSummary.totalOwedToMe)}
+                </span>
+              </div>
+              <div className="text-right">
+                <span className={`block ${textMuted}`}>เราติดเขา</span>
+                <span className="font-semibold tabular-nums">
+                  ฿{formatMoney(ledgerSummary.totalIOwe)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-              aria-label="สลับโหมดสีเทา"
+              className={`min-h-[36px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
             >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              <span>{darkMode ? 'โหมดสว่าง' : 'โหมดมืด'}</span>
             </button>
             <button
               type="button"
@@ -2155,23 +2401,168 @@ export default function App() {
                 setPinInput('');
                 setPinError('');
               }}
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-              aria-label="ล็อกระบบ"
-              title="ล็อกระบบส่วนตัว"
+              className={`min-h-[36px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+              title="ล็อกระบบ (คีย์ลัด L)"
             >
-              <Lock className="w-4 h-4" />
+              <Lock className="w-3.5 h-3.5" />
+              <span>ล็อก</span>
             </button>
           </div>
         </div>
-      </header>
+      </aside>
 
-      {/* Main Content Container */}
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 sm:pt-7">
-        {/* ========================== */}
-        {/* TAB 1: FLAGSHIP DASHBOARD  */}
-        {/* ========================== */}
-        {activeTab === 'dashboard' && (
-          <div key="tab-dashboard" className="space-y-5 anim-view">
+      {/* ========================================= */}
+      {/* CONTENT COLUMN (Offset for Sidebar on lg) */}
+      {/* ========================================= */}
+      <div className="lg:pl-[264px] min-h-screen flex flex-col">
+        {/* Desktop Sticky Workspace Topbar (>= 1024px ONLY) */}
+        <header
+          className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-xl px-8 items-center justify-between gap-4 transition-colors duration-200 ${
+            darkMode ? 'bg-[#09090B]/85 border-zinc-800/80' : 'bg-[#F4F4F5]/85 border-zinc-200/80'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <h1 className="text-base font-semibold tracking-tight truncate">
+              {activePersonObj && activeTab === 'people'
+                ? `${activeNavLabel} / ${activePersonObj.name}`
+                : activeNavLabel}
+            </h1>
+            <span
+              className={`inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] px-2.5 py-1 rounded-full border ${
+                darkMode
+                  ? 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                  : 'bg-white border-zinc-200 text-zinc-600'
+              }`}
+            >
+              <Monitor className="w-3 h-3" />
+              Desktop UI
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="relative w-64 xl:w-72">
+              <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
+              <input
+                type="text"
+                value={peopleSearch}
+                onChange={(e) => {
+                  setPeopleSearch(e.target.value);
+                  if (activeTab !== 'people') {
+                    setSelectedPerson(null);
+                    setActiveTab('people');
+                  }
+                }}
+                placeholder="ค้นหาชื่อลูกหนี้ / เจ้าหนี้..."
+                className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs outline-none transition-all ${inputCls}`}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('scan')}
+              className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>สแกนสลิป</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowDebtModal(true)}
+              className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>ติดหนี้</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Mobile Architectural Sticky Header (< 1024px ONLY) */}
+        <header
+          className={`lg:hidden sticky top-0 z-30 border-b backdrop-blur-xl transition-colors duration-200 ${
+            darkMode ? 'bg-[#09090B]/85 border-zinc-800/80' : 'bg-[#F4F4F5]/85 border-zinc-200/80'
+          }`}
+        >
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPerson(null);
+                setActiveTab('dashboard');
+              }}
+              className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+            >
+              <div
+                className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ring-1 ring-inset transition-transform duration-150 group-active:scale-95 ${
+                  darkMode
+                    ? 'bg-zinc-900 text-zinc-100 ring-white/10'
+                    : 'bg-zinc-950 text-white ring-black/10'
+                }`}
+              >
+                <Wallet className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="text-sm sm:text-[15px] font-semibold tracking-tight truncate">
+                    {OWNER_NAME}
+                  </h1>
+                  <span
+                    className={`hidden sm:inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.12em] px-2 py-0.5 rounded-full border ${
+                      darkMode
+                        ? 'bg-zinc-900 border-zinc-800 text-zinc-400'
+                        : 'bg-white border-zinc-200 text-zinc-600'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3 h-3" />
+                    Admin
+                  </span>
+                </div>
+                <p className={`text-[11px] truncate ${textMuted}`}>
+                  Private Debt &amp; Slip Verification Ledger
+                </p>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowDebtModal(true)}
+                className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>ติดหนี้</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+                aria-label="สลับโหมดสีเทา"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsUnlocked(false);
+                  setPinInput('');
+                  setPinError('');
+                }}
+                className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+                aria-label="ล็อกระบบ"
+                title="ล็อกระบบส่วนตัว"
+              >
+                <Lock className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Content Container */}
+        <main className="w-full max-w-5xl lg:max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 lg:py-6 flex-1">
+          {/* ========================== */}
+          {/* TAB 1: FLAGSHIP DASHBOARD  */}
+          {/* ========================== */}
+          {activeTab === 'dashboard' && (
+            <div key="tab-dashboard" className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start anim-view">
+              <div className="space-y-5 lg:col-span-8">
             {/* Hero Private Vault Card */}
             <section
               className={`rounded-[30px] border p-5 sm:p-7 relative overflow-hidden vault-hero-grid ${
@@ -2532,8 +2923,9 @@ export default function App() {
                 </div>
               )}
             </section>
+              </div>
 
-            <div className="anim-stagger-2">
+            <div className="space-y-5 lg:col-span-4 lg:sticky lg:top-24 anim-stagger-2">
               {/* Quick System Status & Rules Card */}
               <section className={`rounded-[26px] border p-5 flex flex-col justify-between ${bgCard}`}>
                 <div>
@@ -2623,9 +3015,43 @@ export default function App() {
                   <span className="tabular-nums">รองรับ 28 ธนาคารในไทย</span>
                 </div>
               </section>
+
+              {/* Desktop-Only Keyboard Shortcuts & Workspace Guide */}
+              <section className={`hidden lg:block rounded-[26px] border p-5 ${bgCard}`}>
+                <div className="flex items-center justify-between mb-3.5">
+                  <div className="flex items-center gap-2">
+                    <Keyboard className="w-4 h-4" />
+                    <h2 className="text-sm font-semibold tracking-tight">คีย์ลัดสำหรับเดสก์ท็อป</h2>
+                  </div>
+                  <span className={`text-[10px] font-mono uppercase ${textMuted}`}>Shortcuts</span>
+                </div>
+                <div className="space-y-2 text-xs">
+                  {[
+                    { key: '1 – 5', desc: 'สลับแท็บเมนูหลักทันที' },
+                    { key: 'N', desc: 'เปิดหน้าต่างบันทึกหนี้ใหม่' },
+                    { key: 'L', desc: 'ล็อกหน้าจอ Vault ส่วนตัว' },
+                  ].map((s) => (
+                    <div
+                      key={s.key}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 ${bgSubtle}`}
+                    >
+                      <span className={textMuted}>{s.desc}</span>
+                      <kbd
+                        className={`font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                          darkMode
+                            ? 'bg-zinc-950 border-zinc-700 text-zinc-200'
+                            : 'bg-white border-zinc-300 text-zinc-800'
+                        }`}
+                      >
+                        {s.key}
+                      </kbd>
+                    </div>
+                  ))}
+                </div>
+              </section>
             </div>
-          </div>
-        )}
+            </div>
+          )}
 
         {/* ========================== */}
         {/* TAB 2: PEOPLE LEDGER       */}
@@ -2887,7 +3313,7 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
                     {filteredPeople.map((person) => {
                       const isReceivable = person.netBalance > 0;
                       const isPayable = person.netBalance < 0;
@@ -4203,13 +4629,14 @@ export default function App() {
           </div>
         )}
       </main>
+      </div>
 
-      {/* ========================== */}
-      {/* FLOATING NOTCH NAVIGATION  */}
-      {/* ========================== */}
+      {/* ========================================= */}
+      {/* MOBILE FLOATING NOTCH NAV (< 1024px ONLY) */}
+      {/* ========================================= */}
       <nav
         aria-label="แถบนำทางหลัก"
-        className="fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,470px)]"
+        className="lg:hidden fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,470px)]"
       >
         <div
           className={`relative p-1.5 rounded-[28px] border shadow-[0_18px_40px_-12px_rgba(0,0,0,0.45)] backdrop-blur-2xl ${
