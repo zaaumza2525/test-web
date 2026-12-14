@@ -58,6 +58,10 @@ import {
   Loader2,
   PanelLeftClose,
   PanelLeftOpen,
+  Bell,
+  MessageCircle,
+  Send,
+  Camera,
 } from 'lucide-react';
 
 const OWNER_NAME = 'กฤตยะ ปั๋นแก้ว';
@@ -835,6 +839,19 @@ export default function App() {
   const [apiVerifyMessage, setApiVerifyMessage] = useState('');
   const [lastApiJson, setLastApiJson] = useState(null);
 
+  // LINE MINI App (LIFF) & LINE Messaging API Notification state
+  const [lineLiffId, setLineLiffId] = useState('');
+  const [lineChannelToken, setLineChannelToken] = useState('');
+  const [lineTargetId, setLineTargetId] = useState('');
+  const [lineAutoNotify, setLineAutoNotify] = useState(true);
+  const [liffState, setLiffState] = useState({
+    status: 'idle', // 'idle' | 'ready' | 'error'
+    inClient: false,
+    profile: null,
+    error: '',
+  });
+  const [isSendingLine, setIsSendingLine] = useState(false);
+
   const [cloudStatus, setCloudStatus] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncCodeInput, setSyncCodeInput] = useState('');
@@ -856,6 +873,50 @@ export default function App() {
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
   }, []);
+
+  // Auto-initialize LINE MINI App (LIFF SDK) when LIFF ID is configured
+  useEffect(() => {
+    const trimmedId = lineLiffId.trim();
+    if (!trimmedId) {
+      setLiffState({ status: 'idle', inClient: false, profile: null, error: '' });
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        await loadExternalScript('https://static.line-scdn.net/liff/edge/2/sdk.js');
+        if (cancelled || !window.liff) return;
+        await window.liff.init({ liffId: trimmedId });
+        const inClient = Boolean(window.liff.isInClient?.());
+        let profile = null;
+        if (window.liff.isLoggedIn?.()) {
+          try {
+            profile = await window.liff.getProfile();
+            if (profile?.userId) {
+              setLineTargetId((prev) => prev || profile.userId);
+            }
+          } catch {
+            // Ignore profile scope errors
+          }
+        }
+        if (!cancelled) {
+          setLiffState({ status: 'ready', inClient, profile, error: '' });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setLiffState({
+            status: 'error',
+            inClient: false,
+            profile: null,
+            error: err?.message || 'เชื่อมต่อ LIFF ไม่สำเร็จ',
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [lineLiffId]);
 
   const handleInstallPwa = async () => {
     if (!deferredInstallPrompt) {
@@ -942,6 +1003,10 @@ export default function App() {
         if (typeof parsed.slipApiProvider === 'string') setSlipApiProvider(parsed.slipApiProvider);
         if (typeof parsed.slipApiUrl === 'string') setSlipApiUrl(parsed.slipApiUrl);
         if (typeof parsed.slipApiKey === 'string') setSlipApiKey(parsed.slipApiKey);
+        if (typeof parsed.lineLiffId === 'string') setLineLiffId(parsed.lineLiffId);
+        if (typeof parsed.lineChannelToken === 'string') setLineChannelToken(parsed.lineChannelToken);
+        if (typeof parsed.lineTargetId === 'string') setLineTargetId(parsed.lineTargetId);
+        if (typeof parsed.lineAutoNotify === 'boolean') setLineAutoNotify(parsed.lineAutoNotify);
       }
     } catch {
       // Ignore storage errors
@@ -963,13 +1028,118 @@ export default function App() {
           slipApiProvider,
           slipApiUrl,
           slipApiKey,
+          lineLiffId,
+          lineChannelToken,
+          lineTargetId,
+          lineAutoNotify,
           updatedAt: Date.now(),
         })
       );
     } catch {
       // Ignore storage errors
     }
-  }, [transactions, peopleMap, adminPin, darkMode, cloudUrl, slipApiProvider, slipApiUrl, slipApiKey]);
+  }, [
+    transactions,
+    peopleMap,
+    adminPin,
+    darkMode,
+    cloudUrl,
+    slipApiProvider,
+    slipApiUrl,
+    slipApiKey,
+    lineLiffId,
+    lineChannelToken,
+    lineTargetId,
+    lineAutoNotify,
+  ]);
+
+  // Send slip/test notification via LINE Messaging API (/api/line-notify) or LIFF sendMessages
+  const sendLineNotification = async ({ mode = 'slip', payload = {}, silent = false }) => {
+    const hasMessagingApi = Boolean(lineChannelToken.trim() && lineTargetId.trim());
+    const canLiffChat = Boolean(liffState.inClient && window.liff?.sendMessages);
+
+    if (!hasMessagingApi && !canLiffChat) {
+      if (!silent) {
+        showToastMessage('กรุณาตั้งค่า LINE Messaging API หรือเปิดผ่าน LINE MINI App ก่อนส่งแจ้งเตือน', 'error');
+      }
+      return false;
+    }
+
+    setIsSendingLine(true);
+    try {
+      if (hasMessagingApi) {
+        const res = await fetch('/api/line-notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            channelAccessToken: lineChannelToken.trim(),
+            targetId: lineTargetId.trim(),
+            mode,
+            payload,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          throw new Error(data.error || `ส่งแจ้งเตือน LINE ไม่สำเร็จ (${res.status})`);
+        }
+        if (!silent) {
+          showToastMessage(
+            mode === 'test' ? 'ส่งข้อความทดสอบเข้า LINE สำเร็จ' : 'ส่งแจ้งเตือนสลิปเข้า LINE เรียบร้อยแล้ว',
+            'success'
+          );
+        }
+        return true;
+      }
+
+      // Fallback when opened inside LINE MINI App without Messaging API token
+      const dirText = payload.direction === 'transfer_out' ? 'เราโอนออก' : 'คนอื่นโอนเข้า';
+      const msgText =
+        mode === 'test'
+          ? `ทดสอบการเชื่อมต่อ LINE MINI App (${OWNER_NAME}) สำเร็จ`
+          : `ตรวจสลิปแล้ว: ${dirText}\nคู่รายการ: ${payload.personName || '-'}\nยอดเงิน: ฿${payload.amountFormatted || '0.00'}\nธนาคาร: ${payload.bankName || '-'}\nวันเวลา: ${payload.date || '-'} ${payload.time || ''}`;
+      await window.liff.sendMessages([{ type: 'text', text: msgText }]);
+      if (!silent) {
+        showToastMessage('ส่งสรุปสลิปเข้าห้องแชท LINE สำเร็จ', 'success');
+      }
+      return true;
+    } catch (err) {
+      if (!silent) {
+        showToastMessage(err?.message || 'ส่งแจ้งเตือนผ่าน LINE ไม่สำเร็จ', 'error');
+      }
+      return false;
+    } finally {
+      setIsSendingLine(false);
+    }
+  };
+
+  // Scan QR Code directly using LINE MINI App built-in camera scanner (liff.scanCodeV2)
+  const handleLiffQrScan = async () => {
+    if (!window.liff || !liffState.inClient || typeof window.liff.scanCodeV2 !== 'function') {
+      showToastMessage(
+        'ปุ่มกล้อง LINE ใช้งานเมื่อเปิดผ่าน LINE MINI App — หากใช้บนเว็บให้กดแนบรูปสลิปด้านล่างแทน',
+        'neutral'
+      );
+      return;
+    }
+    try {
+      const result = await window.liff.scanCodeV2();
+      const rawQr = result?.value;
+      if (!rawQr) return;
+      const parsed = parseThaiSlipQR(rawQr);
+      setSlipForm((prev) => ({
+        ...prev,
+        qrStatus: 'success',
+        qrRaw: rawQr,
+        qrRef: parsed.transRef || prev.qrRef,
+        bankName: parsed.bankName || prev.bankName,
+      }));
+      setShowManualSlipForm(true);
+      showToastMessage('สแกน QR สลิปผ่านกล้อง LINE สำเร็จ', 'success');
+      await runSlipApiVerification(rawQr);
+    } catch {
+      showToastMessage('ยกเลิกหรือไม่สามารถเปิดกล้องสแกนของ LINE ได้', 'error');
+    }
+  };
 
   const showToastMessage = (message, tone = 'neutral') => {
     setToast({ message, tone, id: Date.now() });
@@ -1538,7 +1708,31 @@ export default function App() {
       setApiVerifyMessage('');
       setLastApiJson(null);
       setShowRawJson(false);
+      setShowManualSlipForm(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+
+      if (lineAutoNotify && ((lineChannelToken.trim() && lineTargetId.trim()) || liffState.inClient)) {
+        const nextNetText = slipImpactPreview
+          ? `${slipImpactPreview.nextBal > 0 ? '+' : slipImpactPreview.nextBal < 0 ? '-' : ''}฿${formatMoney(
+              slipImpactPreview.nextBal
+            )}`
+          : '';
+        sendLineNotification({
+          mode: 'slip',
+          silent: true,
+          payload: {
+            personName: person,
+            direction: snapshot.direction,
+            amountFormatted: formatMoney(amt),
+            bankName: snapshot.bankName.trim(),
+            date: formatThaiDateLabel(newTx.date),
+            time: newTx.time,
+            qrRef: newTx.qrRef,
+            verified: apiVerifyStatus === 'verified',
+            netBalanceText: nextNetText,
+          },
+        });
+      }
 
       setIsSavingSlip(false);
       showToastMessage(`บันทึกรายการของ ${person} เรียบร้อยแล้ว`, 'success');
@@ -3459,8 +3653,70 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
         {activeTab === 'scan' && (
           <div key="tab-scan" className="space-y-5 anim-view">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Left Column: Slip Uploader & QR API Status */}
+              {/* Left Column: LINE MINI App Bar + Slip Uploader & QR API Status */}
               <div className="lg:col-span-5 space-y-4">
+                {/* LINE MINI App Quick Bar */}
+                <div
+                  className={`rounded-[24px] border p-4 space-y-3 ${
+                    darkMode
+                      ? 'bg-[#06C755]/10 border-[#06C755]/30 text-slate-100'
+                      : 'bg-[#06C755]/[0.06] border-[#06C755]/30 text-slate-900'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-[#06C755] text-white flex items-center justify-center shrink-0 shadow-sm shadow-[#06C755]/30">
+                        <MessageCircle className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold truncate">LINE MINI App ตรวจสลิป</p>
+                        <p className={`text-[11px] truncate ${textMuted}`}>
+                          {liffState.inClient
+                            ? `เปิดใน LINE แล้ว${liffState.profile?.displayName ? ` (${liffState.profile.displayName})` : ''}`
+                            : lineChannelToken && lineTargetId
+                            ? 'พร้อมแจ้งเตือนผ่าน LINE'
+                            : 'ตั้งค่าเพื่อแจ้งเตือนเข้า LINE'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('sync');
+                        setSettingsSection('line');
+                      }}
+                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-lg border shrink-0 cursor-pointer transition-colors ${
+                        darkMode
+                          ? 'bg-slate-900/80 border-slate-700 text-slate-200 hover:bg-slate-800'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      ตั้งค่า LINE
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleLiffQrScan}
+                      className="min-h-[36px] px-3 rounded-xl bg-[#06C755] hover:bg-[#05b34c] active:scale-[0.985] text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm shadow-[#06C755]/25 transition-all cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>สแกน QR ผ่านกล้อง LINE</span>
+                    </button>
+
+                    <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={lineAutoNotify}
+                        onChange={(e) => setLineAutoNotify(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#06C755] cursor-pointer"
+                      />
+                      <span>แจ้งเตือน LINE อัตโนมัติ</span>
+                    </label>
+                  </div>
+                </div>
+
                 <div className={`rounded-[26px] border p-5 ${bgCard}`}>
                   <div className="flex items-center justify-between mb-3.5">
                     <div className="flex items-center gap-2">
@@ -4435,6 +4691,21 @@ active ? pillActive : bgSubtle
                       badge: isStandalonePwa ? 'โหมดแอป' : 'พร้อมติดตั้ง',
                     },
                     {
+                      id: 'line',
+                      icon: MessageCircle,
+                      iconCls: darkMode
+                        ? 'bg-[#06C755]/20 text-[#2ee677] border-[#06C755]/35'
+                        : 'bg-[#06C755]/10 text-[#059b43] border-[#06C755]/30',
+                      title: 'LINE MINI App & แจ้งเตือน',
+                      subtitle: 'สแกนสลิปใน LINE และแจ้งเตือนอัตโนมัติ',
+                      badge:
+                        lineChannelToken && lineTargetId
+                          ? 'พร้อมแจ้งเตือน'
+                          : lineLiffId
+                          ? 'ตั้งค่า LIFF แล้ว'
+                          : 'ยังไม่ตั้งค่า',
+                    },
+                    {
                       id: 'security',
                       icon: KeyRound,
                       iconCls: darkMode ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-rose-50 text-rose-600 border-rose-200',
@@ -4516,9 +4787,13 @@ active ? pillActive : bgSubtle
                     </div>
                     <div className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${bgSubtle}`}>
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold">ซิงค์ข้อมูล</p>
+                        <p className="text-xs font-semibold">แจ้งเตือน LINE</p>
                         <p className={`text-[11px] truncate ${textMuted}`}>
-                          {cloudUrl ? 'เชื่อมต่อ Cloud แล้ว' : 'เก็บข้อมูลในเครื่อง'}
+                          {lineChannelToken && lineTargetId
+                            ? 'เชื่อม Messaging API แล้ว'
+                            : liffState.inClient
+                            ? 'เปิดผ่าน LINE MINI App'
+                            : 'ยังไม่ตั้งค่า'}
                         </p>
                       </div>
                       <span className={`text-[10px] font-semibold shrink-0 tabular-nums ${textMuted}`}>
@@ -4539,6 +4814,176 @@ active ? pillActive : bgSubtle
                   <ChevronLeft className="w-4 h-4" />
                   <span>กลับไปหมวดหมู่ตั้งค่า</span>
                 </button>
+
+                {settingsSection === 'line' && (
+                  <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 max-w-2xl ${bgCard}`}>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#06C755] text-white flex items-center justify-center shadow-sm shadow-[#06C755]/30 shrink-0">
+                          <MessageCircle className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h2 className="text-sm font-semibold">LINE MINI App &amp; แจ้งเตือนผ่าน LINE</h2>
+                          <p className={`text-xs ${textMuted}`}>
+                            เปิดสแกนสลิปใน LINE และส่งสรุปรายการเข้าแชทอัตโนมัติ
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border shrink-0 ${
+                          liffState.status === 'ready' || (lineChannelToken && lineTargetId)
+                            ? darkMode
+                              ? 'bg-[#06C755]/20 text-[#2ee677] border-[#06C755]/35'
+                              : 'bg-[#06C755]/10 text-[#059b43] border-[#06C755]/30'
+                            : bgSubtle
+                        }`}
+                      >
+                        {liffState.inClient
+                          ? 'อยู่ใน LINE แล้ว'
+                          : lineChannelToken && lineTargetId
+                          ? 'พร้อมแจ้งเตือน'
+                          : 'รอตั้งค่า'}
+                      </span>
+                    </div>
+
+                    {/* Part 1: LINE MINI App (LIFF) */}
+                    <div className={`rounded-2xl border p-4 space-y-3 ${bgSubtle}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold">1. เชื่อมต่อ LINE MINI App (LIFF)</p>
+                        <span className={`text-[10px] font-semibold ${textMuted}`}>
+                          {liffState.status === 'ready'
+                            ? 'เชื่อมต่อแล้ว'
+                            : liffState.status === 'error'
+                            ? 'LIFF ID ไม่ถูกต้อง'
+                            : 'ไม่บังคับ'}
+                        </span>
+                      </div>
+                      <div>
+                        <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                          LIFF ID (จาก LINE Developers Console)
+                        </label>
+                        <input
+                          type="text"
+                          value={lineLiffId}
+                          onChange={(e) => setLineLiffId(e.target.value)}
+                          placeholder="เช่น 2001234567-AbCdEfGh"
+                          className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-mono outline-none ${inputCls}`}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="min-w-0">
+                          <p className={`text-[10px] ${textMuted}`}>Endpoint URL สำหรับวางใน LINE MINI App</p>
+                          <p className="text-xs font-mono font-semibold truncate">
+                            {typeof window !== 'undefined' ? window.location.origin : 'https://test-web-three-phi.vercel.app'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url =
+                              typeof window !== 'undefined'
+                                ? window.location.origin
+                                : 'https://test-web-three-phi.vercel.app';
+                            navigator.clipboard?.writeText(url);
+                            showToastMessage('คัดลอก Endpoint URL แล้ว', 'success');
+                          }}
+                          className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${
+                            darkMode ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-200'
+                          }`}
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>คัดลอก</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Part 2: LINE Messaging API Push Notifications */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-semibold flex items-center gap-1.5">
+                          <Bell className="w-3.5 h-3.5 text-[#06C755]" />
+                          <span>2. แจ้งเตือนผ่าน LINE (Messaging API)</span>
+                        </p>
+                        <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={lineAutoNotify}
+                            onChange={(e) => setLineAutoNotify(e.target.checked)}
+                            className="w-4 h-4 rounded accent-[#06C755] cursor-pointer"
+                          />
+                          <span>ส่งอัตโนมัติ</span>
+                        </label>
+                      </div>
+
+                      <div>
+                        <label className={`block text-xs font-medium mb-1.5 ${textMuted}`}>
+                          Channel Access Token (Long-lived)
+                        </label>
+                        <input
+                          type="password"
+                          value={lineChannelToken}
+                          onChange={(e) => setLineChannelToken(e.target.value)}
+                          placeholder="วาง Channel Access Token จาก LINE OA ของคุณ"
+                          className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
+
+                      <div>
+                        <label className={`block text-xs font-medium mb-1.5 ${textMuted}`}>
+                          LINE User ID หรือ Group ID ปลายทาง
+                        </label>
+                        <input
+                          type="text"
+                          value={lineTargetId}
+                          onChange={(e) => setLineTargetId(e.target.value)}
+                          placeholder="เช่น Uxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                          className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-mono outline-none ${inputCls}`}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            showToastMessage('บันทึกการตั้งค่า LINE เรียบร้อยแล้ว', 'success');
+                          }}
+                          className={`min-h-[42px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>บันทึก</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSendingLine}
+                          onClick={() =>
+                            sendLineNotification({
+                              mode: 'test',
+                              payload: { timestamp: `${formatThaiDateLabel(getTodayDate())} ${getNowTime()}` },
+                            })
+                          }
+                          className={`min-h-[42px] rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-[#06C755]/25 transition-all cursor-pointer ${
+                            isSendingLine ? 'opacity-75 cursor-not-allowed' : ''
+                          }`}
+                        >
+                          {isSendingLine ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isSendingLine ? 'กำลังส่ง...' : 'ทดสอบส่งเข้า LINE'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Concise 3-step Setup Guide */}
+                    <div className={`rounded-2xl border p-4 text-[11px] space-y-1.5 leading-relaxed ${bgSubtle}`}>
+                      <p className="font-semibold text-xs">วิธีตั้งค่าใน 3 ขั้นตอน</p>
+                      <p className={textMuted}>1. สร้าง Channel แบบ Messaging API (หรือ LINE MINI App) ใน LINE Developers</p>
+                      <p className={textMuted}>2. คัดลอก Channel Access Token และ User ID ของคุณมาวางด้านบนแล้วกด &quot;ทดสอบส่งเข้า LINE&quot;</p>
+                      <p className={textMuted}>3. หากต้องการเปิดใน LINE แบบ MINI App ให้นำ Endpoint URL ด้านบนไปใส่ในเมนู LIFF แล้วนำ LIFF ID มาวาง</p>
+                    </div>
+                  </section>
+                )}
 
                 {settingsSection === 'api' && (
                   <section className={`rounded-[26px] border p-5 sm:p-6 space-y-4 max-w-2xl ${bgCard}`}>
@@ -5301,22 +5746,54 @@ slipApiProvider === p.id ? pillActive : textMuted
               </div>
             )}
 
-            <div className="mt-5 pt-4 border-t border-zinc-200/70 dark:border-zinc-800 flex gap-2.5">
+            <div className="mt-5 pt-4 border-t border-slate-200/70 dark:border-slate-800 space-y-2.5">
               <button
                 type="button"
-                onClick={() => setDeleteTarget(viewingTx)}
-                className={`min-h-[42px] px-4 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                disabled={isSendingLine}
+                onClick={() =>
+                  sendLineNotification({
+                    mode: 'slip',
+                    payload: {
+                      personName: viewingTx.personName,
+                      direction: viewingTx.type === 'transfer_in' || viewingTx.type === 'debt_i_owe' ? 'transfer_in' : 'transfer_out',
+                      amountFormatted: formatMoney(viewingTx.amount),
+                      bankName: viewingTx.bankName || '',
+                      date: formatThaiDateLabel(viewingTx.date),
+                      time: viewingTx.time,
+                      qrRef: viewingTx.qrRef || '',
+                      verified: Boolean(viewingTx.qrRef),
+                    },
+                  })
+                }
+                className={`w-full min-h-[42px] rounded-xl bg-[#06C755] hover:bg-[#05b34c] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-[#06C755]/25 transition-all cursor-pointer ${
+                  isSendingLine ? 'opacity-75 cursor-not-allowed' : ''
+                }`}
               >
-                <Trash2 className="w-4 h-4" />
-                <span>ลบรายการ</span>
+                {isSendingLine ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>{isSendingLine ? 'กำลังส่งเข้า LINE...' : 'ส่งแจ้งเตือนเข้า LINE'}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setViewingTx(null)}
-                className={`flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
-              >
-                ปิดหน้าต่าง
-              </button>
+
+              <div className="flex gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(viewingTx)}
+                  className={`min-h-[42px] px-4 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>ลบรายการ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingTx(null)}
+                  className={`flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
+                >
+                  ปิดหน้าต่าง
+                </button>
+              </div>
             </div>
           </div>
         </div>
