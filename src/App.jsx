@@ -951,6 +951,7 @@ export default function App() {
 
   const [viewingTx, setViewingTx] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletePersonTarget, setDeletePersonTarget] = useState(null);
   const [showRawJson, setShowRawJson] = useState(false);
 
   // Sync & Slip API settings
@@ -1080,7 +1081,8 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
-      if (deleteTarget) setDeleteTarget(null);
+      if (deletePersonTarget) setDeletePersonTarget(null);
+      else if (deleteTarget) setDeleteTarget(null);
       else if (viewingTx) setViewingTx(null);
       else if (editingPerson) setEditingPerson(null);
       else if (offsetModalPerson) setOffsetModalPerson(null);
@@ -1089,7 +1091,7 @@ export default function App() {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [deleteTarget, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
+  }, [deletePersonTarget, deleteTarget, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
 
   const applyCloudPayload = (data) => {
     if (!data || typeof data !== 'object') return;
@@ -1480,6 +1482,7 @@ export default function App() {
         name: cleanName,
         nickname: p.nickname || existing?.nickname || '',
         note: p.note || existing?.note || '',
+        dueDate: p.dueDate || existing?.dueDate || '',
         netBalance: 0,
         totalOut: 0,
         totalIn: 0,
@@ -1509,6 +1512,7 @@ export default function App() {
           name,
           nickname: tx.nickname || '',
           note: '',
+          dueDate: '',
           netBalance: 0,
           totalOut: 0,
           totalIn: 0,
@@ -1544,6 +1548,16 @@ export default function App() {
       const txDateStr = `${tx.date} ${tx.time}`;
       if (!entry.lastDate || txDateStr > entry.lastDate) entry.lastDate = txDateStr;
       if (!entry.nickname && tx.nickname) entry.nickname = tx.nickname;
+    });
+
+    Object.values(map).forEach((entry) => {
+      const dueDates = [
+        entry.dueDate,
+        ...(entry.transactions || []).map((t) => t.dueDate),
+      ]
+        .filter(Boolean)
+        .sort();
+      entry.earliestDue = dueDates[0] || '';
     });
 
     const peopleList = Object.values(map).sort((a, b) => {
@@ -2177,19 +2191,46 @@ export default function App() {
     );
   };
 
+  const openEditPersonModal = (person, focusDueDate = false) => {
+    const currentDue = person.dueDate || person.earliestDue || '';
+    setEditingPerson({
+      name: person.name,
+      nickname: person.nickname || '',
+      note: person.note || '',
+      dueDate: currentDue,
+      initialDueDate: currentDue,
+      focusDueDate,
+    });
+  };
+
   const handleSavePersonEdit = (e) => {
     e.preventDefault();
     if (!editingPerson) return;
+    const nextDue = (editingPerson.dueDate || '').trim();
+    const dueChanged = nextDue !== (editingPerson.initialDueDate || '');
     setPeopleMap((prev) => ({
       ...prev,
       [editingPerson.name]: {
         name: editingPerson.name,
         nickname: editingPerson.nickname.trim(),
         note: editingPerson.note.trim(),
+        dueDate: nextDue,
       },
     }));
+    if (dueChanged) {
+      setTransactions((prev) =>
+        prev.map((t) =>
+          stripNamePrefix(t.personName || '') === editingPerson.name && t.dueDate
+            ? { ...t, dueDate: nextDue }
+            : t
+        )
+      );
+    }
     setEditingPerson(null);
-    showToastMessage('อัปเดตชื่อเล่นและหมายเหตุแล้ว', 'success');
+    showToastMessage(
+      nextDue ? `บันทึกวันครบชำระ ${formatThaiDateLabel(nextDue)} และข้อมูลเรียบร้อยแล้ว` : 'อัปเดตข้อมูลบุคคลเรียบร้อยแล้ว',
+      'success'
+    );
   };
 
   const confirmDeleteTx = () => {
@@ -2198,6 +2239,28 @@ export default function App() {
     setDeleteTarget(null);
     setViewingTx(null);
     showToastMessage('ลบรายการและคำนวณยอดหนี้ใหม่แล้ว', 'neutral');
+  };
+
+  const confirmDeletePerson = () => {
+    if (!deletePersonTarget) return;
+    const targetName = deletePersonTarget.name;
+    setTransactions((prev) =>
+      prev.filter((t) => stripNamePrefix(t.personName || '') !== targetName)
+    );
+    setPeopleMap((prev) => {
+      const next = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        if (stripNamePrefix(k) !== targetName && stripNamePrefix(v?.name || '') !== targetName) {
+          next[k] = v;
+        }
+      });
+      return next;
+    });
+    if (selectedPerson === targetName) {
+      setSelectedPerson(null);
+    }
+    setDeletePersonTarget(null);
+    showToastMessage(`ลบรายชื่อ "${targetName}" และรายการทั้งหมดแล้ว`, 'neutral');
   };
 
   const getNameSuggestions = (query, includeOwner = false) => {
@@ -2823,11 +2886,7 @@ export default function App() {
   const overdueOrLongStandingPeople = ledgerSummary.peopleList
     .filter((p) => p.netBalance !== 0)
     .map((p) => {
-      const dueDates = (p.transactions || [])
-        .map((t) => t.dueDate)
-        .filter(Boolean)
-        .sort();
-      const earliestDue = dueDates[0] || '';
+      const earliestDue = p.earliestDue || '';
       const isOverdue = Boolean(earliestDue && earliestDue < todayIso);
       const refDate = earliestDue || p.lastDate || todayIso;
       const diffDays = Math.floor(
@@ -3728,28 +3787,57 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                     <ChevronLeft className="w-4 h-4" />
                     <span>กลับไปรายชื่อทั้งหมด</span>
                   </button>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditPersonModal(activePersonObj, true)}
+                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        activePersonObj.earliestDue
+                          ? activePersonObj.earliestDue < todayIso
+                            ? darkMode
+                              ? 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25'
+                              : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
+                            : darkMode
+                            ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
+                            : 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
+                          : bgCard
+                      }`}
+                    >
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>
+                        {activePersonObj.earliestDue
+                          ? `ครบกำหนด ${formatThaiDateLabel(activePersonObj.earliestDue)}`
+                          : 'เพิ่มวันครบชำระ'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleExportPersonSheet(activePersonObj)}
                       className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary}`}
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
-                      <span>สร้างไฟล์ชีต</span>
+                      <span className="hidden sm:inline">สร้างไฟล์ชีต</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        setEditingPerson({
-                          name: activePersonObj.name,
-                          nickname: activePersonObj.nickname || '',
-                          note: activePersonObj.note || '',
-                        })
-                      }
+                      onClick={() => openEditPersonModal(activePersonObj, false)}
                       className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${bgCard}`}
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">แก้ไข</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletePersonTarget(activePersonObj)}
+                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        darkMode
+                          ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+                          : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                      }`}
+                      title="ลบรายชื่อและประวัติหนี้ทั้งหมดของคนนี้"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">ลบรายชื่อ</span>
                     </button>
                   </div>
                 </div>
@@ -4087,44 +4175,80 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                           </div>
 
                           <div
-                            className={`mt-4 pt-3 border-t flex items-center justify-between gap-2 text-[11px] ${
+                            className={`mt-4 pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] ${
                               darkMode ? 'border-slate-800/80' : 'border-slate-200/70'
                             }`}
                           >
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openOffsetModal(person);
-                              }}
-                              className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                darkMode
-                                  ? 'bg-blue-500/15 border-blue-500/30 text-blue-300 hover:bg-blue-500/25'
-                                  : 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
-                              }`}
-                            >
-                              <Receipt className="w-3 h-3" />
-                              <span>หักค่าใช้จ่าย</span>
-                            </button>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setEditingPerson({
-                                    name: person.name,
-                                    nickname: person.nickname || '',
-                                    note: person.note || '',
-                                  });
+                                  openOffsetModal(person);
                                 }}
-                                className={`px-2.5 py-1 rounded-lg border font-medium transition-colors cursor-pointer ${bgSubtle}`}
+                                className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                  darkMode
+                                    ? 'bg-blue-500/15 border-blue-500/30 text-blue-300 hover:bg-blue-500/25'
+                                    : 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                                }`}
+                              >
+                                <Receipt className="w-3 h-3" />
+                                <span>หักค่าใช้จ่าย</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditPersonModal(person, true);
+                                }}
+                                className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                  person.earliestDue
+                                    ? person.earliestDue < todayIso
+                                      ? darkMode
+                                        ? 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25'
+                                        : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
+                                      : darkMode
+                                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
+                                      : 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
+                                    : bgSubtle
+                                }`}
+                                title="ตั้งหรือแก้ไขวันครบกำหนดชำระ"
+                              >
+                                <Calendar className="w-3 h-3" />
+                                <span>
+                                  {person.earliestDue
+                                    ? formatThaiDateLabel(person.earliestDue)
+                                    : 'วันครบชำระ'}
+                                </span>
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditPersonModal(person, false);
+                                }}
+                                className={`px-2 py-1 rounded-lg border font-medium transition-colors cursor-pointer ${bgSubtle}`}
                               >
                                 แก้ไข
                               </button>
-                              <span className="inline-flex items-center gap-0.5 font-semibold group-hover:translate-x-0.5 transition-transform">
-                                รายละเอียด
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeletePersonTarget(person);
+                                }}
+                                className={`w-7 h-7 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                                  darkMode
+                                    ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+                                    : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                                }`}
+                                aria-label={`ลบรายชื่อ ${person.name}`}
+                                title="ลบรายชื่อหนี้"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -6278,6 +6402,64 @@ slipApiProvider === p.id ? pillActive : textMuted
                 />
               </div>
               <div>
+                <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                  วันครบกำหนดชำระ
+                </label>
+                <input
+                  type="date"
+                  autoFocus={Boolean(editingPerson.focusDueDate)}
+                  value={editingPerson.dueDate || ''}
+                  onChange={(e) => setEditingPerson((p) => ({ ...p, dueDate: e.target.value }))}
+                  className={`w-full min-w-0 max-w-full box-border appearance-none px-3.5 py-2.5 rounded-xl border text-sm tabular-nums outline-none ${inputCls}`}
+                />
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  {[
+                    { label: '+7 วัน', days: 7 },
+                    { label: '+15 วัน', days: 15 },
+                    { label: '+30 วัน', days: 30 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        const d = new Date();
+                        d.setDate(d.getDate() + preset.days);
+                        const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                        setEditingPerson((p) => ({ ...p, dueDate: iso }));
+                      }}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${bgSubtle}`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = new Date();
+                      const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+                      const iso = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+                      setEditingPerson((p) => ({ ...p, dueDate: iso }));
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${bgSubtle}`}
+                  >
+                    สิ้นเดือน
+                  </button>
+                  {editingPerson.dueDate && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingPerson((p) => ({ ...p, dueDate: '' }))}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                        darkMode
+                          ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                          : 'bg-rose-50 border-rose-200 text-rose-600'
+                      }`}
+                    >
+                      ล้างวันที่
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div>
                 <label className={`block text-xs font-medium mb-1 ${textMuted}`}>หมายเหตุ</label>
                 <textarea
                   rows={3}
@@ -6472,6 +6654,58 @@ slipApiProvider === p.id ? pillActive : textMuted
                 className={`flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
               >
                 ยืนยันลบ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================== */}
+      {/* MODAL: CONFIRM DELETE PERSON */}
+      {/* ========================== */}
+      {deletePersonTarget && (
+        <div
+          onClick={() => setDeletePersonTarget(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl anim-modal ${bgCard}`}
+          >
+            <div className="flex items-center gap-2.5 mb-2">
+              <div
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                  darkMode
+                    ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                    : 'bg-rose-50 border-rose-200 text-rose-600'
+                }`}
+              >
+                <Trash2 className="w-4 h-4" />
+              </div>
+              <h3 className="text-base font-semibold">ยืนยันการลบรายชื่อหนี้</h3>
+            </div>
+            <p className={`text-xs mt-1.5 leading-relaxed ${textMuted}`}>
+              ต้องการลบรายชื่อ <strong className={darkMode ? 'text-slate-100' : 'text-slate-900'}>{deletePersonTarget.name}</strong>{' '}
+              พร้อมประวัติรายการทั้งหมด {deletePersonTarget.txCount} รายการ
+              {deletePersonTarget.netBalance !== 0
+                ? ` (ยอดคงเหลือ ฿${formatMoney(deletePersonTarget.netBalance)})`
+                : ''}{' '}
+              หรือไม่? การลบนี้ไม่สามารถย้อนกลับได้
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeletePersonTarget(null)}
+                className={`flex-1 min-h-[42px] rounded-xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeletePerson}
+                className="flex-1 min-h-[42px] rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-semibold shadow-sm shadow-rose-600/25 cursor-pointer transition-all"
+              >
+                ยืนยันลบรายชื่อ
               </button>
             </div>
           </div>
