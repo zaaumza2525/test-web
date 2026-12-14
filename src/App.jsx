@@ -726,8 +726,15 @@ const MOTION_STYLES = `
     background-size: 20px 20px;
   }
   .vault-hero-grid {
-    background-image: linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    position: relative;
+  }
+  .vault-hero-grid::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
     background-size: 28px 28px;
   }
   .bar-fill {
