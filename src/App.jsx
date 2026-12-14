@@ -587,38 +587,150 @@ function parseThaiSlipQR(rawText) {
   };
 }
 
+const OFFSET_CATEGORIES = [
+  { id: 'food', label: 'ค่าอาหาร', color: '#F97316' },
+  { id: 'alcohol', label: 'ค่าเหล้า', color: '#8B5CF6' },
+  { id: 'drinks', label: 'ค่าน้ำ', color: '#0EA5E9' },
+  { id: 'clothes', label: 'ค่าชุด', color: '#EC4899' },
+  { id: 'other', label: 'ค่าอื่นๆ', color: '#64748B' },
+];
+
+function DebtDonutChart({ lent = 0, repaid = 0, size = 104, strokeWidth = 10, darkMode = false }) {
+  const safeLent = Math.max(0, Number(lent) || 0);
+  const safeRepaid = Math.max(0, Number(repaid) || 0);
+  const total = safeLent + safeRepaid;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const repaidFrac = total > 0 ? safeRepaid / total : 0;
+  const lentFrac = total > 0 ? safeLent / total : 0;
+  const repaidLen = circumference * repaidFrac;
+  const lentLen = circumference * lentFrac;
+  const pctRepaid =
+    safeLent > 0
+      ? Math.min(100, Math.round((safeRepaid / safeLent) * 100))
+      : safeRepaid > 0
+      ? 100
+      : 0;
+
+  return (
+    <div
+      className="relative inline-flex items-center justify-center shrink-0 select-none"
+      style={{ width: size, height: size }}
+      aria-label={`ให้ยืม ${formatMoney(safeLent)} บาท ได้คืน ${formatMoney(safeRepaid)} บาท`}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+        {/* Background Track */}
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={darkMode ? '#1E293B' : '#E2E8F0'}
+          strokeWidth={strokeWidth}
+        />
+        {total > 0 && lentLen > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke="#E11D48"
+            strokeWidth={strokeWidth}
+            strokeDasharray={`${lentLen} ${circumference}`}
+            strokeDashoffset={0}
+            strokeLinecap={repaidLen > 0 ? 'butt' : 'round'}
+            style={{ transition: 'stroke-dasharray 380ms cubic-bezier(0.16, 1, 0.3, 1)' }}
+          />
+        )}
+        {total > 0 && repaidLen > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke="#10B981"
+            strokeWidth={strokeWidth}
+            strokeDasharray={`${repaidLen} ${circumference}`}
+            strokeDashoffset={-lentLen}
+            strokeLinecap={lentLen > 0 ? 'butt' : 'round'}
+            style={{ transition: 'stroke-dasharray 380ms cubic-bezier(0.16, 1, 0.3, 1), stroke-dashoffset 380ms cubic-bezier(0.16, 1, 0.3, 1)' }}
+          />
+        )}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center leading-none">
+        <span
+          className={`font-bold tabular-nums ${
+            size >= 90 ? 'text-base' : 'text-[11px]'
+          } ${
+            pctRepaid >= 100
+              ? darkMode
+                ? 'text-emerald-400'
+                : 'text-emerald-600'
+              : darkMode
+              ? 'text-slate-100'
+              : 'text-slate-900'
+          }`}
+        >
+          {pctRepaid}%
+        </span>
+        {size >= 90 && (
+          <span className={`text-[10px] mt-1 font-medium ${darkMode ? 'text-slate-400' : 'text-slate-500'}`}>
+            ได้คืนแล้ว
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function getTxDelta(tx) {
   const amt = Number(tx.amount) || 0;
-  if (tx.type === 'transfer_out' || tx.type === 'debt_they_owe') return amt;
-  if (tx.type === 'transfer_in' || tx.type === 'debt_i_owe') return -amt;
+  if (tx.type === 'transfer_out' || tx.type === 'debt_they_owe' || tx.type === 'offset_we_pay') {
+    return amt;
+  }
+  if (tx.type === 'transfer_in' || tx.type === 'debt_i_owe' || tx.type === 'offset_repay') {
+    return -amt;
+  }
   return 0;
 }
 
-function getTypeMeta(type, isProxy) {
+function getTypeMeta(type, isProxy, offsetCategory = '') {
   switch (type) {
     case 'transfer_out':
       return {
-        label: isProxy ? 'โอนออก (โอนแทน)' : 'โอนออก',
+        label: isProxy ? 'โอนออก (โอนผ่านบัญชีคนอื่น)' : 'โอนออก',
         short: 'โอนให้',
         direction: 'out',
       };
     case 'transfer_in':
       return {
-        label: isProxy ? 'โอนเข้า (บัญชีโอนแทน)' : 'โอนเข้า',
+        label: isProxy ? 'โอนเข้า (โอนผ่านบัญชีคนอื่น)' : 'โอนเข้า',
         short: 'รับโอน',
         direction: 'in',
       };
     case 'debt_they_owe':
       return {
-        label: 'บันทึกติดหนี้ (เขาติดเรา)',
+        label: 'บันทึกหนี้ (เขาติดเรา)',
         short: 'เขาติดเรา',
         direction: 'out',
       };
     case 'debt_i_owe':
       return {
-        label: 'บันทึกติดหนี้ (เราติดเขา)',
+        label: 'บันทึกหนี้ (เราติดเขา)',
         short: 'เราติดเขา',
         direction: 'in',
+      };
+    case 'offset_repay':
+      return {
+        label: offsetCategory ? `หัก${offsetCategory}แทนคืนเงิน` : 'หักค่าใช้จ่ายแทนคืนเงิน',
+        short: offsetCategory ? `หัก${offsetCategory}` : 'หักแทนคืน',
+        direction: 'in',
+      };
+    case 'offset_we_pay':
+      return {
+        label: offsetCategory ? `เราจ่าย${offsetCategory}แทนคืน` : 'เราจ่ายแทนคืนเงิน',
+        short: offsetCategory ? `จ่าย${offsetCategory}` : 'จ่ายแทนคืน',
+        direction: 'out',
       };
     default:
       return { label: 'รายการ', short: 'รายการ', direction: 'out' };
@@ -804,6 +916,17 @@ export default function App() {
     date: getTodayDate(),
     time: getNowTime(),
     dueDate: '',
+    note: '',
+  });
+
+  // Offset Expense Modal (หักค่าอาหาร/ค่าเหล้า/ค่าน้ำ/ค่าชุด/ค่าอื่นๆ แทนการคืนเงิน)
+  const [offsetModalPerson, setOffsetModalPerson] = useState(null);
+  const [offsetForm, setOffsetForm] = useState({
+    mode: 'offset_repay', // 'offset_repay' | 'offset_we_pay'
+    category: 'ค่าอาหาร',
+    amount: '',
+    date: getTodayDate(),
+    time: getNowTime(),
     note: '',
   });
 
@@ -1178,6 +1301,10 @@ export default function App() {
         netBalance: 0,
         totalOut: 0,
         totalIn: 0,
+        totalLent: 0,
+        totalRepaid: 0,
+        totalOffset: 0,
+        offsetByCategory: {},
         txCount: 0,
         lastDate: '',
         transactions: [],
@@ -1203,6 +1330,10 @@ export default function App() {
           netBalance: 0,
           totalOut: 0,
           totalIn: 0,
+          totalLent: 0,
+          totalRepaid: 0,
+          totalOffset: 0,
+          offsetByCategory: {},
           txCount: 0,
           lastDate: '',
           transactions: [],
@@ -1210,9 +1341,21 @@ export default function App() {
       }
 
       const entry = map[name];
+      const amt = Number(tx.amount) || 0;
       entry.netBalance += getTxDelta(tx);
-      if (tx.type === 'transfer_out') entry.totalOut += Number(tx.amount) || 0;
-      if (tx.type === 'transfer_in') entry.totalIn += Number(tx.amount) || 0;
+      if (tx.type === 'transfer_out') entry.totalOut += amt;
+      if (tx.type === 'transfer_in') entry.totalIn += amt;
+      if (tx.type === 'transfer_out' || tx.type === 'debt_they_owe' || tx.type === 'offset_we_pay') {
+        entry.totalLent += amt;
+      }
+      if (tx.type === 'transfer_in' || tx.type === 'debt_i_owe' || tx.type === 'offset_repay') {
+        entry.totalRepaid += amt;
+      }
+      if (tx.type === 'offset_repay' || tx.type === 'offset_we_pay') {
+        entry.totalOffset += amt;
+        const cat = tx.offsetCategory || 'ค่าอื่นๆ';
+        entry.offsetByCategory[cat] = (entry.offsetByCategory[cat] || 0) + amt;
+      }
       entry.txCount += 1;
       entry.transactions.push(tx);
 
@@ -1800,6 +1943,58 @@ export default function App() {
     showToastMessage(`บันทึกยอดหนี้ของ ${person} สำเร็จ`, 'success');
   };
 
+  const openOffsetModal = (personObj) => {
+    if (!personObj) return;
+    setOffsetModalPerson(personObj);
+    setOffsetForm({
+      mode: personObj.netBalance < 0 ? 'offset_we_pay' : 'offset_repay',
+      category: 'ค่าอาหาร',
+      amount: '',
+      date: getTodayDate(),
+      time: getNowTime(),
+      note: '',
+    });
+  };
+
+  const handleSaveOffsetExpense = (e) => {
+    e.preventDefault();
+    if (!offsetModalPerson) return;
+    const amt = parseFloat(offsetForm.amount);
+    if (isNaN(amt) || amt <= 0) {
+      showToastMessage('กรุณาระบุจำนวนเงินที่ต้องการหักให้มากกว่า 0', 'error');
+      return;
+    }
+
+    const person = offsetModalPerson.name;
+    const isRepay = offsetForm.mode === 'offset_repay';
+    const newTx = {
+      id: `tx-${Date.now()}`,
+      type: offsetForm.mode,
+      personName: person,
+      senderName: isRepay ? person : OWNER_NAME,
+      recipientName: isRepay ? OWNER_NAME : person,
+      amount: amt,
+      date: offsetForm.date || getTodayDate(),
+      time: offsetForm.time || getNowTime(),
+      nickname: offsetModalPerson.nickname || '',
+      offsetCategory: offsetForm.category,
+      note: offsetForm.note.trim() || `หัก${offsetForm.category}แทนการคืนเงิน`,
+      isProxy: false,
+      proxyAccountName: '',
+      qrRef: '',
+      bankName: '',
+      slipPreview: '',
+      createdAt: Date.now(),
+    };
+
+    setTransactions((prev) => [newTx, ...prev]);
+    setOffsetModalPerson(null);
+    showToastMessage(
+      `หัก${offsetForm.category} ฿${formatMoney(amt)} ของ ${person} เรียบร้อยแล้ว`,
+      'success'
+    );
+  };
+
   const handleSavePersonEdit = (e) => {
     e.preventDefault();
     if (!editingPerson) return;
@@ -1894,7 +2089,7 @@ export default function App() {
     chronoTxs.forEach((tx, idx) => {
       const delta = getTxDelta(tx);
       running += delta;
-      const meta = getTypeMeta(tx.type, tx.isProxy);
+      const meta = getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory);
       rows.push([
         idx + 1,
         tx.date || '',
@@ -3200,7 +3395,7 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                     ) : (
                       <div className="space-y-2">
                         {transactions.slice(0, 6).map((tx) => {
-                          const meta = getTypeMeta(tx.type, tx.isProxy);
+                          const meta = getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory);
                           return (
                             <button
                               key={tx.id}
@@ -3316,20 +3511,20 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                   </div>
                 </div>
 
-                {/* Person Summary Hero */}
+                {/* Person Summary Hero with Donut Chart (แดงให้ยืม / เขียวได้คืน) */}
                 <div className={`rounded-[28px] border p-5 sm:p-6 ${bgCard}`}>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="flex items-center gap-3.5">
-                      <div
-                        className={`w-14 h-14 rounded-2xl flex items-center justify-center text-lg font-semibold shrink-0 ${
-                          darkMode ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-950 text-white'
-                        }`}
-                      >
-                        {getMonogram(activePersonObj.name, activePersonObj.nickname)}
-                      </div>
-                      <div>
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+                    <div className="flex items-center gap-4 min-w-0">
+                      <DebtDonutChart
+                        lent={activePersonObj.totalLent}
+                        repaid={activePersonObj.totalRepaid}
+                        size={104}
+                        strokeWidth={11}
+                        darkMode={darkMode}
+                      />
+                      <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h2 className="text-lg sm:text-xl font-semibold tracking-tight">
+                          <h2 className="text-lg sm:text-xl font-semibold tracking-tight truncate">
                             {activePersonObj.name}
                           </h2>
                           {activePersonObj.nickname && (
@@ -3341,18 +3536,38 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                         <p className={`text-xs mt-1 ${textMuted}`}>
                           {activePersonObj.note || 'ยังไม่มีหมายเหตุสำหรับบุคคลนี้'}
                         </p>
+                        <div className="flex flex-wrap items-center gap-3 mt-2.5 text-xs">
+                          <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
+                            <span className="w-2.5 h-2.5 rounded-full bg-rose-600 shrink-0" />
+                            <span className={textMuted}>ให้ยืม</span>
+                            <span className={payableText}>฿{formatMoney(activePersonObj.totalLent)}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                            <span className={textMuted}>ได้คืน</span>
+                            <span className={receivableText}>฿{formatMoney(activePersonObj.totalRepaid)}</span>
+                          </span>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="sm:text-right">
-                      <p className={`text-[11px] uppercase tracking-[0.14em] font-semibold ${textMuted}`}>
+                    <div className="md:text-right shrink-0">
+                      <p className={`text-[11px] font-semibold ${textMuted}`}>
                         {activePersonObj.netBalance > 0
                           ? 'เขาติดเราอยู่'
                           : activePersonObj.netBalance < 0
                           ? 'เราติดเขาอยู่'
                           : 'เคลียร์ยอดครบแล้ว'}
                       </p>
-                      <p className="text-3xl font-semibold tracking-tight tabular-nums mt-0.5">
+                      <p
+                        className={`text-3xl font-semibold tracking-tight tabular-nums mt-0.5 ${
+                          activePersonObj.netBalance > 0
+                            ? receivableText
+                            : activePersonObj.netBalance < 0
+                            ? payableText
+                            : ''
+                        }`}
+                      >
                         {activePersonObj.netBalance > 0
                           ? '+'
                           : activePersonObj.netBalance < 0
@@ -3363,23 +3578,36 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-5 pt-5 border-t border-zinc-200/70 dark:border-zinc-800">
-                    <div className={`rounded-2xl border p-3 ${bgSubtle}`}>
-                      <p className={`text-[11px] ${textMuted}`}>ยอดโอนออกให้</p>
-                      <p className="text-sm font-semibold tabular-nums mt-0.5">
-                        ฿{formatMoney(activePersonObj.totalOut)}
-                      </p>
+                  {/* Offset Categories Summary Chips (shown when person has deducted food/alcohol/drinks/clothes/other) */}
+                  {activePersonObj.totalOffset > 0 && (
+                    <div
+                      className={`mt-4 pt-3.5 border-t flex flex-wrap items-center gap-2 text-[11px] ${
+                        darkMode ? 'border-slate-800' : 'border-slate-200/80'
+                      }`}
+                    >
+                      <span className={`font-semibold ${textMuted}`}>หักแทนคืนเงินรวม ฿{formatMoney(activePersonObj.totalOffset)}:</span>
+                      {OFFSET_CATEGORIES.filter((c) => (activePersonObj.offsetByCategory?.[c.label] || 0) > 0).map((cat) => (
+                        <span
+                          key={cat.id}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold tabular-nums ${bgSubtle}`}
+                        >
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: cat.color }}
+                          />
+                          <span>{cat.label}</span>
+                          <span>฿{formatMoney(activePersonObj.offsetByCategory[cat.label])}</span>
+                        </span>
+                      ))}
                     </div>
-                    <div className={`rounded-2xl border p-3 ${bgSubtle}`}>
-                      <p className={`text-[11px] ${textMuted}`}>ยอดรับโอนคืน</p>
-                      <p className="text-sm font-semibold tabular-nums mt-0.5">
-                        ฿{formatMoney(activePersonObj.totalIn)}
-                      </p>
-                    </div>
+                  )}
+
+                  {/* Quick Actions: โอนออก (แดง) / โอนเข้า (เขียว) / หักค่าใช้จ่ายแทนคืนเงิน (น้ำเงิน) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-5 pt-5 border-t border-slate-200/70 dark:border-slate-800">
                     <button
                       type="button"
                       onClick={() => openSlipForPerson(activePersonObj, 'transfer_out')}
-                      className={`rounded-2xl px-3 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
+                      className="min-h-[42px] rounded-2xl px-3.5 py-2.5 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-rose-600/20 transition-all cursor-pointer"
                     >
                       <ArrowUpRight className="w-4 h-4" />
                       <span>โอนออกให้คนนี้</span>
@@ -3387,10 +3615,18 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                     <button
                       type="button"
                       onClick={() => openSlipForPerson(activePersonObj, 'transfer_in')}
-                      className={`rounded-2xl border px-3 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+                      className="min-h-[42px] rounded-2xl px-3.5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-600/20 transition-all cursor-pointer"
                     >
                       <ArrowDownLeft className="w-4 h-4" />
                       <span>แนบสลิปโอนเข้า</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openOffsetModal(activePersonObj)}
+                      className={`min-h-[42px] rounded-2xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
+                    >
+                      <Receipt className="w-4 h-4" />
+                      <span>หักค่าอาหาร/อื่นๆ แทนคืน</span>
                     </button>
                   </div>
                 </div>
@@ -3402,7 +3638,7 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                   </h3>
                   <div className="space-y-2.5">
                     {activePersonObj.transactions.map((tx) => {
-                      const meta = getTypeMeta(tx.type, tx.isProxy);
+                      const meta = getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory);
                       return (
                         <button
                           key={tx.id}
@@ -3557,23 +3793,13 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <div
-                                className={`w-11 h-11 rounded-2xl flex items-center justify-center text-sm font-semibold shrink-0 ${
-                                  isReceivable
-                                    ? darkMode
-                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                      : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                                    : isPayable
-                                    ? darkMode
-                                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                      : 'bg-rose-100 text-rose-700 border border-rose-200'
-                                    : darkMode
-                                    ? 'bg-slate-800 text-slate-400 border border-slate-700'
-                                    : 'bg-slate-100 text-slate-500 border border-slate-200'
-                                }`}
-                              >
-                                {getMonogram(person.name, person.nickname)}
-                              </div>
+                              <DebtDonutChart
+                                lent={person.totalLent}
+                                repaid={person.totalRepaid}
+                                size={50}
+                                strokeWidth={6}
+                                darkMode={darkMode}
+                              />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
                                   <h3 className="text-sm font-semibold truncate">{person.name}</h3>
@@ -3585,15 +3811,24 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                                     </span>
                                   )}
                                 </div>
-                                <p className={`text-xs truncate mt-0.5 ${textMuted}`}>
-                                  {person.note || `${person.txCount} รายการ`}
-                                </p>
+                                <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] font-medium tabular-nums">
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+                                    <span className={textMuted}>ยืม</span>
+                                    <span className={payableText}>฿{formatMoney(person.totalLent)}</span>
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                    <span className={textMuted}>คืน</span>
+                                    <span className={receivableText}>฿{formatMoney(person.totalRepaid)}</span>
+                                  </span>
+                                </div>
                               </div>
                             </div>
 
                             <div className="text-right shrink-0">
                               <p
-                                className={`text-[10px] uppercase tracking-[0.1em] font-semibold ${textMuted}`}
+                                className={`text-[10px] font-semibold ${textMuted}`}
                               >
                                 {isReceivable
                                   ? 'เขาติดเรา'
@@ -3609,13 +3844,25 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                           </div>
 
                           <div
-                            className={`mt-4 pt-3 border-t flex items-center justify-between text-[11px] ${
-                              darkMode ? 'border-zinc-800/80' : 'border-zinc-200/70'
+                            className={`mt-4 pt-3 border-t flex items-center justify-between gap-2 text-[11px] ${
+                              darkMode ? 'border-slate-800/80' : 'border-slate-200/70'
                             }`}
                           >
-                            <span className={textMuted}>
-                              ล่าสุด: {person.lastDate ? person.lastDate : '-'}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openOffsetModal(person);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                darkMode
+                                  ? 'bg-blue-500/15 border-blue-500/30 text-blue-300 hover:bg-blue-500/25'
+                                  : 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                              }`}
+                            >
+                              <Receipt className="w-3 h-3" />
+                              <span>หักค่าใช้จ่าย</span>
+                            </button>
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
@@ -4565,7 +4812,7 @@ active ? pillActive : bgSubtle
                       darkMode ? 'divide-zinc-800/80' : 'divide-zinc-200/70'
                     }`}>
                       {group.items.map((tx) => {
-                        const meta = getTypeMeta(tx.type, tx.isProxy);
+                        const meta = getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory);
                         return (
                           <button
                             key={tx.id}
@@ -5602,6 +5849,173 @@ slipApiProvider === p.id ? pillActive : textMuted
         </div>
       )}
 
+      {/* ============================================= */}
+      {/* MODAL: OFFSET EXPENSE (หักค่าใช้จ่ายแทนคืนเงิน) */}
+      {/* ============================================= */}
+      {offsetModalPerson && (
+        <div
+          onClick={() => setOffsetModalPerson(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold truncate">
+                  หักค่าใช้จ่ายแทนคืนเงิน · {offsetModalPerson.name}
+                </h3>
+                <p className={`text-xs mt-0.5 ${textMuted}`}>
+                  เลือกหมวดค่าใช้จ่ายเพื่อหักลบยอดหนี้แทนการโอนคืน
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOffsetModalPerson(null)}
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer ${bgSubtle}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveOffsetExpense} className="space-y-4">
+              {/* Direction Toggle */}
+              <div className={`grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border ${bgSubtle}`}>
+                <button
+                  type="button"
+                  onClick={() => setOffsetForm((p) => ({ ...p, mode: 'offset_repay' }))}
+                  className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer transition-all ${
+                    offsetForm.mode === 'offset_repay'
+                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm'
+                      : textMuted
+                  }`}
+                >
+                  เขาจ่ายแทนคืนเรา
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOffsetForm((p) => ({ ...p, mode: 'offset_we_pay' }))}
+                  className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer transition-all ${
+                    offsetForm.mode === 'offset_we_pay'
+                      ? 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-sm'
+                      : textMuted
+                  }`}
+                >
+                  เราจ่ายแทนคืนเขา
+                </button>
+              </div>
+
+              {/* 5 Offset Expense Categories */}
+              <div>
+                <label className={`block text-xs font-semibold mb-2 ${textMuted}`}>
+                  หมวดค่าใช้จ่ายที่หักแทนเงินสด
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {OFFSET_CATEGORIES.map((cat) => {
+                    const active = offsetForm.category === cat.label;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setOffsetForm((p) => ({ ...p, category: cat.label }))}
+                        className={`min-h-[36px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                          active ? pillActive : bgSubtle
+                        }`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: active ? '#FFFFFF' : cat.color }}
+                        />
+                        <span>{cat.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Amount & Note */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="min-w-0">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    จำนวนเงินที่หัก (บาท)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    autoFocus
+                    value={offsetForm.amount}
+                    onChange={(e) => setOffsetForm((p) => ({ ...p, amount: e.target.value }))}
+                    placeholder="0.00"
+                    className={`w-full min-w-0 max-w-full box-border px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    หมายเหตุ (ไม่บังคับ)
+                  </label>
+                  <input
+                    type="text"
+                    value={offsetForm.note}
+                    onChange={(e) => setOffsetForm((p) => ({ ...p, note: e.target.value }))}
+                    placeholder="เช่น เลี้ยงข้าว, ค่าน้ำ..."
+                    className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
+                </div>
+              </div>
+
+              {/* Date & Time */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="min-w-0 overflow-hidden">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>วันที่</label>
+                  <input
+                    type="date"
+                    value={offsetForm.date}
+                    onChange={(e) => setOffsetForm((p) => ({ ...p, date: e.target.value }))}
+                    className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                  />
+                </div>
+                <div className="min-w-0 overflow-hidden">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>เวลา</label>
+                  <input
+                    type="time"
+                    value={offsetForm.time}
+                    onChange={(e) => setOffsetForm((p) => ({ ...p, time: e.target.value }))}
+                    className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                  />
+                </div>
+              </div>
+
+              {/* Live Balance Preview */}
+              {parseFloat(offsetForm.amount) > 0 && (
+                <div className={`rounded-2xl border p-3.5 text-xs flex items-center justify-between ${bgSubtle}`}>
+                  <span className={textMuted}>ยอดคงเหลือหลังหัก{offsetForm.category}</span>
+                  <span className="font-semibold tabular-nums">
+                    {(() => {
+                      const amt = parseFloat(offsetForm.amount) || 0;
+                      const next =
+                        offsetModalPerson.netBalance +
+                        (offsetForm.mode === 'offset_repay' ? -amt : amt);
+                      return `${next > 0 ? '+' : next < 0 ? '-' : ''}฿${formatMoney(next)}`;
+                    })()}
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className={`w-full min-h-[46px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer ${btnPrimary}`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>บันทึกหัก{offsetForm.category}</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* ========================== */}
       {/* MODAL: EDIT PERSON         */}
       {/* ========================== */}
@@ -5681,7 +6095,7 @@ slipApiProvider === p.id ? pillActive : textMuted
 
             <div className={`rounded-2xl border p-4 mb-4 text-center ${bgSubtle}`}>
               <p className={`text-xs font-medium ${textMuted}`}>
-                {getTypeMeta(viewingTx.type, viewingTx.isProxy).label}
+                {getTypeMeta(viewingTx.type, viewingTx.isProxy, viewingTx.offsetCategory).label}
               </p>
               <p className="text-3xl font-semibold tabular-nums mt-1">
                 ฿{formatMoney(viewingTx.amount)}
