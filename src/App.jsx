@@ -3295,7 +3295,7 @@ export default function App() {
                   </div>
 
                   {/* Filter Pills with Counts */}
-                  <div className="grid grid-cols-4 sm:flex sm:items-center gap-1.5 sm:gap-2 pb-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pb-0.5">
                     {[
                       { id: 'all', label: 'ทั้งหมด', count: ledgerSummary.peopleList.length },
                       { id: 'owed_to_me', label: 'เขาติดเรา', count: ledgerSummary.peopleOwingMe },
@@ -3308,7 +3308,7 @@ export default function App() {
                           key={f.id}
                           type="button"
                           onClick={() => setPeopleFilter(f.id)}
-                          className={`min-h-[34px] sm:min-h-[36px] px-1.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer border ${
+                          className={`min-h-[32px] sm:min-h-[36px] px-2.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-all cursor-pointer border ${
                             active
                               ? darkMode
                                 ? 'bg-zinc-100 text-zinc-950 border-zinc-100'
@@ -3316,7 +3316,7 @@ export default function App() {
                               : `${bgSubtle} hover:opacity-90`
                           }`}
                         >
-                          <span className="truncate">{f.label}</span>
+                          <span>{f.label}</span>
                           <span
                             className={`text-[10px] px-1 sm:px-1.5 py-0.2 rounded-md tabular-nums shrink-0 ${
                               active
