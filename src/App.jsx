@@ -62,10 +62,17 @@ import {
   MessageCircle,
   Send,
   Camera,
+  Sparkles,
 } from 'lucide-react';
+import {
+  THAI_FESTIVAL_THEMES,
+  FESTIVAL_THEME_LIST,
+  getThaiFestivalStatus,
+} from './thaiFestivals';
 
 const OWNER_NAME = 'กฤตยะ ปั๋นแก้ว';
 const STORAGE_KEY = 'krittaya_private_ledger_v1';
+const FESTIVAL_THEME_STORAGE_KEY = 'krittaya_festival_theme_v1';
 const DEFAULT_PIN = '000000';
 
 // Ordered by real-world user popularity in Thailand (most used at top)
@@ -874,8 +881,15 @@ export default function App() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [pinShakeKey, setPinShakeKey] = useState(0);
-  const [pinMode, setPinMode] = useState('keypad'); // 'keypad' | 'keyboard'
-  const [showPinValue, setShowPinValue] = useState(false);
+  const [activeNumKey, setActiveNumKey] = useState('');
+  const [festivalOverride, setFestivalOverride] = useState(() => {
+    try {
+      return localStorage.getItem(FESTIVAL_THEME_STORAGE_KEY) || 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [festivalNow, setFestivalNow] = useState(() => new Date());
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [isSavingSlip, setIsSavingSlip] = useState(false);
   const [showManualSlipForm, setShowManualSlipForm] = useState(false);
@@ -1668,40 +1682,113 @@ export default function App() {
     return groups;
   }, [filteredHistory]);
 
+  const effectiveAdminPin = /^\d{6}$/.test(adminPin) ? adminPin : DEFAULT_PIN;
+
+  const flashNumKey = (keyId) => {
+    setActiveNumKey(keyId);
+    setTimeout(() => {
+      setActiveNumKey((cur) => (cur === keyId ? '' : cur));
+    }, 140);
+  };
+
   const attemptUnlockWithPin = (candidate) => {
-    if (candidate === adminPin) {
+    if (candidate === effectiveAdminPin) {
       setIsUnlocked(true);
       setPinInput('');
       setPinError('');
     } else {
-      setPinError('รหัสผ่าน Admin ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+      setPinError('รหัสผ่าน 6 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
       setPinShakeKey((k) => k + 1);
-      if (pinMode === 'keypad') {
-        setTimeout(() => setPinInput(''), 260);
-      }
+      setTimeout(() => setPinInput(''), 260);
     }
-  };
-
-  const handleUnlock = (e) => {
-    e.preventDefault();
-    attemptUnlockWithPin(pinInput);
   };
 
   const handleKeypadDigit = (digit) => {
+    if (!/^[0-9]$/.test(digit)) return;
+    flashNumKey(digit);
     setPinError('');
-    const maxLen = Math.max(adminPin.length, 6);
-    if (pinInput.length >= maxLen) return;
-    const next = pinInput + digit;
-    setPinInput(next);
-    if (next.length === adminPin.length) {
-      setTimeout(() => attemptUnlockWithPin(next), 90);
-    }
+    setPinInput((prev) => {
+      if (prev.length >= 6) return prev;
+      const next = prev + digit;
+      if (next.length === 6) {
+        setTimeout(() => attemptUnlockWithPin(next), 90);
+      }
+      return next;
+    });
   };
 
   const handleKeypadBackspace = () => {
+    flashNumKey('backspace');
     setPinError('');
     setPinInput((prev) => prev.slice(0, -1));
   };
+
+  const handleKeypadClear = () => {
+    flashNumKey('clear');
+    setPinInput('');
+    setPinError('');
+  };
+
+  // Support physical Keyboard & Numpad (0-9, Numpad0-Numpad9, Backspace, Delete, Escape, Enter) on Lock Screen
+  useEffect(() => {
+    if (isUnlocked) return;
+    const onLockKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      let digit = null;
+      if (/^[0-9]$/.test(e.key)) {
+        digit = e.key;
+      } else if (e.code && /^Numpad[0-9]$/.test(e.code)) {
+        digit = e.code.replace('Numpad', '');
+      }
+      if (digit !== null) {
+        e.preventDefault();
+        handleKeypadDigit(digit);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleKeypadBackspace();
+      } else if (e.key === 'Escape' || e.key === 'Delete') {
+        e.preventDefault();
+        handleKeypadClear();
+      } else if (e.key === 'Enter' || e.code === 'NumpadEnter') {
+        e.preventDefault();
+        if (pinInput.length === 6) {
+          attemptUnlockWithPin(pinInput);
+        }
+      }
+    };
+    window.addEventListener('keydown', onLockKeyDown);
+    return () => window.removeEventListener('keydown', onLockKeyDown);
+  }, [isUnlocked, pinInput, effectiveAdminPin]);
+
+  // Persist festival theme preference and auto-refresh Thailand date across midnight
+  useEffect(() => {
+    try {
+      localStorage.setItem(FESTIVAL_THEME_STORAGE_KEY, festivalOverride);
+    } catch {
+      // ignore storage errors
+    }
+  }, [festivalOverride]);
+
+  useEffect(() => {
+    const refreshDate = () => setFestivalNow(new Date());
+    const timer = setInterval(refreshDate, 10 * 60 * 1000);
+    window.addEventListener('focus', refreshDate);
+    document.addEventListener('visibilitychange', refreshDate);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshDate);
+      document.removeEventListener('visibilitychange', refreshDate);
+    };
+  }, []);
+
+  const festivalStatus = useMemo(() => getThaiFestivalStatus(festivalNow), [festivalNow]);
+  const activeFestivalTheme = useMemo(() => {
+    if (festivalOverride && festivalOverride !== 'auto' && THAI_FESTIVAL_THEMES[festivalOverride]) {
+      return THAI_FESTIVAL_THEMES[festivalOverride];
+    }
+    return festivalStatus.theme;
+  }, [festivalOverride, festivalStatus]);
+  const isFestivalStyled = activeFestivalTheme.id !== 'default';
 
   const handleSlipDirectionChange = (dir) => {
     setSlipForm((prev) => ({
@@ -2519,12 +2606,12 @@ export default function App() {
 
   const handleChangePin = (e) => {
     e.preventDefault();
-    if (newPinForm.current !== adminPin) {
+    if (newPinForm.current !== effectiveAdminPin) {
       showToastMessage('รหัสผ่านเดิมไม่ถูกต้อง', 'error');
       return;
     }
-    if (newPinForm.next.length < 4) {
-      showToastMessage('รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร', 'error');
+    if (!/^\d{6}$/.test(newPinForm.next)) {
+      showToastMessage('รหัสผ่านใหม่ต้องเป็นตัวเลข 6 หลักเท่านั้น', 'error');
       return;
     }
     if (newPinForm.next !== newPinForm.confirm) {
@@ -2533,7 +2620,7 @@ export default function App() {
     }
     setAdminPin(newPinForm.next);
     setNewPinForm({ current: '', next: '', confirm: '' });
-    showToastMessage('เปลี่ยนรหัสผ่าน Admin เรียบร้อยแล้ว', 'success');
+    showToastMessage('เปลี่ยนรหัสผ่าน Admin 6 หลักเรียบร้อยแล้ว', 'success');
   };
 
   // Desktop Keyboard Shortcuts (1-5 tabs, N new debt, L lock vault)
@@ -2575,7 +2662,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isUnlocked]);
 
-  // Modern Fintech Color System (Indigo-Blue Brand + Emerald Receivable + Rose Payable)
+  // Modern Fintech + Thai Calendar Festival Color System
   const bgPage = darkMode
     ? 'bg-[#0B1120] text-slate-100'
     : 'bg-[#F4F7FB] text-slate-900';
@@ -2589,10 +2676,8 @@ export default function App() {
   const inputCls = darkMode
     ? 'bg-[#0F172A] border-slate-700/80 text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25'
     : 'bg-slate-50/70 border-slate-200 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
-  const btnPrimary =
-    'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-500 hover:to-indigo-500 shadow-sm shadow-blue-600/25 active:scale-[0.985]';
-  const pillActive =
-    'bg-gradient-to-r from-blue-600 to-indigo-600 text-white border-blue-600 shadow-sm shadow-blue-600/20';
+  const btnPrimary = activeFestivalTheme.btnPrimary;
+  const pillActive = activeFestivalTheme.pillActive;
   const receivableText = darkMode ? 'text-emerald-400' : 'text-emerald-600';
   const payableText = darkMode ? 'text-rose-400' : 'text-rose-600';
   const receivableBadge = darkMode
@@ -2613,13 +2698,9 @@ export default function App() {
   const activeNavLabel = navItems.find((item) => item.id === activeTab)?.label || 'ภาพรวม';
 
   // ==========================
-  // FLAGSHIP ADMIN LOCK SCREEN
+  // FLAGSHIP ADMIN LOCK SCREEN (6-DIGIT NUMERIC + NUMPAD ONLY)
   // ==========================
   if (!isUnlocked) {
-    const dotCount = Math.max(4, Math.min(8, adminPin.length));
-    const isNumericPin = /^\d+$/.test(adminPin);
-    const activePinMode = isNumericPin ? pinMode : 'keyboard';
-
     return (
       <div
         className={`min-h-screen flex flex-col items-center justify-center p-4 lg:p-8 transition-colors duration-200 relative overflow-hidden ${bgPage} ${
@@ -2637,14 +2718,14 @@ export default function App() {
           }`}
         >
           {/* Desktop Left Architectural Vault Panel (Hidden on Mobile) */}
-          <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between p-8 bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#1E3A8A] text-white vault-hero-grid border-r border-blue-900/50">
-            <div>
+          <aside className={`hidden lg:flex lg:col-span-5 flex-col justify-between p-8 text-white vault-hero-grid border-r ${activeFestivalTheme.lockAside}`}>
+            <div className="relative z-10">
               <div className="flex items-center gap-3 mb-8">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-lg shadow-blue-950/40 ring-1 ring-white/20">
+                <div className={`w-11 h-11 rounded-2xl flex items-center justify-center ${activeFestivalTheme.brandIconLarge}`}>
                   <Wallet className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase tracking-[0.18em] font-semibold text-zinc-400">
+                  <p className="text-[10px] uppercase tracking-[0.18em] font-semibold text-white/65">
                     Private Ledger
                   </p>
                   <h2 className="text-base font-semibold tracking-tight text-white">
@@ -2653,227 +2734,193 @@ export default function App() {
                 </div>
               </div>
 
+              {isFestivalStyled && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[11px] font-semibold text-white mb-4">
+                  <span>{activeFestivalTheme.emoji}</span>
+                  <span>{activeFestivalTheme.name}</span>
+                </div>
+              )}
+
               <div className="space-y-2.5">
                 <h3 className="text-2xl font-semibold tracking-tight leading-snug text-white">
-                  บันทึกหนี้และตรวจสลิป
+                  {isFestivalStyled ? activeFestivalTheme.greeting : 'บันทึกหนี้และตรวจสลิป'}
                 </h3>
-                <p className="text-xs leading-relaxed text-zinc-400">
+                <p className="text-xs leading-relaxed text-white/75">
                   บัญชีส่วนตัวสำหรับติดตามยอดค้างและตรวจสอบสลิปโอนเงิน
                 </p>
               </div>
             </div>
 
-            <div className="pt-6 border-t border-white/10 text-[11px] text-zinc-400 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-zinc-300 shrink-0" />
-              <span>ล็อกสิทธิ์เฉพาะผู้ดูแลระบบ</span>
+            <div className="relative z-10 pt-6 border-t border-white/15 text-[11px] text-white/75 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-white/90 shrink-0" />
+              <span>ล็อกสิทธิ์เฉพาะผู้ดูแลระบบ · รองรับ Numpad 0–9</span>
             </div>
           </aside>
 
           {/* Right Unlock Panel (Full card on Mobile, 7 cols on Desktop) */}
           <div className="p-6 sm:p-7 lg:p-8 lg:col-span-7 flex flex-col justify-between">
-          <div>
-          {/* Vault Header */}
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <div
-                className="w-11 h-11 rounded-2xl flex items-center justify-center bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25"
-              >
-                <Lock className="w-5 h-5" />
-              </div>
-              <div>
-                <p className={`text-[10px] uppercase tracking-[0.18em] font-semibold ${textMuted}`}>
-                  Private Ledger Vault
-                </p>
-                <h1 className="text-[15px] font-semibold tracking-tight">{OWNER_NAME}</h1>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {isNumericPin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPinMode((m) => (m === 'keypad' ? 'keyboard' : 'keypad'));
-                    setPinError('');
-                  }}
-                  className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                  aria-label="สลับโหมดแป้นพิมพ์"
-                  title={activePinMode === 'keypad' ? 'สลับเป็นช่องพิมพ์' : 'สลับเป็นปุ่มกดตัวเลข'}
-                >
-                  {activePinMode === 'keypad' ? (
-                    <Keyboard className="w-4 h-4" />
-                  ) : (
-                    <Grid className="w-4 h-4" />
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                aria-label="สลับโหมดสีเทา"
-              >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Owner Security Banner */}
-          <div className={`rounded-2xl border px-3.5 py-3 mb-6 flex items-center gap-3 ${
-            darkMode
-              ? 'bg-blue-500/10 border-blue-500/25 text-blue-100'
-              : 'bg-blue-50/80 border-blue-200/80 text-slate-800'
-          }`}>
-            <ShieldCheck className={`w-4 h-4 shrink-0 ${darkMode ? 'text-blue-400' : 'text-blue-600'}`} />
-            <div className="text-[11px] leading-snug">
-              <span className="font-semibold">ระบบปิดส่วนบุคคลเฉพาะ Admin</span>
-              <span className={`block mt-0.5 ${textMuted}`}>
-                ล็อกสิทธิ์การใช้งานเฉพาะ {OWNER_NAME}
-              </span>
-            </div>
-          </div>
-
-          {activePinMode === 'keypad' ? (
             <div>
-              {/* 6-Dot Visual PIN Indicator */}
+              {/* Vault Header */}
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center ${activeFestivalTheme.brandIcon}`}
+                  >
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className={`text-[10px] uppercase tracking-[0.18em] font-semibold ${textMuted}`}>
+                      Private Ledger Vault
+                    </p>
+                    <h1 className="text-[15px] font-semibold tracking-tight">{OWNER_NAME}</h1>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {isFestivalStyled && (
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-semibold ${
+                        darkMode ? activeFestivalTheme.badgeDark : activeFestivalTheme.badgeLight
+                      }`}
+                    >
+                      <span>{activeFestivalTheme.emoji}</span>
+                      <span className="hidden sm:inline">{activeFestivalTheme.shortName}</span>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDarkMode((d) => !d)}
+                    className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+                    aria-label="สลับโหมดสี"
+                  >
+                    {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Owner Security Banner */}
               <div
-                key={pinShakeKey}
-                className={`flex items-center justify-center gap-3 py-3 mb-2 ${
-                  pinShakeKey > 0 && pinError ? 'anim-pin-shake' : ''
+                className={`rounded-2xl border px-3.5 py-3 mb-6 flex items-center gap-3 ${
+                  darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
                 }`}
               >
-                {Array.from({ length: dotCount }).map((_, idx) => {
-                  const filled = idx < pinInput.length;
-                  return (
-                    <span
-                      key={idx}
-                      className={`w-3.5 h-3.5 rounded-full border transition-all duration-150 ${
-                        filled
-                          ? darkMode
-                            ? 'bg-blue-400 border-blue-400 scale-110 shadow-sm shadow-blue-400/50'
-                            : 'bg-blue-600 border-blue-600 scale-110 shadow-sm shadow-blue-600/40'
+                <ShieldCheck
+                  className={`w-4 h-4 shrink-0 ${
+                    darkMode ? activeFestivalTheme.bannerIconDark : activeFestivalTheme.bannerIconLight
+                  }`}
+                />
+                <div className="text-[11px] leading-snug">
+                  <span className="font-semibold">
+                    {isFestivalStyled
+                      ? `${activeFestivalTheme.emoji} ${activeFestivalTheme.greeting}`
+                      : 'ระบบปิดส่วนบุคคลเฉพาะ Admin'}
+                  </span>
+                  <span className={`block mt-0.5 ${textMuted}`}>
+                    กรอกรหัสตัวเลข 6 หลัก (กดปุ่มบนหน้าจอหรือ Numpad ได้ทันที)
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                {/* 6-Dot Visual PIN Indicator */}
+                <div
+                  key={pinShakeKey}
+                  className={`flex items-center justify-center gap-3 py-3 mb-2 ${
+                    pinShakeKey > 0 && pinError ? 'anim-pin-shake' : ''
+                  }`}
+                >
+                  {Array.from({ length: 6 }).map((_, idx) => {
+                    const filled = idx < pinInput.length;
+                    return (
+                      <span
+                        key={idx}
+                        className={`w-3.5 h-3.5 rounded-full border transition-all duration-150 ${
+                          filled
+                            ? darkMode
+                              ? activeFestivalTheme.pinDotDark
+                              : activeFestivalTheme.pinDotLight
+                            : darkMode
+                            ? 'bg-transparent border-zinc-700'
+                            : 'bg-transparent border-zinc-300'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+
+                <div className="min-h-[22px] text-center mb-4">
+                  {pinError ? (
+                    <p className="text-xs text-red-500 font-medium flex items-center justify-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                      {pinError}
+                    </p>
+                  ) : (
+                    <p className={`text-[11px] ${textMuted}`}>
+                      กรอกรหัสผ่านตัวเลข 6 หลักเพื่อปลดล็อก
+                    </p>
+                  )}
+                </div>
+
+                {/* Tactile 6-Digit Numeric Keypad (Mouse, Touch & Physical Numpad 0-9) */}
+                <div className="grid grid-cols-3 gap-2.5 max-w-[270px] mx-auto">
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                    <button
+                      key={digit}
+                      type="button"
+                      onClick={() => handleKeypadDigit(digit)}
+                      className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
+                        activeNumKey === digit
+                          ? `${activeFestivalTheme.pillActive} scale-95`
                           : darkMode
-                          ? 'bg-transparent border-zinc-700'
-                          : 'bg-transparent border-zinc-300'
+                          ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
+                          : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
                       }`}
-                    />
-                  );
-                })}
-              </div>
-
-              <div className="min-h-[22px] text-center mb-4">
-                {pinError ? (
-                  <p className="text-xs text-red-500 font-medium flex items-center justify-center gap-1.5">
-                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                    {pinError}
-                  </p>
-                ) : (
-                  <p className={`text-[11px] ${textMuted}`}>กรอกรหัสผ่าน Admin เพื่อปลดล็อก</p>
-                )}
-              </div>
-
-              {/* Tactile Monochrome Numeric Keypad */}
-              <div className="grid grid-cols-3 gap-2.5 max-w-[270px] mx-auto">
-                {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                    >
+                      {digit}
+                    </button>
+                  ))}
                   <button
-                    key={digit}
                     type="button"
-                    onClick={() => handleKeypadDigit(digit)}
+                    onClick={handleKeypadClear}
+                    className={`h-14 rounded-2xl border text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer ${
+                      activeNumKey === 'clear'
+                        ? `${activeFestivalTheme.pillActive} scale-95`
+                        : darkMode
+                        ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
+                        : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
+                    }`}
+                  >
+                    ล้าง
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleKeypadDigit('0')}
                     className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
-                      darkMode
+                      activeNumKey === '0'
+                        ? `${activeFestivalTheme.pillActive} scale-95`
+                        : darkMode
                         ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
                         : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
                     }`}
                   >
-                    {digit}
+                    0
                   </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPinInput('');
-                    setPinError('');
-                  }}
-                  className={`h-14 rounded-2xl border text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer ${
-                    darkMode
-                      ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
-                      : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
-                  }`}
-                >
-                  ล้าง
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleKeypadDigit('0')}
-                  className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
-                    darkMode
-                      ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
-                      : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
-                  }`}
-                >
-                  0
-                </button>
-                <button
-                  type="button"
-                  onClick={handleKeypadBackspace}
-                  className={`h-14 rounded-2xl border flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer ${
-                    darkMode
-                      ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
-                      : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
-                  }`}
-                  aria-label="ลบตัวเลข"
-                >
-                  <Delete className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-          ) : (
-            <form onSubmit={handleUnlock} className="space-y-4">
-              <div>
-                <label className={`block text-xs font-medium mb-1.5 ${textMuted}`}>
-                  รหัสผ่านผู้ดูแลระบบ (Admin Passcode)
-                </label>
-                <div className="relative">
-                  <KeyRound
-                    className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`}
-                  />
-                  <input
-                    type={showPinValue ? 'text' : 'password'}
-                    value={pinInput}
-                    onChange={(e) => {
-                      setPinInput(e.target.value);
-                      setPinError('');
-                    }}
-                    placeholder="กรอกรหัสผ่าน Admin"
-                    autoFocus
-                    className={`w-full pl-10 pr-11 py-3 rounded-2xl border text-sm outline-none transition-all tracking-widest tabular-nums ${inputCls}`}
-                  />
                   <button
                     type="button"
-                    onClick={() => setShowPinValue((s) => !s)}
-                    className={`absolute right-3 top-1/2 -translate-y-1/2 p-1.5 cursor-pointer ${textMuted}`}
-                    aria-label="แสดงหรือซ่อนรหัสผ่าน"
+                    onClick={handleKeypadBackspace}
+                    className={`h-14 rounded-2xl border flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer ${
+                      activeNumKey === 'backspace'
+                        ? `${activeFestivalTheme.pillActive} scale-95`
+                        : darkMode
+                        ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
+                        : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
+                    }`}
+                    aria-label="ลบตัวเลข"
                   >
-                    {showPinValue ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    <Delete className="w-5 h-5" />
                   </button>
                 </div>
-                {pinError && (
-                  <p className="mt-2 text-xs text-red-500 flex items-center gap-1.5">
-                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                    {pinError}
-                  </p>
-                )}
               </div>
-
-              <button
-                type="submit"
-                className={`w-full min-h-[46px] rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${btnPrimary}`}
-              >
-                <Unlock className="w-4 h-4" />
-                ปลดล็อกเข้าสู่ระบบ
-              </button>
-            </form>
-          )}
-          </div>
+            </div>
           </div>
         </div>
       </div>
@@ -2976,7 +3023,7 @@ export default function App() {
               className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
             >
               <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25 transition-transform duration-150 group-active:scale-95"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95 ${activeFestivalTheme.brandIcon}`}
               >
                 <Wallet className="w-4 h-4" />
               </div>
@@ -2985,7 +3032,7 @@ export default function App() {
                   <span className="text-sm font-semibold tracking-tight truncate">{OWNER_NAME}</span>
                 </div>
                 <p className={`text-[10px] uppercase tracking-[0.12em] font-semibold truncate ${textMuted}`}>
-                  Desktop Ledger
+                  {isFestivalStyled ? `${activeFestivalTheme.emoji} ${activeFestivalTheme.shortName}` : 'Desktop Ledger'}
                 </p>
               </div>
             </button>
@@ -3027,10 +3074,10 @@ export default function App() {
                   }}
                   className={`w-full min-h-[42px] px-3 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer ${
                     isActive
-                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold shadow-sm shadow-blue-600/25'
+                      ? activeFestivalTheme.sidebarActive
                       : darkMode
                       ? 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70'
-                      : 'text-slate-600 hover:text-blue-700 hover:bg-blue-50/70'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
@@ -3210,7 +3257,7 @@ export default function App() {
               className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
             >
               <div
-                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25 transition-transform duration-150 group-active:scale-95"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95 ${activeFestivalTheme.brandIcon}`}
               >
                 <Wallet className="w-4 h-4" />
               </div>
@@ -3296,15 +3343,13 @@ export default function App() {
                 {/* Compact Hero Net Balance Card (~1/3 screen on mobile) */}
                 <section
                   className={`lg:col-span-8 rounded-[26px] border p-4 sm:p-6 relative overflow-hidden vault-hero-grid flex flex-col justify-between ${
-                    darkMode
-                      ? 'bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#1E3A8A] border-blue-800/60 text-white shadow-xl shadow-blue-950/40'
-                      : 'bg-gradient-to-br from-[#1E3A8A] via-[#1D4ED8] to-[#4338CA] border-blue-700/40 text-white shadow-xl shadow-blue-900/20'
+                    darkMode ? activeFestivalTheme.heroDark : activeFestivalTheme.heroLight
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3 relative z-10">
                     <div>
                       <div className="flex items-center gap-2 mb-1.5">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-200">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/80">
                           <Scale className="w-3.5 h-3.5" />
                           ยอดสุทธิ
                         </span>
@@ -3314,7 +3359,7 @@ export default function App() {
                               ? 'bg-emerald-400/20 text-emerald-200 border-emerald-300/30'
                               : ledgerSummary.netPosition < 0
                               ? 'bg-rose-400/20 text-rose-200 border-rose-300/30'
-                              : 'bg-white/15 text-blue-100 border-white/20'
+                              : 'bg-white/15 text-white border-white/20'
                           }`}
                         >
                           {ledgerSummary.netPosition > 0
@@ -3332,10 +3377,25 @@ export default function App() {
                           : ''}
                         ฿{formatMoney(ledgerSummary.netPosition)}
                       </p>
-                      <p className="text-[11px] text-zinc-400 mt-1.5">
+                      <p className="text-[11px] text-white/70 mt-1.5">
                         {ledgerSummary.peopleList.length} บุคคล · {transactions.length} รายการ
                       </p>
                     </div>
+
+                    {isFestivalStyled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('sync');
+                          setSettingsSection('theme');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-[11px] font-semibold text-white shrink-0 transition-colors cursor-pointer"
+                        title="ตั้งค่าธีมเทศกาลตามปฏิทินไทย"
+                      >
+                        <span>{activeFestivalTheme.emoji}</span>
+                        <span>{activeFestivalTheme.shortName}</span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Compact Dual KPI Strip (always 2 cols so hero stays ~1/3 screen on mobile) */}
@@ -5219,6 +5279,17 @@ active ? pillActive : bgSubtle
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
                   {[
                     {
+                      id: 'theme',
+                      icon: Sparkles,
+                      iconCls: darkMode ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-amber-50 text-amber-600 border-amber-200',
+                      title: 'ธีมเทศกาลปฏิทินไทย',
+                      subtitle: 'เปลี่ยนสีอัตโนมัติล่วงหน้าและหลังเทศกาล 3 วัน',
+                      badge:
+                        festivalOverride === 'auto'
+                          ? `อัตโนมัติ · ${activeFestivalTheme.shortName}`
+                          : `ทดลอง · ${activeFestivalTheme.shortName}`,
+                    },
+                    {
                       id: 'api',
                       icon: QrCode,
                       iconCls: darkMode ? 'bg-blue-500/15 text-blue-300 border-blue-500/30' : 'bg-blue-50 text-blue-600 border-blue-200',
@@ -5885,6 +5956,121 @@ slipApiProvider === p.id ? pillActive : textMuted
                   </section>
                 )}
 
+                {settingsSection === 'theme' && (
+                  <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 ${bgCard}`}>
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${activeFestivalTheme.brandIcon}`}
+                        >
+                          <Sparkles className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h2 className="text-sm font-semibold">ธีมเทศกาลตามปฏิทินประเทศไทย</h2>
+                          <p className={`text-xs ${textMuted}`}>
+                            ระบบจะเปลี่ยนธีมอัตโนมัติ ล่วงหน้า 3 วัน และค้างไว้หลังวันเทศกาล 3 วัน (เวลาประเทศไทย)
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFestivalOverride('auto');
+                          showToastMessage('ตั้งค่าเป็นธีมอัตโนมัติตามปฏิทินไทยแล้ว', 'success');
+                        }}
+                        className={`min-h-[36px] px-3.5 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${
+                          festivalOverride === 'auto' ? pillActive : bgSubtle
+                        }`}
+                      >
+                        อัตโนมัติ (±3 วัน)
+                      </button>
+                    </div>
+
+                    {/* Current Thailand Calendar Status */}
+                    <div
+                      className={`rounded-2xl border p-4 space-y-1.5 ${
+                        darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <p className="text-xs font-semibold flex items-center gap-1.5">
+                          <span>{activeFestivalTheme.emoji}</span>
+                          <span>
+                            {festivalOverride === 'auto'
+                              ? `สถานะวันนี้ (${formatThaiDateLabel(festivalStatus.todayIso)}): ${festivalStatus.statusText}`
+                              : `กำลังทดลองแสดงธีม: ${activeFestivalTheme.name}`}
+                          </span>
+                        </p>
+                        {festivalOverride !== 'auto' && (
+                          <button
+                            type="button"
+                            onClick={() => setFestivalOverride('auto')}
+                            className="text-[11px] font-semibold underline cursor-pointer"
+                          >
+                            กลับเป็นอัตโนมัติ
+                          </button>
+                        )}
+                      </div>
+                      {festivalStatus.nextUpcoming && (
+                        <p className={`text-[11px] ${textMuted}`}>
+                          เทศกาลถัดไป: {festivalStatus.nextUpcoming.theme.emoji}{' '}
+                          {festivalStatus.nextUpcoming.theme.name} ({formatThaiDateLabel(festivalStatus.nextUpcoming.start)}) · เริ่มเปลี่ยนธีมอัตโนมัติ{' '}
+                          {formatThaiDateLabel(festivalStatus.nextUpcoming.windowStart)} –{' '}
+                          {formatThaiDateLabel(festivalStatus.nextUpcoming.windowEnd)}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Preview / Select Any Thai Festival Theme */}
+                    <div className="space-y-2.5">
+                      <p className="text-xs font-semibold">
+                        ดูตัวอย่างหรือเลือกธีมเทศกาลทั้งหมด ({FESTIVAL_THEME_LIST.length} ธีม)
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {FESTIVAL_THEME_LIST.map((ft) => {
+                          const isSelected =
+                            (festivalOverride === 'auto' && festivalStatus.theme.id === ft.id) ||
+                            festivalOverride === ft.id;
+                          return (
+                            <button
+                              key={ft.id}
+                              type="button"
+                              onClick={() => {
+                                setFestivalOverride(ft.id);
+                                showToastMessage(`เปลี่ยนเป็น${ft.name}แล้ว`, 'success');
+                              }}
+                              className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer flex items-start gap-3 ${
+                                isSelected
+                                  ? darkMode
+                                    ? 'border-white/40 bg-slate-800/90 ring-1 ring-white/20'
+                                    : 'border-slate-900/40 bg-slate-50 ring-1 ring-slate-900/15'
+                                  : `${bgSubtle} hover:opacity-90`
+                              }`}
+                            >
+                              <div
+                                className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${ft.brandIcon}`}
+                              >
+                                {ft.emoji}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <p className="text-xs font-semibold truncate">{ft.name}</p>
+                                  {isSelected && (
+                                    <Check className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                                  )}
+                                </div>
+                                <p className={`text-[10px] mt-0.5 leading-snug ${textMuted}`}>
+                                  {ft.dateSummary}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </section>
+                )}
+
                 {settingsSection === 'security' && (
                   <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 ${bgCard}`}>
                     <div className="flex items-center gap-2.5">
@@ -5896,7 +6082,7 @@ slipApiProvider === p.id ? pillActive : textMuted
                       <div>
                         <h2 className="text-sm font-semibold">เปลี่ยนรหัสผ่าน Admin ({OWNER_NAME})</h2>
                         <p className={`text-xs ${textMuted}`}>
-                          ตั้งรหัสตัวเลข 4–8 หลักเพื่อใช้งานกับปุ่มกดหน้าล็อก หรือใช้ตัวอักษรได้เช่นกัน
+                          ตั้งรหัสตัวเลข 6 หลักเท่านั้น สำหรับปลดล็อกผ่านปุ่มกดและ Numpad
                         </p>
                       </div>
                     </div>
@@ -5904,32 +6090,53 @@ slipApiProvider === p.id ? pillActive : textMuted
                     <form onSubmit={handleChangePin} className="space-y-3">
                       <input
                         type="password"
+                        inputMode="numeric"
+                        maxLength={6}
                         value={newPinForm.current}
-                        onChange={(e) => setNewPinForm((p) => ({ ...p, current: e.target.value }))}
-                        placeholder="รหัสผ่านเดิม"
-                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                        onChange={(e) =>
+                          setNewPinForm((p) => ({
+                            ...p,
+                            current: e.target.value.replace(/\D/g, '').slice(0, 6),
+                          }))
+                        }
+                        placeholder="รหัสผ่านเดิม (ตัวเลข 6 หลัก)"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none tracking-widest tabular-nums ${inputCls}`}
                       />
                       <div className="grid grid-cols-2 gap-2.5">
                         <input
                           type="password"
+                          inputMode="numeric"
+                          maxLength={6}
                           value={newPinForm.next}
-                          onChange={(e) => setNewPinForm((p) => ({ ...p, next: e.target.value }))}
-                          placeholder="รหัสผ่านใหม่ (4+ ตัว)"
-                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                          onChange={(e) =>
+                            setNewPinForm((p) => ({
+                              ...p,
+                              next: e.target.value.replace(/\D/g, '').slice(0, 6),
+                            }))
+                          }
+                          placeholder="รหัสใหม่ (ตัวเลข 6 หลัก)"
+                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none tracking-widest tabular-nums ${inputCls}`}
                         />
                         <input
                           type="password"
+                          inputMode="numeric"
+                          maxLength={6}
                           value={newPinForm.confirm}
-                          onChange={(e) => setNewPinForm((p) => ({ ...p, confirm: e.target.value }))}
-                          placeholder="ยืนยันรหัสใหม่"
-                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                          onChange={(e) =>
+                            setNewPinForm((p) => ({
+                              ...p,
+                              confirm: e.target.value.replace(/\D/g, '').slice(0, 6),
+                            }))
+                          }
+                          placeholder="ยืนยันรหัส 6 หลัก"
+                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none tracking-widest tabular-nums ${inputCls}`}
                         />
                       </div>
                       <button
                         type="submit"
                         className={`w-full min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
                       >
-                        บันทึกรหัสผ่านใหม่
+                        บันทึกรหัสผ่าน 6 หลักใหม่
                       </button>
                     </form>
 
@@ -5972,8 +6179,8 @@ slipApiProvider === p.id ? pillActive : textMuted
         <div
           className={`relative p-1.5 rounded-[28px] border shadow-[0_18px_40px_-12px_rgba(15,23,42,0.55)] backdrop-blur-2xl ${
             darkMode
-              ? 'bg-[#0F172A]/95 border-blue-500/25 ring-1 ring-inset ring-white/10'
-              : 'bg-[#0F172A]/95 border-blue-400/20 ring-1 ring-inset ring-white/10'
+              ? 'bg-[#0F172A]/95 border-slate-700/60 ring-1 ring-inset ring-white/10'
+              : 'bg-[#0F172A]/95 border-slate-700/40 ring-1 ring-inset ring-white/10'
           }`}
         >
           <div className="relative grid grid-cols-5 items-center">
@@ -5982,7 +6189,7 @@ slipApiProvider === p.id ? pillActive : textMuted
               className="absolute top-0 bottom-0 left-0 w-1/5 p-0.5 pointer-events-none notch-pill"
               style={{ transform: `translateX(${Math.max(0, activeNavIndex) * 100}%)` }}
             >
-              <div className="w-full h-full rounded-[22px] bg-gradient-to-r from-blue-600 to-indigo-600 shadow-md shadow-blue-600/35" />
+              <div className={`w-full h-full rounded-[22px] ${activeFestivalTheme.notchPill}`} />
             </div>
 
             {navItems.map((item) => {
