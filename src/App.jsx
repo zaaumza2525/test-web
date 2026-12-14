@@ -3973,8 +3973,8 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                   <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pb-0.5">
                     {[
                       { id: 'all', label: 'ทั้งหมด', count: ledgerSummary.peopleList.length },
-                      { id: 'owed_to_me', label: 'เขาติดเรา', count: ledgerSummary.peopleOwingMe },
                       { id: 'i_owe', label: 'เราติดเขา', count: ledgerSummary.peopleIOwe },
+                      { id: 'owed_to_me', label: 'เขาติดเรา', count: ledgerSummary.peopleOwingMe },
                       { id: 'settled', label: 'เคลียร์แล้ว', count: ledgerSummary.settledCount },
                     ].map((f) => {
                       const active = peopleFilter === f.id;
