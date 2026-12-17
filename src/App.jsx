@@ -65,6 +65,8 @@ import {
   Sparkles,
   Pin,
   CreditCard,
+  Mail,
+  Phone,
 } from 'lucide-react';
 import {
   THAI_FESTIVAL_THEMES,
@@ -83,9 +85,11 @@ const DEFAULT_PIN = '000000';
 const DEFAULT_OWNER = {
   id: DEFAULT_OWNER_ID,
   name: DEFAULT_OWNER_NAME,
+  username: 'krittaya',
+  email: '',
+  phone: '',
+  password: DEFAULT_PIN,
   pin: DEFAULT_PIN,
-  securityQuestion: 'ชื่อเต็มเจ้าของบัญชี',
-  securityAnswer: DEFAULT_OWNER_NAME,
   isDefault: true,
 };
 const STORAGE_KEY = 'krittaya_private_ledger_v1';
@@ -93,6 +97,24 @@ const OWNERS_STORAGE_KEY = 'krittaya_owners_registry_v1';
 const FESTIVAL_THEME_STORAGE_KEY = 'krittaya_festival_theme_v1';
 const FESTIVAL_PARTICLES_KEY = 'krittaya_festival_particles_v1';
 const UNLOCK_SESSION_KEY = 'krittaya_unlocked_session_v1';
+const REMEMBER_LOGIN_KEY = 'krittaya_remember_login_v1';
+const TRASH_RETENTION_DAYS = 15;
+const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+function pruneExpiredTrash(items) {
+  if (!Array.isArray(items)) return [];
+  const cutoff = Date.now() - TRASH_RETENTION_MS;
+  return items.filter((item) => {
+    const ts = Number(item?.deletedAt) || Date.now();
+    return ts > cutoff;
+  });
+}
+
+function getTrashDaysLeft(deletedAt) {
+  const ts = Number(deletedAt) || Date.now();
+  const remainingMs = ts + TRASH_RETENTION_MS - Date.now();
+  return Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)));
+}
 
 function getStorageKeyForOwner(ownerId) {
   const clean = String(ownerId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -920,6 +942,8 @@ export default function App() {
 
   const [activeOwnerId, setActiveOwnerId] = useState(() => {
     try {
+      const remembered = window.localStorage.getItem(REMEMBER_LOGIN_KEY);
+      if (remembered && remembered !== '1') return remembered;
       const sess = window.sessionStorage.getItem(UNLOCK_SESSION_KEY);
       if (sess && sess !== '1') return sess;
     } catch {
@@ -937,6 +961,8 @@ export default function App() {
   const [darkMode, setDarkMode] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(() => {
     try {
+      const remembered = window.localStorage.getItem(REMEMBER_LOGIN_KEY);
+      if (remembered) return true;
       const sess = window.sessionStorage.getItem(UNLOCK_SESSION_KEY);
       return Boolean(sess);
     } catch {
@@ -944,24 +970,41 @@ export default function App() {
     }
   });
   const [authView, setAuthView] = useState('login'); // 'login' | 'register' | 'forgot'
+  const [loginForm, setLoginForm] = useState({
+    identifier: '',
+    password: '',
+    remember: true,
+    showPassword: false,
+  });
   const [registerForm, setRegisterForm] = useState({
     name: '',
-    pin: '',
-    confirmPin: '',
-    securityQuestion: 'ชื่อเล่นหรือคำใบ้กันลืมรหัส',
-    securityAnswer: '',
+    username: '',
+    email: '',
+    phone: '',
+    password: '',
+    confirmPassword: '',
   });
   const [forgotForm, setForgotForm] = useState({
-    ownerId: DEFAULT_OWNER_ID,
-    securityAnswer: '',
-    newPin: '',
-    confirmPin: '',
+    email: '',
+    step: 'request', // 'request' | 'verify'
+    codeInput: '',
+    expectedCode: '',
+    targetOwnerId: '',
+    sentMessage: '',
+    fallbackCode: '',
+    newPassword: '',
+    confirmPassword: '',
+    isSending: false,
   });
-  const [adminPin, setAdminPin] = useState(() => activeOwnerObj.pin || DEFAULT_PIN);
-  const [pinInput, setPinInput] = useState('');
+  const [ownerProfileForm, setOwnerProfileForm] = useState({
+    username: activeOwnerObj.username || '',
+    email: activeOwnerObj.email || '',
+    phone: activeOwnerObj.phone || '',
+  });
+  const [adminPin, setAdminPin] = useState(() => activeOwnerObj.password || activeOwnerObj.pin || DEFAULT_PIN);
   const [pinError, setPinError] = useState('');
-  const [pinShakeKey, setPinShakeKey] = useState(0);
-  const [activeNumKey, setActiveNumKey] = useState('');
+  const [personPickerContext, setPersonPickerContext] = useState(null); // 'debt' | 'slip' | null
+  const [personPickerSearch, setPersonPickerSearch] = useState('');
   const [festivalOverride, setFestivalOverride] = useState(() => {
     try {
       return localStorage.getItem(FESTIVAL_THEME_STORAGE_KEY) || 'auto';
@@ -1204,12 +1247,23 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [bankDropdownOpen]);
 
+  // Keep ownerProfileForm synced when activeOwnerObj changes
+  useEffect(() => {
+    setOwnerProfileForm({
+      username: activeOwnerObj.username || '',
+      email: activeOwnerObj.email || '',
+      phone: activeOwnerObj.phone || '',
+    });
+  }, [activeOwnerObj.id, activeOwnerObj.username, activeOwnerObj.email, activeOwnerObj.phone]);
+
   // Escape key closes active modal or dropdown
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
-      if (deletePersonTarget) setDeletePersonTarget(null);
+      if (personPickerContext) setPersonPickerContext(null);
+      else if (deletePersonTarget) setDeletePersonTarget(null);
       else if (deleteTarget) setDeleteTarget(null);
+      else if (showTrashModal) setShowTrashModal(false);
       else if (showAccountsModal) setShowAccountsModal(false);
       else if (viewingTx) setViewingTx(null);
       else if (editingPerson) setEditingPerson(null);
@@ -1219,7 +1273,7 @@ export default function App() {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [deletePersonTarget, deleteTarget, showAccountsModal, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
+  }, [personPickerContext, deletePersonTarget, deleteTarget, showTrashModal, showAccountsModal, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
 
   const saveOwnersList = async (nextOwners) => {
     setOwners(nextOwners);
@@ -1345,9 +1399,9 @@ export default function App() {
       setSavedAccounts(data.savedAccounts);
     }
     if (Array.isArray(data.trashItems)) {
-      setTrashItems(data.trashItems);
+      setTrashItems(pruneExpiredTrash(data.trashItems));
     }
-    if (typeof data.adminPin === 'string' && /^\d{6}$/.test(data.adminPin)) {
+    if (typeof data.adminPin === 'string' && data.adminPin.length >= 6) {
       setAdminPin(data.adminPin);
     }
     if (data.updatedAt) {
@@ -1465,10 +1519,10 @@ export default function App() {
           localAccounts = parsed.savedAccounts;
         }
         if (Array.isArray(parsed.trashItems)) {
-          localTrash = parsed.trashItems;
+          localTrash = pruneExpiredTrash(parsed.trashItems);
         }
-        if (typeof parsed.adminPin === 'string' && /^\d{6}$/.test(parsed.adminPin)) {
-          localPin = ownerRecord.pin || parsed.adminPin;
+        if (typeof parsed.adminPin === 'string' && parsed.adminPin.length >= 6) {
+          localPin = ownerRecord.password || ownerRecord.pin || parsed.adminPin;
         }
         if (typeof parsed.darkMode === 'boolean') setDarkMode(parsed.darkMode);
         if (typeof parsed.cloudUrl === 'string') setCloudUrl(parsed.cloudUrl);
@@ -2023,71 +2077,118 @@ export default function App() {
   }, [filteredHistory]);
 
   const effectiveAdminPin =
-    (activeOwnerObj?.pin && /^\d{6}$/.test(activeOwnerObj.pin) ? activeOwnerObj.pin : null) ||
-    (/^\d{6}$/.test(adminPin) ? adminPin : DEFAULT_PIN);
-
-  const flashNumKey = (keyId) => {
-    setActiveNumKey(keyId);
-    setTimeout(() => {
-      setActiveNumKey((cur) => (cur === keyId ? '' : cur));
-    }, 140);
-  };
+    (activeOwnerObj?.password && activeOwnerObj.password.length >= 6 ? activeOwnerObj.password : null) ||
+    (activeOwnerObj?.pin && activeOwnerObj.pin.length >= 6 ? activeOwnerObj.pin : null) ||
+    (adminPin && adminPin.length >= 6 ? adminPin : DEFAULT_PIN);
 
   const lockVault = () => {
     try {
       window.sessionStorage.removeItem(UNLOCK_SESSION_KEY);
+      window.localStorage.removeItem(REMEMBER_LOGIN_KEY);
     } catch {
       // ignore storage errors
     }
     setIsUnlocked(false);
     setAuthView('login');
-    setPinInput('');
+    setLoginForm((prev) => ({ ...prev, password: '' }));
     setPinError('');
   };
 
-  const attemptUnlockWithPin = (candidate) => {
-    if (candidate === effectiveAdminPin) {
-      try {
-        window.sessionStorage.setItem(UNLOCK_SESSION_KEY, activeOwnerId);
-      } catch {
-        // ignore storage errors
-      }
-      setIsUnlocked(true);
-      setPinInput('');
-      setPinError('');
-    } else {
-      setPinError('รหัสผ่าน 6 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
-      setPinShakeKey((k) => k + 1);
-      setTimeout(() => setPinInput(''), 260);
+  const handleLoginSubmit = (e) => {
+    e.preventDefault();
+    const rawId = loginForm.identifier.trim();
+    const rawPass = loginForm.password;
+    if (!rawId) {
+      setPinError('กรุณากรอก Username, อีเมล หรือเบอร์โทรศัพท์');
+      return;
     }
+    if (!rawPass) {
+      setPinError('กรุณากรอกรหัสผ่าน');
+      return;
+    }
+
+    const idLower = rawId.toLowerCase();
+    const idDigits = rawId.replace(/\D/g, '');
+    const matchedOwner = owners.find((o) => {
+      const u = (o.username || '').trim().toLowerCase();
+      const em = (o.email || '').trim().toLowerCase();
+      const ph = (o.phone || '').replace(/\D/g, '');
+      const nm = (o.name || '').trim().toLowerCase();
+      if (u && u === idLower) return true;
+      if (em && em === idLower) return true;
+      if (idDigits.length >= 8 && ph && ph === idDigits) return true;
+      if (nm && nm === idLower) return true;
+      return false;
+    });
+
+    if (!matchedOwner) {
+      setPinError('ไม่พบบัญชีผู้ใช้ กรุณาตรวจสอบ Username / อีเมล / เบอร์โทร');
+      return;
+    }
+
+    const expectedPass = matchedOwner.password || matchedOwner.pin || DEFAULT_PIN;
+    if (rawPass !== expectedPass) {
+      setPinError('รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+      return;
+    }
+
+    setActiveOwnerId(matchedOwner.id);
+    setAdminPin(expectedPass);
+    try {
+      if (loginForm.remember) {
+        window.localStorage.setItem(REMEMBER_LOGIN_KEY, matchedOwner.id);
+        window.sessionStorage.setItem(UNLOCK_SESSION_KEY, matchedOwner.id);
+      } else {
+        window.localStorage.removeItem(REMEMBER_LOGIN_KEY);
+        window.sessionStorage.setItem(UNLOCK_SESSION_KEY, matchedOwner.id);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setIsUnlocked(true);
+    setPinError('');
+    setLoginForm((prev) => ({ ...prev, password: '' }));
   };
 
   const handleRegisterOwner = async (e) => {
     e.preventDefault();
     const cleanName = registerForm.name.trim();
-    const pin = registerForm.pin.trim();
-    const confirmPin = registerForm.confirmPin.trim();
-    const securityQuestion = registerForm.securityQuestion.trim() || 'คำใบ้กันลืมรหัส';
-    const securityAnswer = registerForm.securityAnswer.trim();
+    const cleanUsername = registerForm.username.trim();
+    const cleanEmail = registerForm.email.trim().toLowerCase();
+    const cleanPhone = registerForm.phone.trim();
+    const password = registerForm.password;
+    const confirmPassword = registerForm.confirmPassword;
 
     if (!cleanName) {
-      setPinError('กรุณาระบุชื่อเจ้าของบัญชี');
+      setPinError('กรุณาระบุชื่อ-นามสกุล');
       return;
     }
-    if (owners.some((o) => o.name.toLowerCase() === cleanName.toLowerCase())) {
-      setPinError('มีชื่อเจ้าของระบบนี้อยู่แล้ว กรุณาใช้ชื่ออื่นหรือเข้าสู่ระบบ');
+    if (!cleanUsername || cleanUsername.length < 3) {
+      setPinError('กรุณาตั้ง Username อย่างน้อย 3 ตัวอักษร');
       return;
     }
-    if (!/^\d{6}$/.test(pin)) {
-      setPinError('กรุณาตั้งรหัสผ่านตัวเลข 6 หลักเท่านั้น');
+    if (owners.some((o) => (o.username || '').trim().toLowerCase() === cleanUsername.toLowerCase())) {
+      setPinError('Username นี้ถูกใช้งานแล้ว กรุณาใช้ชื่ออื่น');
       return;
     }
-    if (pin !== confirmPin) {
-      setPinError('ยืนยันรหัสผ่าน 6 หลักไม่ตรงกัน');
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setPinError('กรุณากรอกอีเมลให้ถูกต้อง (ใช้รับรหัสกู้คืนตอนลืมรหัสผ่าน)');
       return;
     }
-    if (!securityAnswer) {
-      setPinError('กรุณากรอกคำตอบกันลืมรหัสผ่าน (ใช้กู้คืนตอนลืมรหัส)');
+    if (owners.some((o) => (o.email || '').trim().toLowerCase() === cleanEmail)) {
+      setPinError('อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบหรือใช้ลืมรหัสผ่าน');
+      return;
+    }
+    if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 9) {
+      setPinError('กรุณากรอกเบอร์โทรศัพท์ให้ครบถ้วน');
+      return;
+    }
+    if (!password || password.length < 6) {
+      setPinError('กรุณาตั้งรหัสผ่านอย่างน้อย 6 ตัวอักษร');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setPinError('ยืนยันรหัสผ่านไม่ตรงกัน');
       return;
     }
 
@@ -2095,138 +2196,183 @@ export default function App() {
     const newOwner = {
       id: newId,
       name: cleanName,
-      pin,
-      securityQuestion,
-      securityAnswer,
+      username: cleanUsername,
+      email: cleanEmail,
+      phone: cleanPhone,
+      password,
+      pin: password,
       createdAt: Date.now(),
     };
 
     const nextOwners = [...owners, newOwner];
     await saveOwnersList(nextOwners);
     setActiveOwnerId(newId);
-    setAdminPin(pin);
+    setAdminPin(password);
     try {
+      window.localStorage.setItem(REMEMBER_LOGIN_KEY, newId);
       window.sessionStorage.setItem(UNLOCK_SESSION_KEY, newId);
     } catch {
       // ignore
     }
     setRegisterForm({
       name: '',
-      pin: '',
-      confirmPin: '',
-      securityQuestion: 'ชื่อเล่นหรือคำใบ้กันลืมรหัส',
-      securityAnswer: '',
+      username: '',
+      email: '',
+      phone: '',
+      password: '',
+      confirmPassword: '',
     });
     setPinError('');
     setAuthView('login');
     setIsUnlocked(true);
-    showToastMessage(`สร้างบัญชีเจ้าของ "${cleanName}" และเข้าสู่ระบบเรียบร้อยแล้ว`, 'success');
+    showToastMessage(`สร้างบัญชี "${cleanName}" และเข้าสู่ระบบเรียบร้อยแล้ว`, 'success');
   };
 
-  const handleForgotPinReset = async (e) => {
+  const handleSendResetEmail = async (e) => {
     e.preventDefault();
-    const targetOwner = owners.find((o) => o.id === forgotForm.ownerId) || activeOwnerObj;
-    if (!targetOwner) return;
-
-    const givenAnswer = forgotForm.securityAnswer.trim().toLowerCase();
-    const expectedAnswer = (targetOwner.securityAnswer || targetOwner.name || '').trim().toLowerCase();
-    const altDefaultOk =
-      targetOwner.id === DEFAULT_OWNER_ID &&
-      (givenAnswer === DEFAULT_OWNER_NAME.toLowerCase() || givenAnswer === 'กฤต');
-
-    if (!givenAnswer || (givenAnswer !== expectedAnswer && !altDefaultOk)) {
-      setPinError('คำตอบกันลืมรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่');
+    const cleanEmail = forgotForm.email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setPinError('กรุณากรอกอีเมลที่สมัครไว้ให้ถูกต้อง');
       return;
     }
-    if (!/^\d{6}$/.test(forgotForm.newPin)) {
-      setPinError('รหัสผ่านใหม่ต้องเป็นตัวเลข 6 หลักเท่านั้น');
+
+    const targetOwner = owners.find(
+      (o) => (o.email || '').trim().toLowerCase() === cleanEmail
+    );
+    if (!targetOwner) {
+      setPinError('ไม่พบอีเมลนี้ในระบบ (หากเป็นบัญชีเดิม กรุณาเพิ่มอีเมลในตั้งค่าความปลอดภัยก่อน)');
       return;
     }
-    if (forgotForm.newPin !== forgotForm.confirmPin) {
+
+    const resetCode = String(Math.floor(100000 + Math.random() * 900000));
+    setPinError('');
+    setForgotForm((prev) => ({ ...prev, isSending: true }));
+
+    try {
+      const res = await fetch('/api/send-reset-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: cleanEmail,
+          ownerName: targetOwner.name,
+          resetCode,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'ส่งอีเมลไม่สำเร็จ');
+      }
+
+      setForgotForm((prev) => ({
+        ...prev,
+        step: 'verify',
+        expectedCode: resetCode,
+        targetOwnerId: targetOwner.id,
+        sentMessage:
+          json.delivery === 'email'
+            ? `ส่งรหัสยืนยัน 6 หลักไปยัง ${cleanEmail} แล้ว กรุณาตรวจสอบกล่องจดหมาย (และโฟลเดอร์สแปม)`
+            : json.message || 'ระบบยังไม่ได้ตั้งค่าเซิร์ฟเวอร์ส่งอีเมล (RESEND_API_KEY) จึงแสดงรหัสยืนยันด้านล่างเพื่อให้รีเซ็ตได้ทันที',
+        fallbackCode: json.delivery === 'fallback' ? String(json.resetCode || resetCode) : '',
+        isSending: false,
+      }));
+    } catch (err) {
+      setForgotForm((prev) => ({ ...prev, isSending: false }));
+      setPinError(err?.message || 'ส่งอีเมลรีเซ็ตรหัสผ่านไม่สำเร็จ กรุณาลองใหม่');
+    }
+  };
+
+  const handleVerifyResetPassword = async (e) => {
+    e.preventDefault();
+    if (forgotForm.codeInput.trim() !== forgotForm.expectedCode) {
+      setPinError('รหัสยืนยัน 6 หลักไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง');
+      return;
+    }
+    if (!forgotForm.newPassword || forgotForm.newPassword.length < 6) {
+      setPinError('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร');
+      return;
+    }
+    if (forgotForm.newPassword !== forgotForm.confirmPassword) {
       setPinError('ยืนยันรหัสผ่านใหม่ไม่ตรงกัน');
       return;
     }
 
+    const targetOwner = owners.find((o) => o.id === forgotForm.targetOwnerId);
+    if (!targetOwner) {
+      setPinError('ไม่พบบัญชีผู้ใช้ กรุณาเริ่มใหม่อีกครั้ง');
+      return;
+    }
+
     const nextOwners = owners.map((o) =>
-      o.id === targetOwner.id ? { ...o, pin: forgotForm.newPin } : o
+      o.id === targetOwner.id
+        ? { ...o, password: forgotForm.newPassword, pin: forgotForm.newPassword }
+        : o
     );
     await saveOwnersList(nextOwners);
-    if (targetOwner.id === activeOwnerId) {
-      setAdminPin(forgotForm.newPin);
-    } else {
-      setActiveOwnerId(targetOwner.id);
-      setAdminPin(forgotForm.newPin);
-    }
+    setActiveOwnerId(targetOwner.id);
+    setAdminPin(forgotForm.newPassword);
+    setLoginForm((prev) => ({
+      ...prev,
+      identifier: targetOwner.email || targetOwner.username || targetOwner.name,
+      password: '',
+    }));
     setForgotForm({
-      ownerId: targetOwner.id,
-      securityAnswer: '',
-      newPin: '',
-      confirmPin: '',
+      email: '',
+      step: 'request',
+      codeInput: '',
+      expectedCode: '',
+      targetOwnerId: '',
+      sentMessage: '',
+      fallbackCode: '',
+      newPassword: '',
+      confirmPassword: '',
+      isSending: false,
     });
     setPinError('');
-    setPinInput('');
     setAuthView('login');
-    showToastMessage(`รีเซ็ตรหัสผ่าน 6 หลักของ "${targetOwner.name}" เรียบร้อยแล้ว`, 'success');
+    showToastMessage(`รีเซ็ตรหัสผ่านของ "${targetOwner.name}" เรียบร้อยแล้ว กรุณาเข้าสู่ระบบด้วยรหัสใหม่`, 'success');
   };
 
-  const handleKeypadDigit = (digit) => {
-    if (!/^[0-9]$/.test(digit)) return;
-    flashNumKey(digit);
-    setPinError('');
-    setPinInput((prev) => {
-      if (prev.length >= 6) return prev;
-      const next = prev + digit;
-      if (next.length === 6) {
-        setTimeout(() => attemptUnlockWithPin(next), 90);
-      }
-      return next;
-    });
-  };
+  const handleUpdateOwnerProfile = async (e) => {
+    e.preventDefault();
+    const cleanUsername = ownerProfileForm.username.trim();
+    const cleanEmail = ownerProfileForm.email.trim().toLowerCase();
+    const cleanPhone = ownerProfileForm.phone.trim();
 
-  const handleKeypadBackspace = () => {
-    flashNumKey('backspace');
-    setPinError('');
-    setPinInput((prev) => prev.slice(0, -1));
-  };
+    if (cleanUsername && cleanUsername.length < 3) {
+      showToastMessage('Username ต้องมีอย่างน้อย 3 ตัวอักษร', 'error');
+      return;
+    }
+    if (
+      cleanUsername &&
+      owners.some(
+        (o) => o.id !== activeOwnerId && (o.username || '').trim().toLowerCase() === cleanUsername.toLowerCase()
+      )
+    ) {
+      showToastMessage('Username นี้ถูกใช้งานแล้ว', 'error');
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      showToastMessage('รูปแบบอีเมลไม่ถูกต้อง', 'error');
+      return;
+    }
+    if (
+      cleanEmail &&
+      owners.some(
+        (o) => o.id !== activeOwnerId && (o.email || '').trim().toLowerCase() === cleanEmail
+      )
+    ) {
+      showToastMessage('อีเมลนี้ถูกใช้งานโดยบัญชีอื่นแล้ว', 'error');
+      return;
+    }
 
-  const handleKeypadClear = () => {
-    flashNumKey('clear');
-    setPinInput('');
-    setPinError('');
+    const nextOwners = owners.map((o) =>
+      o.id === activeOwnerId
+        ? { ...o, username: cleanUsername, email: cleanEmail, phone: cleanPhone }
+        : o
+    );
+    await saveOwnersList(nextOwners);
+    showToastMessage('บันทึกข้อมูลบัญชี (Username / อีเมล / เบอร์โทร) เรียบร้อยแล้ว', 'success');
   };
-
-  // Support physical Keyboard & Numpad (0-9, Numpad0-Numpad9, Backspace, Delete, Escape, Enter) on Lock Screen
-  useEffect(() => {
-    if (isUnlocked || authView !== 'login') return;
-    const onLockKeyDown = (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const tag = e.target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      let digit = null;
-      if (/^[0-9]$/.test(e.key)) {
-        digit = e.key;
-      } else if (e.code && /^Numpad[0-9]$/.test(e.code)) {
-        digit = e.code.replace('Numpad', '');
-      }
-      if (digit !== null) {
-        e.preventDefault();
-        handleKeypadDigit(digit);
-      } else if (e.key === 'Backspace') {
-        e.preventDefault();
-        handleKeypadBackspace();
-      } else if (e.key === 'Escape' || e.key === 'Delete') {
-        e.preventDefault();
-        handleKeypadClear();
-      } else if (e.key === 'Enter' || e.code === 'NumpadEnter') {
-        e.preventDefault();
-        if (pinInput.length === 6) {
-          attemptUnlockWithPin(pinInput);
-        }
-      }
-    };
-    window.addEventListener('keydown', onLockKeyDown);
-    return () => window.removeEventListener('keydown', onLockKeyDown);
-  }, [isUnlocked, authView, pinInput, effectiveAdminPin]);
 
   // Persist festival theme preference and auto-refresh Thailand date across midnight
   useEffect(() => {
@@ -3350,8 +3496,8 @@ export default function App() {
       showToastMessage('รหัสผ่านเดิมไม่ถูกต้อง', 'error');
       return;
     }
-    if (!/^\d{6}$/.test(newPinForm.next)) {
-      showToastMessage('รหัสผ่านใหม่ต้องเป็นตัวเลข 6 หลักเท่านั้น', 'error');
+    if (!newPinForm.next || newPinForm.next.length < 6) {
+      showToastMessage('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร', 'error');
       return;
     }
     if (newPinForm.next !== newPinForm.confirm) {
@@ -3360,11 +3506,37 @@ export default function App() {
     }
     setAdminPin(newPinForm.next);
     const nextOwners = owners.map((o) =>
-      o.id === activeOwnerId ? { ...o, pin: newPinForm.next } : o
+      o.id === activeOwnerId ? { ...o, password: newPinForm.next, pin: newPinForm.next } : o
     );
     await saveOwnersList(nextOwners);
     setNewPinForm({ current: '', next: '', confirm: '' });
-    showToastMessage('เปลี่ยนรหัสผ่าน Admin 6 หลักเรียบร้อยแล้ว', 'success');
+    showToastMessage('เปลี่ยนรหัสผ่านใหม่เรียบร้อยแล้ว', 'success');
+  };
+
+  // Navigate to tab — clicking the already-active tab resets its sub-view/filters back to its home screen
+  const handleNavClick = (tabId) => {
+    const isReclick = activeTab === tabId;
+    setSelectedPerson(null);
+    setSettingsSection(null);
+    if (tabId === 'dashboard') {
+      setDashboardSubTab('exposure');
+    } else if (tabId === 'people' && isReclick) {
+      setPeopleSearch('');
+      setPeopleFilter('all');
+    } else if (tabId === 'history' && isReclick) {
+      setHistorySearch('');
+      setHistoryFilter('all');
+      setHistoryPersonFilter('all');
+      setHistoryDateRange('all');
+    } else if (tabId === 'scan' && isReclick) {
+      setShowManualSlipForm(false);
+    }
+    setActiveTab(tabId);
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch {
+      window.scrollTo(0, 0);
+    }
   };
 
   // Desktop Keyboard Shortcuts (1-5 tabs, N new debt, L lock vault)
@@ -3385,10 +3557,7 @@ export default function App() {
       };
       if (tabKeys[e.key]) {
         e.preventDefault();
-        const nextTab = tabKeys[e.key];
-        if (nextTab !== 'people') setSelectedPerson(null);
-        if (nextTab !== 'sync') setSettingsSection(null);
-        setActiveTab(nextTab);
+        handleNavClick(tabKeys[e.key]);
       } else if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
         setShowDebtModal(true);
@@ -3402,7 +3571,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isUnlocked]);
+  }, [isUnlocked, activeTab]);
 
   // Modern Fintech + Thai Calendar Festival Color System
   const bgPage = darkMode
@@ -3440,7 +3609,7 @@ export default function App() {
   const activeNavLabel = navItems.find((item) => item.id === activeTab)?.label || 'ภาพรวม';
 
   // ==========================
-  // FLAGSHIP ADMIN LOCK SCREEN (6-DIGIT NUMERIC + NUMPAD ONLY)
+  // AUTH SCREEN (LOGIN / REGISTER / EMAIL PASSWORD RESET)
   // ==========================
   if (!isUnlocked) {
     return (
@@ -3455,7 +3624,7 @@ export default function App() {
         <FestivalParticles themeId={activeFestivalTheme.id} enabled={festivalParticlesEnabled} />
 
         <div
-          className={`w-full max-w-[390px] lg:max-w-[840px] rounded-[32px] border shadow-2xl anim-modal relative z-30 overflow-hidden lg:grid lg:grid-cols-12 ${
+          className={`w-full max-w-[420px] lg:max-w-[860px] rounded-[32px] border shadow-2xl anim-modal relative z-30 overflow-hidden lg:grid lg:grid-cols-12 ${
             darkMode
               ? 'bg-[#111114]/95 border-zinc-800/90 backdrop-blur-xl ring-1 ring-inset ring-white/[0.04]'
               : 'bg-white/95 border-zinc-200/90 backdrop-blur-xl ring-1 ring-inset ring-black/[0.02]'
@@ -3473,7 +3642,7 @@ export default function App() {
                     Private Ledger
                   </p>
                   <h2 className="text-base font-semibold tracking-tight text-white">
-                    {OWNER_NAME}
+                    ระบบบัญชีหนี้ส่วนตัว
                   </h2>
                 </div>
               </div>
@@ -3495,22 +3664,22 @@ export default function App() {
                   {isFestivalStyled ? activeFestivalTheme.greeting : 'บันทึกหนี้และตรวจสลิป'}
                 </h3>
                 <p className="text-xs leading-relaxed text-white/75">
-                  บัญชีส่วนตัวสำหรับติดตามยอดค้างและตรวจสอบสลิปโอนเงิน
+                  แยกข้อมูลส่วนตัวของแต่ละบัญชีอย่างอิสระ ซิงค์อัตโนมัติระหว่างมือถือและคอมพิวเตอร์
                 </p>
               </div>
             </div>
 
             <div className="relative z-10 pt-6 border-t border-white/15 text-[11px] text-white/75 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-white/90 shrink-0" />
-              <span>ล็อกสิทธิ์เฉพาะผู้ดูแลระบบ · รองรับ Numpad 0–9</span>
+              <span>เข้าสู่ระบบด้วย Username / อีเมล / เบอร์โทร และกู้คืนรหัสผ่านทางอีเมลได้</span>
             </div>
           </aside>
 
-          {/* Right Unlock Panel (Full card on Mobile, 7 cols on Desktop) */}
+          {/* Right Auth Panel (Full card on Mobile, 7 cols on Desktop) */}
           <div className="p-6 sm:p-7 lg:p-8 lg:col-span-7 flex flex-col justify-between">
             <div>
-              {/* Vault Header */}
-              <div className="flex items-center justify-between mb-6">
+              {/* Header */}
+              <div className="flex items-center justify-between mb-5">
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-11 h-11 rounded-2xl flex items-center justify-center ${activeFestivalTheme.brandIcon}`}
@@ -3519,9 +3688,15 @@ export default function App() {
                   </div>
                   <div>
                     <p className={`text-[10px] uppercase tracking-[0.18em] font-semibold ${textMuted}`}>
-                      Private Ledger Vault
+                      Private Ledger Account
                     </p>
-                    <h1 className="text-[15px] font-semibold tracking-tight">{OWNER_NAME}</h1>
+                    <h1 className="text-[15px] font-semibold tracking-tight">
+                      {authView === 'register'
+                        ? 'สมัครสมาชิกใหม่'
+                        : authView === 'forgot'
+                        ? 'ลืมรหัสผ่าน'
+                        : 'เข้าสู่ระบบ'}
+                    </h1>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -3546,66 +3721,41 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Multi-Owner Switcher Strip */}
-              <div className="mb-4">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className={`text-[11px] font-semibold ${textMuted}`}>
-                    เลือกบัญชีเจ้าของระบบ ({owners.length})
-                  </span>
-                  <div className="flex items-center gap-2 text-[11px] font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthView(authView === 'register' ? 'login' : 'register');
-                        setPinError('');
-                      }}
-                      className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                    >
-                      {authView === 'register' ? '← กลับไปเข้าสู่ระบบ' : '+ สมัครเจ้าของใหม่'}
-                    </button>
-                  </div>
+              {/* Mode Switcher Tabs (เข้าสู่ระบบ / สมัครสมาชิก) */}
+              {authView !== 'forgot' && (
+                <div className={`grid grid-cols-2 gap-1 p-1 rounded-2xl border mb-5 ${bgSubtle}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthView('login');
+                      setPinError('');
+                    }}
+                    className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                      authView === 'login' ? pillActive : textMuted
+                    }`}
+                  >
+                    เข้าสู่ระบบ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthView('register');
+                      setPinError('');
+                    }}
+                    className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                      authView === 'register' ? pillActive : textMuted
+                    }`}
+                  >
+                    สมัครสมาชิกใหม่
+                  </button>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {owners.map((ow) => {
-                    const isSelected = ow.id === activeOwnerId && authView === 'login';
-                    return (
-                      <button
-                        key={ow.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveOwnerId(ow.id);
-                          setAuthView('login');
-                          setPinInput('');
-                          setPinError('');
-                        }}
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                          isSelected ? pillActive : bgSubtle
-                        }`}
-                      >
-                        <User className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate max-w-[150px]">{ow.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
 
               {authView === 'register' ? (
                 <form onSubmit={handleRegisterOwner} className="space-y-3">
-                  <div
-                    className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
-                      darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
-                    }`}
-                  >
-                    <p className="font-semibold">สมัครเจ้าของระบบใหม่ (Register)</p>
-                    <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                      ข้อมูลหนี้ รายชื่อ สลิป และเลขบัญชีจะแยกเป็นส่วนตัวเฉพาะของเจ้าของคนนี้
-                    </p>
-                  </div>
-
                   <div>
                     <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                      ชื่อ-นามสกุลเจ้าของบัญชี
+                      ชื่อ-นามสกุล
                     </label>
                     <input
                       type="text"
@@ -3620,47 +3770,66 @@ export default function App() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        ตั้งรหัสตัวเลข 6 หลัก
+                        Username
                       </label>
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        maxLength={6}
-                        required
-                        value={registerForm.pin}
-                        onChange={(e) => {
-                          setRegisterForm((p) => ({
-                            ...p,
-                            pin: e.target.value.replace(/\D/g, '').slice(0, 6),
-                          }));
-                          setPinError('');
-                        }}
-                        placeholder="000000"
-                        className={`w-full px-3 py-2.5 rounded-xl border text-sm tracking-widest tabular-nums outline-none ${inputCls}`}
-                      />
+                      <div className="relative">
+                        <User className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
+                        <input
+                          type="text"
+                          required
+                          autoComplete="username"
+                          value={registerForm.username}
+                          onChange={(e) => {
+                            setRegisterForm((p) => ({ ...p, username: e.target.value.replace(/\s/g, '') }));
+                            setPinError('');
+                          }}
+                          placeholder="somchai99"
+                          className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
                     </div>
                     <div>
                       <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        ยืนยันรหัส 6 หลัก
+                        เบอร์โทรศัพท์
                       </label>
+                      <div className="relative">
+                        <Phone className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
+                        <input
+                          type="tel"
+                          required
+                          autoComplete="tel"
+                          value={registerForm.phone}
+                          onChange={(e) => {
+                            setRegisterForm((p) => ({ ...p, phone: e.target.value }));
+                            setPinError('');
+                          }}
+                          placeholder="081-234-5678"
+                          className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                      อีเมล (ใช้สำหรับกู้คืนรหัสผ่าน)
+                    </label>
+                    <div className="relative">
+                      <Mail className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
                       <input
-                        type="password"
-                        inputMode="numeric"
-                        maxLength={6}
+                        type="email"
                         required
-                        value={registerForm.confirmPin}
+                        autoComplete="email"
+                        value={registerForm.email}
                         onChange={(e) => {
-                          setRegisterForm((p) => ({
-                            ...p,
-                            confirmPin: e.target.value.replace(/\D/g, '').slice(0, 6),
-                          }));
+                          setRegisterForm((p) => ({ ...p, email: e.target.value }));
                           setPinError('');
                         }}
-                        placeholder="000000"
-                        className={`w-full px-3 py-2.5 rounded-xl border text-sm tracking-widest tabular-nums outline-none ${inputCls}`}
+                        placeholder="you@example.com"
+                        className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                       />
                     </div>
                   </div>
@@ -3668,32 +3837,38 @@ export default function App() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
                       <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        คำถามกันลืมรหัสผ่าน
+                        รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)
                       </label>
                       <input
-                        type="text"
-                        value={registerForm.securityQuestion}
-                        onChange={(e) =>
-                          setRegisterForm((p) => ({ ...p, securityQuestion: e.target.value }))
-                        }
-                        placeholder="เช่น ชื่อเล่น / เบอร์โทร 4 ตัวท้าย"
-                        className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
+                        type="password"
+                        required
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={registerForm.password}
+                        onChange={(e) => {
+                          setRegisterForm((p) => ({ ...p, password: e.target.value }));
+                          setPinError('');
+                        }}
+                        placeholder="••••••"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                       />
                     </div>
                     <div>
                       <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        คำตอบกันลืมรหัสผ่าน
+                        ยืนยันรหัสผ่าน
                       </label>
                       <input
-                        type="text"
+                        type="password"
                         required
-                        value={registerForm.securityAnswer}
+                        minLength={6}
+                        autoComplete="new-password"
+                        value={registerForm.confirmPassword}
                         onChange={(e) => {
-                          setRegisterForm((p) => ({ ...p, securityAnswer: e.target.value }));
+                          setRegisterForm((p) => ({ ...p, confirmPassword: e.target.value }));
                           setPinError('');
                         }}
-                        placeholder="ใช้กู้คืนตอนลืมรหัส"
-                        className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
+                        placeholder="••••••"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                       />
                     </div>
                   </div>
@@ -3709,106 +3884,307 @@ export default function App() {
                     type="submit"
                     className={`w-full min-h-[44px] rounded-2xl text-sm font-semibold cursor-pointer transition-all ${btnPrimary}`}
                   >
-                    สร้างบัญชีเจ้าของและเข้าใช้งาน
+                    สมัครสมาชิกและเข้าใช้งาน
                   </button>
                 </form>
               ) : authView === 'forgot' ? (
-                <form onSubmit={handleForgotPinReset} className="space-y-3">
-                  <div
-                    className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
-                      darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
-                    }`}
-                  >
-                    <p className="font-semibold">กู้คืน / รีเซ็ตรหัสผ่าน 6 หลัก (Forgot PIN)</p>
-                    <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                      เลือกบัญชีเจ้าของ ตอบคำถามกันลืม แล้วตั้งรหัสผ่าน 6 หลักใหม่ได้ทันที
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                      เลือกบัญชีที่ลืมรหัส
-                    </label>
-                    <select
-                      value={forgotForm.ownerId}
-                      onChange={(e) => {
-                        setForgotForm((p) => ({ ...p, ownerId: e.target.value }));
-                        setPinError('');
-                      }}
-                      className={`w-full px-3 py-2.5 rounded-xl border text-xs outline-none ${inputCls}`}
+                forgotForm.step === 'request' ? (
+                  <form onSubmit={handleSendResetEmail} className="space-y-3.5">
+                    <div
+                      className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
+                        darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
+                      }`}
                     >
-                      {owners.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.name}
-                        </option>
-                      ))}
-                    </select>
+                      <p className="font-semibold">กู้คืนรหัสผ่านทางอีเมล</p>
+                      <p className={`text-[11px] mt-0.5 ${textMuted}`}>
+                        กรอกอีเมลที่สมัครไว้ ระบบจะส่งรหัสยืนยัน 6 หลักไปที่อีเมลเพื่อตั้งรหัสผ่านใหม่
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                        อีเมลที่สมัครไว้
+                      </label>
+                      <div className="relative">
+                        <Mail className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          value={forgotForm.email}
+                          onChange={(e) => {
+                            setForgotForm((p) => ({ ...p, email: e.target.value }));
+                            setPinError('');
+                          }}
+                          placeholder="you@example.com"
+                          className={`w-full pl-9 pr-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
+                    </div>
+
+                    {pinError && (
+                      <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
+                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                        {pinError}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuthView('login');
+                          setPinError('');
+                        }}
+                        className={`min-h-[42px] px-4 rounded-2xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
+                      >
+                        กลับ
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={forgotForm.isSending}
+                        className={`flex-1 min-h-[42px] rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-60 ${btnPrimary}`}
+                      >
+                        {forgotForm.isSending ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>กำลังส่งอีเมล...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Mail className="w-4 h-4" />
+                            <span>ส่งรหัสยืนยันไปที่อีเมล</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleVerifyResetPassword} className="space-y-3">
+                    <div
+                      className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
+                        darkMode
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      }`}
+                    >
+                      <p className="font-semibold">ตรวจสอบรหัสยืนยัน 6 หลัก</p>
+                      <p className="text-[11px] mt-0.5 opacity-90">{forgotForm.sentMessage}</p>
+                      {forgotForm.fallbackCode && (
+                        <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-black/10 dark:bg-white/10 font-mono text-sm font-bold tracking-widest">
+                          <span>รหัสยืนยัน:</span>
+                          <span>{forgotForm.fallbackCode}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                        รหัสยืนยัน 6 หลักจากอีเมล
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={forgotForm.codeInput}
+                        onChange={(e) => {
+                          setForgotForm((p) => ({
+                            ...p,
+                            codeInput: e.target.value.replace(/\D/g, '').slice(0, 6),
+                          }));
+                          setPinError('');
+                        }}
+                        placeholder="กรอกรหัส 6 หลัก"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm tracking-[0.25em] font-semibold text-center tabular-nums outline-none ${inputCls}`}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                          รหัสผ่านใหม่ (6+ ตัวอักษร)
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={forgotForm.newPassword}
+                          onChange={(e) => {
+                            setForgotForm((p) => ({ ...p, newPassword: e.target.value }));
+                            setPinError('');
+                          }}
+                          placeholder="••••••"
+                          className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
+                      <div>
+                        <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                          ยืนยันรหัสผ่านใหม่
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          autoComplete="new-password"
+                          value={forgotForm.confirmPassword}
+                          onChange={(e) => {
+                            setForgotForm((p) => ({ ...p, confirmPassword: e.target.value }));
+                            setPinError('');
+                          }}
+                          placeholder="••••••"
+                          className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
+                    </div>
+
+                    {pinError && (
+                      <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
+                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                        {pinError}
+                      </p>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForgotForm((p) => ({ ...p, step: 'request', codeInput: '' }));
+                          setPinError('');
+                        }}
+                        className={`min-h-[42px] px-4 rounded-2xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
+                      >
+                        ย้อนกลับ
+                      </button>
+                      <button
+                        type="submit"
+                        className={`flex-1 min-h-[42px] rounded-2xl text-xs font-semibold cursor-pointer transition-all ${btnPrimary}`}
+                      >
+                        ยืนยันเปลี่ยนรหัสผ่าน
+                      </button>
+                    </div>
+                  </form>
+                )
+              ) : (
+                <form onSubmit={handleLoginSubmit} className="space-y-3.5">
+                  {owners.length > 0 && (
+                    <div>
+                      <p className={`text-[11px] font-medium mb-1.5 ${textMuted}`}>
+                        เลือกบัญชีด่วน ({owners.length})
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {owners.map((ow) => {
+                          const quickId = ow.username || ow.email || ow.phone || ow.name;
+                          const isChosen =
+                            loginForm.identifier.trim().toLowerCase() === quickId.toLowerCase() ||
+                            loginForm.identifier.trim().toLowerCase() === ow.name.toLowerCase();
+                          return (
+                            <button
+                              key={ow.id}
+                              type="button"
+                              onClick={() => {
+                                setLoginForm((p) => ({ ...p, identifier: quickId }));
+                                setPinError('');
+                              }}
+                              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                                isChosen ? pillActive : bgSubtle
+                              }`}
+                            >
+                              <User className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate max-w-[150px]">{ow.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                      Username / อีเมล / เบอร์โทรศัพท์
+                    </label>
+                    <div className="relative">
+                      <User className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
+                      <input
+                        type="text"
+                        required
+                        autoComplete="username"
+                        value={loginForm.identifier}
+                        onChange={(e) => {
+                          setLoginForm((p) => ({ ...p, identifier: e.target.value }));
+                          setPinError('');
+                        }}
+                        placeholder="เช่น krittaya หรือ you@email.com หรือ 081..."
+                        className={`w-full pl-9 pr-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                      />
+                    </div>
                   </div>
 
                   <div>
                     <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                      คำถามกันลืม:{' '}
-                      <span className="font-semibold">
-                        {(owners.find((o) => o.id === forgotForm.ownerId) || activeOwnerObj)
-                          ?.securityQuestion || 'ชื่อเต็มเจ้าของบัญชี'}
-                      </span>
+                      รหัสผ่าน
                     </label>
-                    <input
-                      type="text"
-                      required
-                      value={forgotForm.securityAnswer}
-                      onChange={(e) => {
-                        setForgotForm((p) => ({ ...p, securityAnswer: e.target.value }));
-                        setPinError('');
-                      }}
-                      placeholder="กรอกคำตอบกันลืมรหัสผ่าน"
-                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                    />
+                    <div className="relative">
+                      <KeyRound className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
+                      <input
+                        type={loginForm.showPassword ? 'text' : 'password'}
+                        required
+                        autoComplete="current-password"
+                        value={loginForm.password}
+                        onChange={(e) => {
+                          setLoginForm((p) => ({ ...p, password: e.target.value }));
+                          setPinError('');
+                        }}
+                        placeholder="กรอกรหัสผ่าน"
+                        className={`w-full pl-9 pr-10 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLoginForm((p) => ({ ...p, showPassword: !p.showPassword }))
+                        }
+                        className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg cursor-pointer ${textMuted}`}
+                        aria-label={loginForm.showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                      >
+                        {loginForm.showPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        รหัสใหม่ (6 หลัก)
-                      </label>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                       <input
-                        type="password"
-                        inputMode="numeric"
-                        maxLength={6}
-                        required
-                        value={forgotForm.newPin}
-                        onChange={(e) => {
-                          setForgotForm((p) => ({
-                            ...p,
-                            newPin: e.target.value.replace(/\D/g, '').slice(0, 6),
-                          }));
-                          setPinError('');
-                        }}
-                        placeholder="000000"
-                        className={`w-full px-3 py-2.5 rounded-xl border text-sm tracking-widest tabular-nums outline-none ${inputCls}`}
+                        type="checkbox"
+                        checked={loginForm.remember}
+                        onChange={(e) =>
+                          setLoginForm((p) => ({ ...p, remember: e.target.checked }))
+                        }
+                        className="w-4 h-4 rounded border-slate-300 accent-blue-600 cursor-pointer"
                       />
-                    </div>
-                    <div>
-                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        ยืนยันรหัสใหม่
-                      </label>
-                      <input
-                        type="password"
-                        inputMode="numeric"
-                        maxLength={6}
-                        required
-                        value={forgotForm.confirmPin}
-                        onChange={(e) => {
-                          setForgotForm((p) => ({
-                            ...p,
-                            confirmPin: e.target.value.replace(/\D/g, '').slice(0, 6),
-                          }));
-                          setPinError('');
-                        }}
-                        placeholder="000000"
-                        className={`w-full px-3 py-2.5 rounded-xl border text-sm tracking-widest tabular-nums outline-none ${inputCls}`}
-                      />
-                    </div>
+                      <span className="text-xs font-medium">จดจำการเข้าระบบ</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotForm((p) => ({
+                          ...p,
+                          step: 'request',
+                          codeInput: '',
+                          fallbackCode: '',
+                          sentMessage: '',
+                        }));
+                        setAuthView('forgot');
+                        setPinError('');
+                      }}
+                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    >
+                      ลืมรหัสผ่าน?
+                    </button>
                   </div>
 
                   {pinError && (
@@ -3818,151 +4194,13 @@ export default function App() {
                     </p>
                   )}
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthView('login');
-                        setPinError('');
-                      }}
-                      className={`min-h-[42px] px-4 rounded-2xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
-                    >
-                      ยกเลิก
-                    </button>
-                    <button
-                      type="submit"
-                      className={`flex-1 min-h-[42px] rounded-2xl text-xs font-semibold cursor-pointer transition-all ${btnPrimary}`}
-                    >
-                      ยืนยันรีเซ็ตรหัสผ่าน 6 หลัก
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <div>
-                  {/* 6-Dot Visual PIN Indicator */}
-                  <div
-                    key={pinShakeKey}
-                    className={`flex items-center justify-center gap-3 py-2.5 mb-2 ${
-                      pinShakeKey > 0 && pinError ? 'anim-pin-shake' : ''
-                    }`}
+                  <button
+                    type="submit"
+                    className={`w-full min-h-[44px] rounded-2xl text-sm font-semibold cursor-pointer transition-all ${btnPrimary}`}
                   >
-                    {Array.from({ length: 6 }).map((_, idx) => {
-                      const filled = idx < pinInput.length;
-                      return (
-                        <span
-                          key={idx}
-                          className={`w-3.5 h-3.5 rounded-full border transition-all duration-150 ${
-                            filled
-                              ? darkMode
-                                ? activeFestivalTheme.pinDotDark
-                                : activeFestivalTheme.pinDotLight
-                              : darkMode
-                              ? 'bg-transparent border-zinc-700'
-                              : 'bg-transparent border-zinc-300'
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
-
-                  <div className="min-h-[22px] text-center mb-3.5">
-                    {pinError ? (
-                      <p className="text-xs text-red-500 font-medium flex items-center justify-center gap-1.5">
-                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                        {pinError}
-                      </p>
-                    ) : (
-                      <p className={`text-[11px] ${textMuted}`}>
-                        กรอกรหัส 6 หลักของ <span className="font-semibold">{OWNER_NAME}</span> (กด Numpad ได้)
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Tactile 6-Digit Numeric Keypad (Mouse, Touch & Physical Numpad 0-9) */}
-                  <div className="grid grid-cols-3 gap-2.5 max-w-[270px] mx-auto">
-                    {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
-                      <button
-                        key={digit}
-                        type="button"
-                        onClick={() => handleKeypadDigit(digit)}
-                        className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
-                          activeNumKey === digit
-                            ? `${activeFestivalTheme.pillActive} scale-95`
-                            : darkMode
-                            ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
-                            : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
-                        }`}
-                      >
-                        {digit}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={handleKeypadClear}
-                      className={`h-14 rounded-2xl border text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer ${
-                        activeNumKey === 'clear'
-                          ? `${activeFestivalTheme.pillActive} scale-95`
-                          : darkMode
-                          ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
-                          : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
-                      }`}
-                    >
-                      ล้าง
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleKeypadDigit('0')}
-                      className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
-                        activeNumKey === '0'
-                          ? `${activeFestivalTheme.pillActive} scale-95`
-                          : darkMode
-                          ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
-                          : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
-                      }`}
-                    >
-                      0
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleKeypadBackspace}
-                      className={`h-14 rounded-2xl border flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer ${
-                        activeNumKey === 'backspace'
-                          ? `${activeFestivalTheme.pillActive} scale-95`
-                          : darkMode
-                          ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
-                          : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
-                      }`}
-                      aria-label="ลบตัวเลข"
-                    >
-                      <Delete className="w-5 h-5" />
-                    </button>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-center gap-4 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForgotForm((p) => ({ ...p, ownerId: activeOwnerId }));
-                        setAuthView('forgot');
-                        setPinError('');
-                      }}
-                      className={`font-medium hover:underline cursor-pointer ${textMuted}`}
-                    >
-                      ลืมรหัสผ่าน?
-                    </button>
-                    <span className="opacity-30">•</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthView('register');
-                        setPinError('');
-                      }}
-                      className="font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                    >
-                      สมัครเจ้าของระบบใหม่
-                    </button>
-                  </div>
-                </div>
+                    เข้าสู่ระบบ
+                  </button>
+                </form>
               )}
             </div>
           </div>
@@ -4061,11 +4299,7 @@ export default function App() {
           >
             <button
               type="button"
-              onClick={() => {
-                setSelectedPerson(null);
-                setSettingsSection(null);
-                setActiveTab('dashboard');
-              }}
+              onClick={() => handleNavClick('dashboard')}
               className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
             >
               <div
@@ -4102,11 +4336,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    if (item.id !== 'people') setSelectedPerson(null);
-                    if (item.id !== 'sync') setSettingsSection(null);
-                    setActiveTab(item.id);
-                  }}
+                  onClick={() => handleNavClick(item.id)}
                   className={`w-full min-h-[42px] px-3 rounded-xl text-[13px] font-medium flex items-center justify-between gap-2 transition-colors duration-150 cursor-pointer ${
                     isActive
                       ? activeFestivalTheme.sidebarActive
@@ -4252,9 +4482,12 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setShowTrashModal(true)}
+              onClick={() => {
+                setTrashItems((prev) => pruneExpiredTrash(prev));
+                setShowTrashModal(true);
+              }}
               className={`relative min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
-              title="ถังขยะ (กู้คืนรายการหรือรายชื่อที่เผลอลบ)"
+              title="ถังขยะ (เก็บไว้ 15 วันก่อนลบอัตโนมัติ)"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>ถังขยะ</span>
@@ -4275,10 +4508,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setSelectedPerson(null);
-                setActiveTab('scan');
-              }}
+              onClick={() => handleNavClick('scan')}
               className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
             >
               <QrCode className="w-3.5 h-3.5" />
@@ -4305,10 +4535,7 @@ export default function App() {
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => {
-                setSelectedPerson(null);
-                setActiveTab('dashboard');
-              }}
+              onClick={() => handleNavClick('dashboard')}
               className="flex items-center gap-2 min-w-0 text-left cursor-pointer group"
             >
               <div
@@ -4331,10 +4558,13 @@ export default function App() {
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setShowTrashModal(true)}
+                onClick={() => {
+                  setTrashItems((prev) => pruneExpiredTrash(prev));
+                  setShowTrashModal(true);
+                }}
                 className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
                 aria-label="ถังขยะ"
-                title="ถังขยะ (กู้คืนรายการที่ลบ)"
+                title="ถังขยะ (เก็บไว้ 15 วันก่อนลบอัตโนมัติ)"
               >
                 <Trash2 className="w-4 h-4" />
                 {trashItems.length > 0 && (
@@ -5836,22 +6066,24 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                         <label className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
                           บันทึกเข้าในรายชื่อของ
                         </label>
-                        <select
-                          value={slipForm.targetPersonName}
-                          onChange={(e) =>
-                            setSlipForm((p) => ({ ...p, targetPersonName: e.target.value }))
-                          }
-                          className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPersonPickerSearch('');
+                            setPersonPickerContext('slip');
+                          }}
+                          className={`w-full min-h-[38px] px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 text-left cursor-pointer transition-all hover:border-blue-500/60 ${inputCls}`}
                         >
-                          <option value="">
-                            ใช้ชื่อตามสลิป ({stripNamePrefix(slipForm.direction === 'transfer_in' ? slipForm.senderName : slipForm.recipientName) || 'รายชื่อใหม่'})
-                          </option>
-                          {ledgerSummary.peopleList.map((p) => (
-                            <option key={p.name} value={p.name}>
-                              {p.name}{p.nickname ? ` (${p.nickname})` : ''}
-                            </option>
-                          ))}
-                        </select>
+                          <span className="flex items-center gap-2 min-w-0">
+                            <Users className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                            <span className="truncate">
+                              {slipForm.targetPersonName
+                                ? `${slipForm.targetPersonName}${ledgerSummary.peopleByName[slipForm.targetPersonName]?.nickname ? ` (${ledgerSummary.peopleByName[slipForm.targetPersonName].nickname})` : ''}`
+                                : `ใช้ชื่อตามสลิป (${stripNamePrefix(slipForm.direction === 'transfer_in' ? slipForm.senderName : slipForm.recipientName) || 'รายชื่อใหม่'})`}
+                            </span>
+                          </span>
+                          <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${textMuted}`} />
+                        </button>
                       </div>
                       <div>
                         <label className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
@@ -6332,22 +6564,24 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                     <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
                       บันทึกเข้าในรายชื่อของ (กันสร้างชื่อซ้ำ)
                     </label>
-                    <select
-                      value={slipForm.targetPersonName}
-                      onChange={(e) =>
-                        setSlipForm((p) => ({ ...p, targetPersonName: e.target.value }))
-                      }
-                      className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPersonPickerSearch('');
+                        setPersonPickerContext('slip');
+                      }}
+                      className={`w-full min-w-0 min-h-[42px] px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-between gap-2 text-left cursor-pointer transition-all hover:border-blue-500/60 ${inputCls}`}
                     >
-                      <option value="">
-                        ใช้ชื่อตามช่องด้านบน ({stripNamePrefix(slipForm.direction === 'transfer_in' ? slipForm.senderName : slipForm.recipientName) || 'สร้างรายชื่อใหม่'})
-                      </option>
-                      {ledgerSummary.peopleList.map((p) => (
-                        <option key={p.name} value={p.name}>
-                          {p.name}{p.nickname ? ` (${p.nickname})` : ''}
-                        </option>
-                      ))}
-                    </select>
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Users className="w-4 h-4 text-blue-500 shrink-0" />
+                        <span className="truncate">
+                          {slipForm.targetPersonName
+                            ? `${slipForm.targetPersonName}${ledgerSummary.peopleByName[slipForm.targetPersonName]?.nickname ? ` (${ledgerSummary.peopleByName[slipForm.targetPersonName].nickname})` : ''}`
+                            : `ใช้ชื่อตามช่องด้านบน (${stripNamePrefix(slipForm.direction === 'transfer_in' ? slipForm.senderName : slipForm.recipientName) || 'สร้างรายชื่อใหม่'})`}
+                        </span>
+                      </span>
+                      <ChevronRight className={`w-4 h-4 shrink-0 ${textMuted}`} />
+                    </button>
                   </div>
                   <div className="min-w-0">
                     <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
@@ -7491,16 +7725,96 @@ slipApiProvider === p.id ? pillActive : textMuted
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    {/* Owner Account Profile (Username / Email / Phone) */}
+                    <div
+                      className={`pt-4 border-t space-y-3 ${
+                        darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center ${bgSubtle}`}
+                        >
+                          <User className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h2 className="text-sm font-semibold">ข้อมูลบัญชีเข้าสู่ระบบ ({OWNER_NAME})</h2>
+                          <p className={`text-xs ${textMuted}`}>
+                            ตั้ง Username, อีเมล (สำหรับกู้คืนรหัสผ่าน) และเบอร์โทรศัพท์
+                          </p>
+                        </div>
+                      </div>
+                      <form onSubmit={handleUpdateOwnerProfile} className="space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                              Username
+                            </label>
+                            <input
+                              type="text"
+                              value={ownerProfileForm.username}
+                              onChange={(e) =>
+                                setOwnerProfileForm((p) => ({
+                                  ...p,
+                                  username: e.target.value.replace(/\s/g, ''),
+                                }))
+                              }
+                              placeholder="เช่น krittaya"
+                              className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                            />
+                          </div>
+                          <div>
+                            <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                              เบอร์โทรศัพท์
+                            </label>
+                            <input
+                              type="tel"
+                              value={ownerProfileForm.phone}
+                              onChange={(e) =>
+                                setOwnerProfileForm((p) => ({ ...p, phone: e.target.value }))
+                              }
+                              placeholder="เช่น 081-234-5678"
+                              className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                            อีเมล (ใช้รับรหัสยืนยันตอนลืมรหัสผ่าน)
+                          </label>
+                          <input
+                            type="email"
+                            value={ownerProfileForm.email}
+                            onChange={(e) =>
+                              setOwnerProfileForm((p) => ({ ...p, email: e.target.value }))
+                            }
+                            placeholder="you@example.com"
+                            className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className={`w-full min-h-[40px] rounded-xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
+                        >
+                          บันทึกข้อมูลบัญชี
+                        </button>
+                      </form>
+                    </div>
+
+                    <div
+                      className={`pt-4 border-t flex items-center gap-2.5 ${
+                        darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
+                      }`}
+                    >
                       <div
                         className={`w-9 h-9 rounded-xl border flex items-center justify-center ${bgSubtle}`}
                       >
                         <KeyRound className="w-4 h-4" />
                       </div>
                       <div>
-                        <h2 className="text-sm font-semibold">เปลี่ยนรหัสผ่าน Admin ({OWNER_NAME})</h2>
+                        <h2 className="text-sm font-semibold">เปลี่ยนรหัสผ่าน ({OWNER_NAME})</h2>
                         <p className={`text-xs ${textMuted}`}>
-                          ตั้งรหัสตัวเลข 6 หลักเท่านั้น สำหรับปลดล็อกผ่านปุ่มกดและ Numpad
+                          ตั้งรหัสผ่านอย่างน้อย 6 ตัวอักษร (ตัวเลขหรือตัวอักษรก็ได้)
                         </p>
                       </div>
                     </div>
@@ -7508,53 +7822,40 @@ slipApiProvider === p.id ? pillActive : textMuted
                     <form onSubmit={handleChangePin} className="space-y-3">
                       <input
                         type="password"
-                        inputMode="numeric"
-                        maxLength={6}
                         value={newPinForm.current}
                         onChange={(e) =>
-                          setNewPinForm((p) => ({
-                            ...p,
-                            current: e.target.value.replace(/\D/g, '').slice(0, 6),
-                          }))
+                          setNewPinForm((p) => ({ ...p, current: e.target.value }))
                         }
-                        placeholder="รหัสผ่านเดิม (ตัวเลข 6 หลัก)"
-                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none tracking-widest tabular-nums ${inputCls}`}
+                        placeholder="รหัสผ่านเดิม"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
                       />
-                      <div className="grid grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <input
                           type="password"
-                          inputMode="numeric"
-                          maxLength={6}
+                          minLength={6}
                           value={newPinForm.next}
                           onChange={(e) =>
-                            setNewPinForm((p) => ({
-                              ...p,
-                              next: e.target.value.replace(/\D/g, '').slice(0, 6),
-                            }))
+                            setNewPinForm((p) => ({ ...p, next: e.target.value }))
                           }
-                          placeholder="รหัสใหม่ (ตัวเลข 6 หลัก)"
-                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none tracking-widest tabular-nums ${inputCls}`}
+                          placeholder="รหัสผ่านใหม่ (6+ ตัวอักษร)"
+                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
                         />
                         <input
                           type="password"
-                          inputMode="numeric"
-                          maxLength={6}
+                          minLength={6}
                           value={newPinForm.confirm}
                           onChange={(e) =>
-                            setNewPinForm((p) => ({
-                              ...p,
-                              confirm: e.target.value.replace(/\D/g, '').slice(0, 6),
-                            }))
+                            setNewPinForm((p) => ({ ...p, confirm: e.target.value }))
                           }
-                          placeholder="ยืนยันรหัส 6 หลัก"
-                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none tracking-widest tabular-nums ${inputCls}`}
+                          placeholder="ยืนยันรหัสผ่านใหม่"
+                          className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
                         />
                       </div>
                       <button
                         type="submit"
                         className={`w-full min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
                       >
-                        บันทึกรหัสผ่าน 6 หลักใหม่
+                        บันทึกรหัสผ่านใหม่
                       </button>
                     </form>
 
@@ -7617,11 +7918,7 @@ slipApiProvider === p.id ? pillActive : textMuted
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    if (item.id !== 'people') setSelectedPerson(null);
-                    if (item.id !== 'sync') setSettingsSection(null);
-                    setActiveTab(item.id);
-                  }}
+                  onClick={() => handleNavClick(item.id)}
                   className={`relative z-10 min-h-[52px] rounded-[22px] flex flex-col items-center justify-center gap-1 transition-colors duration-150 cursor-pointer ${
                     isActive ? 'text-white' : 'text-slate-400 hover:text-white'
                   }`}
@@ -7704,6 +8001,30 @@ slipApiProvider === p.id ? pillActive : textMuted
                   }`}
                 >
                   💵 เงินสด
+                </button>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPersonPickerSearch('');
+                    setPersonPickerContext('debt');
+                  }}
+                  className={`w-full min-h-[42px] px-3.5 py-2 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer hover:border-blue-500/60 ${bgSubtle}`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Users className="w-4 h-4 text-blue-500 shrink-0" />
+                    <span className="truncate">
+                      {debtForm.personName || debtForm.nickname
+                        ? `เลือกแล้ว: ${debtForm.personName || debtForm.nickname}${debtForm.personName && debtForm.nickname ? ` (${debtForm.nickname})` : ''}`
+                        : `เลือกรายชื่อที่มีอยู่แล้ว (${ledgerSummary.peopleList.length} คน)`}
+                    </span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0 inline-flex items-center gap-0.5">
+                    เลือกรายชื่อ
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </span>
                 </button>
               </div>
 
@@ -8731,7 +9052,7 @@ slipApiProvider === p.id ? pillActive : textMuted
                     ถังขยะ ({trashItems.length})
                   </h3>
                   <p className={`text-[11px] truncate ${textMuted}`}>
-                    กู้คืนรายการหรือรายชื่อที่เผลอลบกลับเข้าสู่บัญชีได้ทันที
+                    รายการในถังขยะจะถูกลบถาวรอัตโนมัติหลังครบ {TRASH_RETENTION_DAYS} วัน
                   </p>
                 </div>
               </div>
@@ -8764,13 +9085,14 @@ slipApiProvider === p.id ? pillActive : textMuted
                 <Trash2 className={`w-7 h-7 mx-auto mb-2 opacity-50 ${textMuted}`} />
                 <p className="text-xs font-semibold">ถังขยะว่างเปล่า</p>
                 <p className={`text-[11px] mt-1 ${textMuted}`}>
-                  หากเผลอลบรายการหรือรายชื่อหนี้ ข้อมูลจะมาเก็บไว้ที่นี่เพื่อกดกู้คืนได้
+                  หากเผลอลบรายการหรือรายชื่อหนี้ ข้อมูลจะเก็บไว้ที่นี่ {TRASH_RETENTION_DAYS} วันก่อนลบถาวรอัตโนมัติ
                 </p>
               </div>
             ) : (
               <div className="space-y-2.5">
                 {trashItems.map((item) => {
                   const isPerson = item.kind === 'person';
+                  const daysLeft = getTrashDaysLeft(item.deletedAt);
                   const title = isPerson
                     ? `รายชื่อ: ${item.personName}`
                     : `${item.tx?.personName || 'รายการ'} · ฿${formatMoney(item.tx?.amount || 0)}`;
@@ -8788,6 +9110,19 @@ slipApiProvider === p.id ? pillActive : textMuted
                             className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${bgCard}`}
                           >
                             {isPerson ? 'รายชื่อ' : 'รายการ'}
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 tabular-nums ${
+                              daysLeft <= 3
+                                ? darkMode
+                                  ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                                  : 'bg-rose-50 border-rose-200 text-rose-700'
+                                : darkMode
+                                ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                : 'bg-amber-50 border-amber-200 text-amber-700'
+                            }`}
+                          >
+                            เหลืออีก {daysLeft} วัน
                           </span>
                           <p className="text-xs sm:text-sm font-semibold truncate">{title}</p>
                         </div>
@@ -8820,6 +9155,228 @@ slipApiProvider === p.id ? pillActive : textMuted
                 })}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================== */}
+      {/* MODAL: PERSON PICKER CARDS */}
+      {/* ========================== */}
+      {personPickerContext && (
+        <div
+          onClick={() => setPersonPickerContext(null)}
+          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full sm:max-w-2xl max-h-[88vh] flex flex-col rounded-t-[28px] sm:rounded-[28px] border shadow-2xl anim-modal overflow-hidden ${bgCard}`}
+          >
+            {/* Picker Header */}
+            <div className="p-5 pb-3.5 border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${bgSubtle}`}
+                >
+                  <Users className="w-4 h-4 text-blue-500" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold truncate">
+                    เลือกรายชื่อ ({ledgerSummary.peopleList.length} คน)
+                  </h3>
+                  <p className={`text-[11px] truncate ${textMuted}`}>
+                    {personPickerContext === 'slip'
+                      ? 'เลือกว่าจะบันทึกสลิปนี้เข้าในรายชื่อของใคร'
+                      : 'เลือกบุคคลที่มีรายชื่ออยู่แล้วเพื่อบันทึกหนี้'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPersonPickerContext(null)}
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer ${bgSubtle}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Search & Create New Option */}
+            <div className="px-5 pt-3.5 pb-2.5 space-y-2.5 shrink-0">
+              <div className="relative">
+                <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`} />
+                <input
+                  type="text"
+                  autoFocus
+                  value={personPickerSearch}
+                  onChange={(e) => setPersonPickerSearch(e.target.value)}
+                  placeholder="ค้นหาชื่อ หรือ ชื่อเล่น..."
+                  className={`w-full pl-10 pr-3.5 py-2.5 rounded-2xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (personPickerContext === 'slip') {
+                    setSlipForm((p) => ({ ...p, targetPersonName: '' }));
+                  } else {
+                    setDebtForm((p) => ({ ...p, personName: '', nickname: '' }));
+                  }
+                  setPersonPickerContext(null);
+                }}
+                className={`w-full min-h-[42px] px-3.5 py-2 rounded-2xl border border-dashed text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-all hover:border-blue-500 ${bgSubtle}`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Plus className="w-4 h-4 text-blue-500 shrink-0" />
+                  <span className="truncate">
+                    {personPickerContext === 'slip'
+                      ? `ใช้ชื่อตามสลิป / สร้างรายชื่อใหม่ (${stripNamePrefix(slipForm.direction === 'transfer_in' ? slipForm.senderName : slipForm.recipientName) || 'รายชื่อใหม่'})`
+                      : 'ไม่เลือกจากรายชื่อเดิม (กรอกชื่อใหม่เอง)'}
+                  </span>
+                </span>
+                {personPickerContext === 'slip' && !slipForm.targetPersonName && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-300 shrink-0">
+                    กำลังใช้อยู่
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Person Cards Grid (Matches รายชื่อหนี้ card style) */}
+            <div className="flex-1 overflow-y-auto px-5 pb-5 pt-1">
+              {(() => {
+                const q = personPickerSearch.trim().toLowerCase();
+                const filteredPickerPeople = ledgerSummary.peopleList.filter((p) => {
+                  if (!q) return true;
+                  return (
+                    p.name.toLowerCase().includes(q) ||
+                    (p.nickname || '').toLowerCase().includes(q)
+                  );
+                });
+
+                if (filteredPickerPeople.length === 0) {
+                  return (
+                    <div className={`rounded-2xl border p-8 text-center ${bgSubtle}`}>
+                      <Users className={`w-7 h-7 mx-auto mb-2 opacity-50 ${textMuted}`} />
+                      <p className="text-xs font-semibold">ไม่พบรายชื่อที่ค้นหา</p>
+                      <p className={`text-[11px] mt-1 ${textMuted}`}>
+                        ลองค้นหาด้วยคำอื่น หรือกดสร้างรายชื่อใหม่ด้านบน
+                      </p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {filteredPickerPeople.map((person) => {
+                      const isCurrentlySelected =
+                        personPickerContext === 'slip'
+                          ? slipForm.targetPersonName === person.name
+                          : debtForm.personName === person.name ||
+                            (person.isNicknameOnly &&
+                              (debtForm.nickname === person.name ||
+                                debtForm.nickname === person.nickname));
+                      const lentTotal = person.totalLent || 0;
+                      const returnedTotal = person.totalRepaid || 0;
+                      const net = person.netBalance || 0;
+
+                      return (
+                        <button
+                          key={person.name}
+                          type="button"
+                          onClick={() => {
+                            if (personPickerContext === 'slip') {
+                              setSlipForm((p) => ({
+                                ...p,
+                                targetPersonName: person.name,
+                                nickname: person.nickname || p.nickname,
+                              }));
+                            } else {
+                              setDebtForm((p) => ({
+                                ...p,
+                                personName: person.isNicknameOnly ? '' : person.name,
+                                nickname: person.nickname || (person.isNicknameOnly ? person.name : ''),
+                              }));
+                            }
+                            setPersonPickerContext(null);
+                          }}
+                          className={`w-full rounded-[22px] border p-3.5 text-left transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                            isCurrentlySelected
+                              ? darkMode
+                                ? 'bg-blue-500/15 border-blue-500/60 ring-2 ring-blue-500/30'
+                                : 'bg-blue-50/90 border-blue-500 ring-2 ring-blue-500/20'
+                              : `${bgCard} hover:border-blue-400/60 hover:-translate-y-0.5`
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <DebtDonutChart
+                              lent={lentTotal}
+                              repaid={returnedTotal}
+                              size={44}
+                              strokeWidth={5}
+                              darkMode={darkMode}
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {person.pinned && (
+                                  <Pin className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />
+                                )}
+                                <p className="text-xs sm:text-sm font-semibold truncate">
+                                  {person.name}
+                                </p>
+                                {person.nickname && person.nickname !== person.name && (
+                                  <span
+                                    className={`text-[10px] font-medium px-1.5 py-0.5 rounded-md border shrink-0 ${bgSubtle}`}
+                                  >
+                                    {person.nickname}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] font-medium tabular-nums">
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+                                  <span className={textMuted}>ยืม</span>
+                                  <span className={payableText}>฿{formatMoney(lentTotal)}</span>
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                  <span className={textMuted}>คืน</span>
+                                  <span className={receivableText}>฿{formatMoney(returnedTotal)}</span>
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <p
+                              className={`text-xs sm:text-sm font-bold tabular-nums ${
+                                net > 0
+                                  ? receivableText
+                                  : net < 0
+                                  ? payableText
+                                  : textMuted
+                              }`}
+                            >
+                              {net > 0 ? '+' : net < 0 ? '-' : ''}฿{formatMoney(Math.abs(net))}
+                            </p>
+                            <span
+                              className={`inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${
+                                net > 0
+                                  ? receivableBadge
+                                  : net < 0
+                                  ? payableBadge
+                                  : bgSubtle
+                              }`}
+                            >
+                              {net > 0 ? 'เขาติดเรา' : net < 0 ? 'เราติดเขา' : 'เคลียร์แล้ว'}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         </div>
       )}
