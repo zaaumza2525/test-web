@@ -61,6 +61,8 @@ export default async function handler(req, res) {
         peopleMap: body.peopleMap && typeof body.peopleMap === 'object' ? body.peopleMap : {},
         savedAccounts: Array.isArray(body.savedAccounts) ? body.savedAccounts : [],
         trashItems: Array.isArray(body.trashItems) ? body.trashItems : [],
+        barSplits: Array.isArray(body.barSplits) ? body.barSplits : [],
+        ownerQrImage: typeof body.ownerQrImage === 'string' ? body.ownerQrImage : '',
         adminPin: typeof body.adminPin === 'string' && body.adminPin.length >= 4 ? body.adminPin : '000000',
         updatedAt: Number(body.updatedAt) || Date.now(),
       };

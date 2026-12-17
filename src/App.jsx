@@ -69,6 +69,7 @@ import {
   Phone,
   Banknote,
   MoreHorizontal,
+  Wine,
 } from 'lucide-react';
 import {
   THAI_FESTIVAL_THEMES,
@@ -80,6 +81,7 @@ import {
   FestivalParticles,
   FESTIVAL_DECOR_STYLES,
 } from './FestivalDecor';
+import BarSplitTab, { compressImageToDataUrl } from './BarSplitTab';
 
 const DEFAULT_OWNER_NAME = 'กฤตยะ ปั๋นแก้ว';
 const DEFAULT_OWNER_ID = 'krittaya';
@@ -1048,6 +1050,12 @@ export default function App() {
   const [trashItems, setTrashItems] = useState([]);
   const [showTrashModal, setShowTrashModal] = useState(false);
 
+  // Bar Bill Splitter & Owner QR Code
+  const [barSplits, setBarSplits] = useState([]);
+  const [ownerQrImage, setOwnerQrImage] = useState('');
+  const [showOwnerQrModal, setShowOwnerQrModal] = useState(false);
+  const ownerQrInputRef = useRef(null);
+
   // Mobile Pull-to-Refresh State
   const [pullDistance, setPullDistance] = useState(0);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
@@ -1405,6 +1413,12 @@ export default function App() {
     if (Array.isArray(data.trashItems)) {
       setTrashItems(pruneExpiredTrash(data.trashItems));
     }
+    if (Array.isArray(data.barSplits)) {
+      setBarSplits(data.barSplits);
+    }
+    if (typeof data.ownerQrImage === 'string') {
+      setOwnerQrImage(data.ownerQrImage);
+    }
     if (typeof data.adminPin === 'string' && data.adminPin.length >= 6) {
       setAdminPin(data.adminPin);
     }
@@ -1481,6 +1495,8 @@ export default function App() {
     let localPeople = {};
     let localAccounts = [];
     let localTrash = [];
+    let localBarSplits = [];
+    let localOwnerQr = '';
     let localPin = ownerRecord.pin || DEFAULT_PIN;
 
     try {
@@ -1525,6 +1541,12 @@ export default function App() {
         if (Array.isArray(parsed.trashItems)) {
           localTrash = pruneExpiredTrash(parsed.trashItems);
         }
+        if (Array.isArray(parsed.barSplits)) {
+          localBarSplits = parsed.barSplits;
+        }
+        if (typeof parsed.ownerQrImage === 'string') {
+          localOwnerQr = parsed.ownerQrImage;
+        }
         if (typeof parsed.adminPin === 'string' && parsed.adminPin.length >= 6) {
           localPin = ownerRecord.password || ownerRecord.pin || parsed.adminPin;
         }
@@ -1546,6 +1568,8 @@ export default function App() {
     setPeopleMap(localPeople);
     setSavedAccounts(localAccounts);
     setTrashItems(localTrash);
+    setBarSplits(localBarSplits);
+    setOwnerQrImage(localOwnerQr);
     setAdminPin(localPin);
     setSlipForm((prev) => ({
       ...prev,
@@ -1577,7 +1601,7 @@ export default function App() {
           ) {
             applyCloudPayload(serverData, ownerNameForLoad);
           } else if (
-            (localTxs.length > 0 || localAccounts.length > 0 || localTrash.length > 0) &&
+            (localTxs.length > 0 || localAccounts.length > 0 || localTrash.length > 0 || localBarSplits.length > 0 || Boolean(localOwnerQr)) &&
             (!serverData || localUpdatedAt > serverUpdatedAt)
           ) {
             await pushToBuiltInCloud({
@@ -1587,6 +1611,8 @@ export default function App() {
               peopleMap: localPeople,
               savedAccounts: localAccounts,
               trashItems: localTrash,
+              barSplits: localBarSplits,
+              ownerQrImage: localOwnerQr,
               adminPin: localPin,
               updatedAt: localUpdatedAt || Date.now(),
             });
@@ -1622,6 +1648,8 @@ export default function App() {
           peopleMap,
           savedAccounts,
           trashItems,
+          barSplits,
+          ownerQrImage,
           adminPin,
           darkMode,
           cloudUrl,
@@ -1652,6 +1680,8 @@ export default function App() {
         peopleMap,
         savedAccounts,
         trashItems,
+        barSplits,
+        ownerQrImage,
         adminPin,
         updatedAt: nowTs,
       });
@@ -1665,6 +1695,8 @@ export default function App() {
     peopleMap,
     savedAccounts,
     trashItems,
+    barSplits,
+    ownerQrImage,
     adminPin,
     darkMode,
     cloudUrl,
@@ -3602,12 +3634,26 @@ export default function App() {
     ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
     : 'bg-rose-50 text-rose-700 border-rose-200';
 
+  const handleOwnerQrUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 720, 0.8);
+      setOwnerQrImage(dataUrl);
+      showToastMessage('บันทึก QR Code เจ้าของระบบเรียบร้อยแล้ว', 'success');
+    } catch {
+      showToastMessage('อัปโหลด QR Code ไม่สำเร็จ กรุณาลองใหม่', 'error');
+    }
+  };
+
   const navItems = [
     { id: 'dashboard', label: 'ภาพรวม', icon: LayoutDashboard, shortcut: '1' },
     { id: 'people', label: 'รายชื่อหนี้', icon: Users, shortcut: '2' },
     { id: 'scan', label: 'สแกนสลิป', icon: QrCode, shortcut: '3' },
-    { id: 'history', label: 'ประวัติโอน', icon: History, shortcut: '4' },
-    { id: 'sync', label: 'ตั้งค่า', icon: Settings, shortcut: '5' },
+    { id: 'bar', label: 'หารร้านเหล้า', mobileLabel: 'หารเหล้า', icon: Wine, shortcut: '4' },
+    { id: 'history', label: 'ประวัติโอน', icon: History, shortcut: '5' },
+    { id: 'sync', label: 'ตั้งค่า', icon: Settings, shortcut: '6' },
   ];
   const activeNavIndex = navItems.findIndex((item) => item.id === activeTab);
   const activeNavLabel = navItems.find((item) => item.id === activeTab)?.label || 'ภาพรวม';
@@ -4365,6 +4411,15 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setShowOwnerQrModal(true)}
+              className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+              title="QR Code รับเงินเจ้าของระบบ"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>{ownerQrImage ? 'QR ของฉัน' : 'ใส่ QR เจ้าของ'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowAccountsModal(true)}
               className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
               title="สมุดบันทึกเลขบัญชีธนาคาร"
@@ -4468,6 +4523,19 @@ export default function App() {
                     <div
                       className={`absolute right-0 mt-2 w-48 rounded-2xl border shadow-xl p-1.5 z-50 space-y-0.5 anim-dropdown ${bgCard}`}
                     >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileMoreMenu(false);
+                          setShowOwnerQrModal(true);
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer ${
+                          darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <QrCode className="w-4 h-4 text-slate-500" />
+                        <span>{ownerQrImage ? 'QR รับเงินของฉัน' : 'ใส่ QR เจ้าของระบบ'}</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -6234,9 +6302,17 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                     </label>
                     <input
                       type="number"
+                      inputMode="decimal"
+                      enterKeyHint="done"
                       step="0.01"
                       min="0"
                       value={slipForm.amount}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                      }}
                       onChange={(e) => setSlipForm((p) => ({ ...p, amount: e.target.value }))}
                       placeholder="0.00"
                       className={`w-full min-w-0 max-w-full box-border px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none transition-all ${inputCls}`}
@@ -6527,6 +6603,30 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
               )}
             </div>
           </div>
+        )}
+
+        {/* ========================== */}
+        {/* TAB: BAR BILL SPLITTER     */}
+        {/* ========================== */}
+        {activeTab === 'bar' && (
+          <BarSplitTab
+            barSplits={barSplits}
+            setBarSplits={setBarSplits}
+            ownerName={OWNER_NAME}
+            ownerQrImage={ownerQrImage}
+            onOpenOwnerQrModal={() => setShowOwnerQrModal(true)}
+            darkMode={darkMode}
+            bgCard={bgCard}
+            bgSubtle={bgSubtle}
+            textMuted={textMuted}
+            inputCls={inputCls}
+            btnPrimary={btnPrimary}
+            pillActive={pillActive}
+            formatMoney={formatMoney}
+            formatThaiDateLabel={formatThaiDateLabel}
+            getTodayDate={getTodayDate}
+            showToastMessage={showToastMessage}
+          />
         )}
 
         {/* ========================== */}
@@ -7697,10 +7797,10 @@ slipApiProvider === p.id ? pillActive : textMuted
               : 'bg-[#0F172A]/95 border-slate-700/40 ring-1 ring-inset ring-white/10'
           }`}
         >
-          <div className="relative grid grid-cols-5 items-center">
+          <div className="relative grid grid-cols-6 items-center">
             {/* Gliding Notch Pill */}
             <div
-              className="absolute top-0 bottom-0 left-0 w-1/5 p-0.5 pointer-events-none notch-pill"
+              className="absolute top-0 bottom-0 left-0 w-1/6 p-0.5 pointer-events-none notch-pill"
               style={{ transform: `translateX(${Math.max(0, activeNavIndex) * 100}%)` }}
             >
               <div className={`w-full h-full rounded-[22px] ${activeFestivalTheme.notchPill}`} />
@@ -7718,9 +7818,9 @@ slipApiProvider === p.id ? pillActive : textMuted
                     isActive ? 'text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2.25 : 1.85} />
-                  <span className="text-[10px] font-semibold leading-none tracking-tight">
-                    {item.label}
+                  <Icon className="w-[17px] h-[17px]" strokeWidth={isActive ? 2.25 : 1.85} />
+                  <span className="text-[9.5px] font-semibold leading-none tracking-tight truncate max-w-full px-0.5">
+                    {item.mobileLabel || item.label}
                   </span>
                 </button>
               );
@@ -7752,7 +7852,16 @@ slipApiProvider === p.id ? pillActive : textMuted
               </button>
             </div>
 
-            <form onSubmit={handleSaveManualDebt} className="space-y-3.5">
+            <form
+              onSubmit={handleSaveManualDebt}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target?.tagName === 'INPUT') {
+                  e.preventDefault();
+                  e.target.blur();
+                }
+              }}
+              className="space-y-3.5"
+            >
               <div className={`grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border ${bgSubtle}`}>
                 <button
                   type="button"
@@ -7911,10 +8020,18 @@ slipApiProvider === p.id ? pillActive : textMuted
                   <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ยอดเงิน (บาท)</label>
                   <input
                     type="number"
+                    inputMode="decimal"
+                    enterKeyHint="done"
                     step="0.01"
                     min="0"
                     required
                     value={debtForm.amount}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                    }}
                     onChange={(e) => setDebtForm((p) => ({ ...p, amount: e.target.value }))}
                     placeholder="0.00"
                     className={`w-full min-w-0 max-w-full box-border px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
@@ -8091,11 +8208,18 @@ slipApiProvider === p.id ? pillActive : textMuted
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
+                    enterKeyHint="done"
                     step="0.01"
                     min="0"
                     required
-                    autoFocus
                     value={offsetForm.amount}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
+                    }}
                     onChange={(e) => setOffsetForm((p) => ({ ...p, amount: e.target.value }))}
                     placeholder="0.00"
                     className={`w-full min-w-0 max-w-full box-border px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
@@ -9206,6 +9330,92 @@ slipApiProvider === p.id ? pillActive : textMuted
                 );
               })()}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================== */}
+      {/* MODAL: OWNER QR CODE       */}
+      {/* ========================== */}
+      {showOwnerQrModal && (
+        <div
+          onClick={() => setShowOwnerQrModal(false)}
+          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-sm rounded-[24px] border p-5 shadow-2xl anim-modal space-y-4 ${bgCard}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold truncate">QR Code เจ้าของระบบ</h3>
+                <p className={`text-xs truncate ${textMuted}`}>{OWNER_NAME}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOwnerQrModal(false)}
+                className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <input
+              ref={ownerQrInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleOwnerQrUpload}
+              className="hidden"
+            />
+
+            {ownerQrImage ? (
+              <div className="space-y-3 text-center">
+                <div className="bg-white p-3 rounded-2xl border border-slate-200 inline-block mx-auto">
+                  <img
+                    src={ownerQrImage}
+                    alt={`QR รับเงิน ${OWNER_NAME}`}
+                    className="max-h-72 w-auto object-contain rounded-lg"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => ownerQrInputRef.current?.click()}
+                    className={`min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>เปลี่ยนรูป QR</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOwnerQrImage('');
+                      showToastMessage('ลบ QR Code เจ้าของระบบแล้ว', 'neutral');
+                    }}
+                    className={`min-h-[40px] rounded-xl border text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>ลบ QR</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => ownerQrInputRef.current?.click()}
+                className={`w-full rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer transition-colors ${
+                  darkMode
+                    ? 'border-slate-700 hover:border-slate-500 bg-slate-900/40'
+                    : 'border-slate-300 hover:border-slate-500 bg-slate-50/70'
+                }`}
+              >
+                <QrCode className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
+                <p className="text-sm font-semibold">แตะเพื่อใส่รูป QR Code ของคุณ</p>
+                <p className={`text-xs mt-1 ${textMuted}`}>
+                  ใช้รับโอนเงินและดึงไปใช้ในวงหารร้านเหล้าได้ทันที
+                </p>
+              </button>
+            )}
           </div>
         </div>
       )}
