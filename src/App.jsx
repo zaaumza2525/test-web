@@ -67,6 +67,8 @@ import {
   CreditCard,
   Mail,
   Phone,
+  Banknote,
+  MoreHorizontal,
 } from 'lucide-react';
 import {
   THAI_FESTIVAL_THEMES,
@@ -1005,6 +1007,8 @@ export default function App() {
   const [pinError, setPinError] = useState('');
   const [personPickerContext, setPersonPickerContext] = useState(null); // 'debt' | 'slip' | null
   const [personPickerSearch, setPersonPickerSearch] = useState('');
+  const [showMobileMoreMenu, setShowMobileMoreMenu] = useState(false);
+  const [showDebtAdvanced, setShowDebtAdvanced] = useState(false);
   const [festivalOverride, setFestivalOverride] = useState(() => {
     try {
       return localStorage.getItem(FESTIVAL_THEME_STORAGE_KEY) || 'auto';
@@ -3614,9 +3618,7 @@ export default function App() {
   if (!isUnlocked) {
     return (
       <div
-        className={`min-h-screen flex flex-col items-center justify-center p-4 lg:p-8 transition-colors duration-200 relative overflow-hidden ${bgPage} ${
-          darkMode ? 'vault-grid-dark' : 'vault-grid-light'
-        }`}
+        className={`min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 transition-colors duration-200 relative overflow-hidden ${bgPage}`}
         style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
       >
         <style>{MOTION_STYLES}</style>
@@ -3624,250 +3626,334 @@ export default function App() {
         <FestivalParticles themeId={activeFestivalTheme.id} enabled={festivalParticlesEnabled} />
 
         <div
-          className={`w-full max-w-[420px] lg:max-w-[860px] rounded-[32px] border shadow-2xl anim-modal relative z-30 overflow-hidden lg:grid lg:grid-cols-12 ${
+          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 overflow-hidden ${
             darkMode
-              ? 'bg-[#111114]/95 border-zinc-800/90 backdrop-blur-xl ring-1 ring-inset ring-white/[0.04]'
-              : 'bg-white/95 border-zinc-200/90 backdrop-blur-xl ring-1 ring-inset ring-black/[0.02]'
+              ? 'bg-[#111827] border-slate-800'
+              : 'bg-white border-slate-200'
           }`}
         >
-          {/* Desktop Left Architectural Vault Panel (Hidden on Mobile) */}
-          <aside className={`hidden lg:flex lg:col-span-5 flex-col justify-between p-8 text-white vault-hero-grid border-r ${activeFestivalTheme.lockAside}`}>
-            <div className="relative z-10">
-              <div className="flex items-center gap-3 mb-8">
-                <div className={`w-11 h-11 rounded-2xl flex items-center justify-center ${activeFestivalTheme.brandIconLarge}`}>
+          <div className="p-6 sm:p-7">
+            {/* Header */}
+            <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center gap-3">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center ${activeFestivalTheme.brandIcon}`}
+                >
                   <Wallet className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase tracking-[0.18em] font-semibold text-white/65">
-                    Private Ledger
-                  </p>
-                  <h2 className="text-base font-semibold tracking-tight text-white">
-                    ระบบบัญชีหนี้ส่วนตัว
-                  </h2>
-                </div>
-              </div>
-
-              {isFestivalStyled && (
-                <div className="flex items-center gap-3 mb-4">
-                  {festivalParticlesEnabled && (
-                    <FestivalMascot themeId={activeFestivalTheme.id} size={58} />
-                  )}
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[11px] font-semibold text-white">
-                    <span>{activeFestivalTheme.emoji}</span>
-                    <span>{activeFestivalTheme.name}</span>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-2.5">
-                <h3 className="text-2xl font-semibold tracking-tight leading-snug text-white">
-                  {isFestivalStyled ? activeFestivalTheme.greeting : 'บันทึกหนี้และตรวจสลิป'}
-                </h3>
-                <p className="text-xs leading-relaxed text-white/75">
-                  แยกข้อมูลส่วนตัวของแต่ละบัญชีอย่างอิสระ ซิงค์อัตโนมัติระหว่างมือถือและคอมพิวเตอร์
-                </p>
-              </div>
-            </div>
-
-            <div className="relative z-10 pt-6 border-t border-white/15 text-[11px] text-white/75 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-white/90 shrink-0" />
-              <span>เข้าสู่ระบบด้วย Username / อีเมล / เบอร์โทร และกู้คืนรหัสผ่านทางอีเมลได้</span>
-            </div>
-          </aside>
-
-          {/* Right Auth Panel (Full card on Mobile, 7 cols on Desktop) */}
-          <div className="p-6 sm:p-7 lg:p-8 lg:col-span-7 flex flex-col justify-between">
-            <div>
-              {/* Header */}
-              <div className="flex items-center justify-between mb-5">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-11 h-11 rounded-2xl flex items-center justify-center ${activeFestivalTheme.brandIcon}`}
-                  >
-                    <Lock className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className={`text-[10px] uppercase tracking-[0.18em] font-semibold ${textMuted}`}>
-                      Private Ledger Account
-                    </p>
-                    <h1 className="text-[15px] font-semibold tracking-tight">
-                      {authView === 'register'
-                        ? 'สมัครสมาชิกใหม่'
-                        : authView === 'forgot'
-                        ? 'ลืมรหัสผ่าน'
-                        : 'เข้าสู่ระบบ'}
-                    </h1>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
+                  <h1 className="text-base font-semibold tracking-tight">บัญชีหนี้ส่วนตัว</h1>
                   {isFestivalStyled && (
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-semibold ${
-                        darkMode ? activeFestivalTheme.badgeDark : activeFestivalTheme.badgeLight
-                      }`}
-                    >
-                      <span>{activeFestivalTheme.emoji}</span>
-                      <span className="hidden sm:inline">{activeFestivalTheme.shortName}</span>
-                    </span>
+                    <p className={`text-[11px] font-medium ${textMuted}`}>
+                      {activeFestivalTheme.emoji} {activeFestivalTheme.shortName}
+                    </p>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setDarkMode((d) => !d)}
-                    className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                    aria-label="สลับโหมดสี"
-                  >
-                    {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                  </button>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+                aria-label="สลับโหมดสี"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+            </div>
 
-              {/* Mode Switcher Tabs (เข้าสู่ระบบ / สมัครสมาชิก) */}
-              {authView !== 'forgot' && (
-                <div className={`grid grid-cols-2 gap-1 p-1 rounded-2xl border mb-5 ${bgSubtle}`}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthView('login');
+            {/* Mode Switcher Tabs */}
+            {authView !== 'forgot' && (
+              <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border mb-5 ${bgSubtle}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthView('login');
+                    setPinError('');
+                  }}
+                  className={`min-h-[36px] rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    authView === 'login' ? pillActive : textMuted
+                  }`}
+                >
+                  เข้าสู่ระบบ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthView('register');
+                    setPinError('');
+                  }}
+                  className={`min-h-[36px] rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    authView === 'register' ? pillActive : textMuted
+                  }`}
+                >
+                  สมัครสมาชิก
+                </button>
+              </div>
+            )}
+
+            {authView === 'register' ? (
+              <form onSubmit={handleRegisterOwner} className="space-y-3">
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    ชื่อ-นามสกุล
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={registerForm.name}
+                    onChange={(e) => {
+                      setRegisterForm((p) => ({ ...p, name: e.target.value }));
                       setPinError('');
                     }}
-                    className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                      authView === 'login' ? pillActive : textMuted
-                    }`}
-                  >
-                    เข้าสู่ระบบ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthView('register');
-                      setPinError('');
-                    }}
-                    className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                      authView === 'register' ? pillActive : textMuted
-                    }`}
-                  >
-                    สมัครสมาชิกใหม่
-                  </button>
+                    placeholder="เช่น สมชาย ใจดี"
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
                 </div>
-              )}
 
-              {authView === 'register' ? (
-                <form onSubmit={handleRegisterOwner} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                      ชื่อ-นามสกุล
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      Username
                     </label>
                     <input
                       type="text"
                       required
-                      value={registerForm.name}
+                      autoComplete="username"
+                      value={registerForm.username}
                       onChange={(e) => {
-                        setRegisterForm((p) => ({ ...p, name: e.target.value }));
+                        setRegisterForm((p) => ({ ...p, username: e.target.value.replace(/\s/g, '') }));
                         setPinError('');
                       }}
-                      placeholder="เช่น สมชาย ใจดี"
+                      placeholder="somchai99"
                       className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                  </div>
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      เบอร์โทรศัพท์
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      autoComplete="tel"
+                      value={registerForm.phone}
+                      onChange={(e) => {
+                        setRegisterForm((p) => ({ ...p, phone: e.target.value }));
+                        setPinError('');
+                      }}
+                      placeholder="081-234-5678"
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    อีเมล
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={registerForm.email}
+                    onChange={(e) => {
+                      setRegisterForm((p) => ({ ...p, email: e.target.value }));
+                      setPinError('');
+                    }}
+                    placeholder="you@example.com"
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      รหัสผ่าน
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={registerForm.password}
+                      onChange={(e) => {
+                        setRegisterForm((p) => ({ ...p, password: e.target.value }));
+                        setPinError('');
+                      }}
+                      placeholder="อย่างน้อย 6 ตัว"
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                  </div>
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      ยืนยันรหัสผ่าน
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={registerForm.confirmPassword}
+                      onChange={(e) => {
+                        setRegisterForm((p) => ({ ...p, confirmPassword: e.target.value }));
+                        setPinError('');
+                      }}
+                      placeholder="กรอกซ้ำอีกครั้ง"
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                  </div>
+                </div>
+
+                {pinError && (
+                  <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    {pinError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className={`w-full min-h-[44px] rounded-xl text-sm font-semibold cursor-pointer transition-all ${btnPrimary}`}
+                >
+                  สมัครสมาชิก
+                </button>
+              </form>
+            ) : authView === 'forgot' ? (
+              forgotForm.step === 'request' ? (
+                <form onSubmit={handleSendResetEmail} className="space-y-3.5">
+                  <div>
+                    <h2 className="text-sm font-semibold">รีเซ็ตรหัสผ่านทางอีเมล</h2>
+                    <p className={`text-xs mt-0.5 ${textMuted}`}>
+                      กรอกอีเมลที่สมัครไว้เพื่อรับรหัสยืนยัน 6 หลัก
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      อีเมล
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={forgotForm.email}
+                      onChange={(e) => {
+                        setForgotForm((p) => ({ ...p, email: e.target.value }));
+                        setPinError('');
+                      }}
+                      placeholder="you@example.com"
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                  </div>
+
+                  {pinError && (
+                    <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                      {pinError}
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthView('login');
+                        setPinError('');
+                      }}
+                      className={`min-h-[42px] px-4 rounded-xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
+                    >
+                      กลับ
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={forgotForm.isSending}
+                      className={`flex-1 min-h-[42px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-60 ${btnPrimary}`}
+                    >
+                      {forgotForm.isSending ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>กำลังส่ง...</span>
+                        </>
+                      ) : (
+                        <span>ส่งรหัสยืนยันไปที่อีเมล</span>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleVerifyResetPassword} className="space-y-3">
+                  <div
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                      darkMode
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    }`}
+                  >
+                    <p className="font-semibold">กรอกรหัสยืนยัน 6 หลัก</p>
+                    <p className="text-[11px] mt-0.5 opacity-90">{forgotForm.sentMessage}</p>
+                    {forgotForm.fallbackCode && (
+                      <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-black/10 dark:bg-white/10 font-mono text-sm font-bold tracking-widest">
+                        <span>รหัสยืนยัน:</span>
+                        <span>{forgotForm.fallbackCode}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      รหัสยืนยัน 6 หลัก
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={forgotForm.codeInput}
+                      onChange={(e) => {
+                        setForgotForm((p) => ({
+                          ...p,
+                          codeInput: e.target.value.replace(/\D/g, '').slice(0, 6),
+                        }));
+                        setPinError('');
+                      }}
+                      placeholder="000000"
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm tracking-[0.25em] font-semibold text-center tabular-nums outline-none ${inputCls}`}
                     />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        Username
-                      </label>
-                      <div className="relative">
-                        <User className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
-                        <input
-                          type="text"
-                          required
-                          autoComplete="username"
-                          value={registerForm.username}
-                          onChange={(e) => {
-                            setRegisterForm((p) => ({ ...p, username: e.target.value.replace(/\s/g, '') }));
-                            setPinError('');
-                          }}
-                          placeholder="somchai99"
-                          className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        เบอร์โทรศัพท์
-                      </label>
-                      <div className="relative">
-                        <Phone className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
-                        <input
-                          type="tel"
-                          required
-                          autoComplete="tel"
-                          value={registerForm.phone}
-                          onChange={(e) => {
-                            setRegisterForm((p) => ({ ...p, phone: e.target.value }));
-                            setPinError('');
-                          }}
-                          placeholder="081-234-5678"
-                          className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                      อีเมล (ใช้สำหรับกู้คืนรหัสผ่าน)
-                    </label>
-                    <div className="relative">
-                      <Mail className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
-                      <input
-                        type="email"
-                        required
-                        autoComplete="email"
-                        value={registerForm.email}
-                        onChange={(e) => {
-                          setRegisterForm((p) => ({ ...p, email: e.target.value }));
-                          setPinError('');
-                        }}
-                        placeholder="you@example.com"
-                        className={`w-full pl-9 pr-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)
+                      <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                        รหัสผ่านใหม่
                       </label>
                       <input
                         type="password"
                         required
                         minLength={6}
                         autoComplete="new-password"
-                        value={registerForm.password}
+                        value={forgotForm.newPassword}
                         onChange={(e) => {
-                          setRegisterForm((p) => ({ ...p, password: e.target.value }));
+                          setForgotForm((p) => ({ ...p, newPassword: e.target.value }));
                           setPinError('');
                         }}
-                        placeholder="••••••"
+                        placeholder="อย่างน้อย 6 ตัว"
                         className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                       />
                     </div>
                     <div>
-                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        ยืนยันรหัสผ่าน
+                      <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                        ยืนยันรหัสผ่านใหม่
                       </label>
                       <input
                         type="password"
                         required
                         minLength={6}
                         autoComplete="new-password"
-                        value={registerForm.confirmPassword}
+                        value={forgotForm.confirmPassword}
                         onChange={(e) => {
-                          setRegisterForm((p) => ({ ...p, confirmPassword: e.target.value }));
+                          setForgotForm((p) => ({ ...p, confirmPassword: e.target.value }));
                           setPinError('');
                         }}
-                        placeholder="••••••"
+                        placeholder="กรอกซ้ำอีกครั้ง"
                         className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                       />
                     </div>
@@ -3880,329 +3966,126 @@ export default function App() {
                     </p>
                   )}
 
-                  <button
-                    type="submit"
-                    className={`w-full min-h-[44px] rounded-2xl text-sm font-semibold cursor-pointer transition-all ${btnPrimary}`}
-                  >
-                    สมัครสมาชิกและเข้าใช้งาน
-                  </button>
-                </form>
-              ) : authView === 'forgot' ? (
-                forgotForm.step === 'request' ? (
-                  <form onSubmit={handleSendResetEmail} className="space-y-3.5">
-                    <div
-                      className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
-                        darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
-                      }`}
-                    >
-                      <p className="font-semibold">กู้คืนรหัสผ่านทางอีเมล</p>
-                      <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                        กรอกอีเมลที่สมัครไว้ ระบบจะส่งรหัสยืนยัน 6 หลักไปที่อีเมลเพื่อตั้งรหัสผ่านใหม่
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        อีเมลที่สมัครไว้
-                      </label>
-                      <div className="relative">
-                        <Mail className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
-                        <input
-                          type="email"
-                          required
-                          autoComplete="email"
-                          value={forgotForm.email}
-                          onChange={(e) => {
-                            setForgotForm((p) => ({ ...p, email: e.target.value }));
-                            setPinError('');
-                          }}
-                          placeholder="you@example.com"
-                          className={`w-full pl-9 pr-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                        />
-                      </div>
-                    </div>
-
-                    {pinError && (
-                      <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
-                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                        {pinError}
-                      </p>
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAuthView('login');
-                          setPinError('');
-                        }}
-                        className={`min-h-[42px] px-4 rounded-2xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
-                      >
-                        กลับ
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={forgotForm.isSending}
-                        className={`flex-1 min-h-[42px] rounded-2xl text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-60 ${btnPrimary}`}
-                      >
-                        {forgotForm.isSending ? (
-                          <>
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>กำลังส่งอีเมล...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Mail className="w-4 h-4" />
-                            <span>ส่งรหัสยืนยันไปที่อีเมล</span>
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <form onSubmit={handleVerifyResetPassword} className="space-y-3">
-                    <div
-                      className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
-                        darkMode
-                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                          : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                      }`}
-                    >
-                      <p className="font-semibold">ตรวจสอบรหัสยืนยัน 6 หลัก</p>
-                      <p className="text-[11px] mt-0.5 opacity-90">{forgotForm.sentMessage}</p>
-                      {forgotForm.fallbackCode && (
-                        <div className="mt-2 inline-flex items-center gap-2 px-3 py-1 rounded-xl bg-black/10 dark:bg-white/10 font-mono text-sm font-bold tracking-widest">
-                          <span>รหัสยืนยัน:</span>
-                          <span>{forgotForm.fallbackCode}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        รหัสยืนยัน 6 หลักจากอีเมล
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        required
-                        value={forgotForm.codeInput}
-                        onChange={(e) => {
-                          setForgotForm((p) => ({
-                            ...p,
-                            codeInput: e.target.value.replace(/\D/g, '').slice(0, 6),
-                          }));
-                          setPinError('');
-                        }}
-                        placeholder="กรอกรหัส 6 หลัก"
-                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm tracking-[0.25em] font-semibold text-center tabular-nums outline-none ${inputCls}`}
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                          รหัสผ่านใหม่ (6+ ตัวอักษร)
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          minLength={6}
-                          autoComplete="new-password"
-                          value={forgotForm.newPassword}
-                          onChange={(e) => {
-                            setForgotForm((p) => ({ ...p, newPassword: e.target.value }));
-                            setPinError('');
-                          }}
-                          placeholder="••••••"
-                          className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                        />
-                      </div>
-                      <div>
-                        <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                          ยืนยันรหัสผ่านใหม่
-                        </label>
-                        <input
-                          type="password"
-                          required
-                          minLength={6}
-                          autoComplete="new-password"
-                          value={forgotForm.confirmPassword}
-                          onChange={(e) => {
-                            setForgotForm((p) => ({ ...p, confirmPassword: e.target.value }));
-                            setPinError('');
-                          }}
-                          placeholder="••••••"
-                          className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                        />
-                      </div>
-                    </div>
-
-                    {pinError && (
-                      <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
-                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                        {pinError}
-                      </p>
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setForgotForm((p) => ({ ...p, step: 'request', codeInput: '' }));
-                          setPinError('');
-                        }}
-                        className={`min-h-[42px] px-4 rounded-2xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
-                      >
-                        ย้อนกลับ
-                      </button>
-                      <button
-                        type="submit"
-                        className={`flex-1 min-h-[42px] rounded-2xl text-xs font-semibold cursor-pointer transition-all ${btnPrimary}`}
-                      >
-                        ยืนยันเปลี่ยนรหัสผ่าน
-                      </button>
-                    </div>
-                  </form>
-                )
-              ) : (
-                <form onSubmit={handleLoginSubmit} className="space-y-3.5">
-                  {owners.length > 0 && (
-                    <div>
-                      <p className={`text-[11px] font-medium mb-1.5 ${textMuted}`}>
-                        เลือกบัญชีด่วน ({owners.length})
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {owners.map((ow) => {
-                          const quickId = ow.username || ow.email || ow.phone || ow.name;
-                          const isChosen =
-                            loginForm.identifier.trim().toLowerCase() === quickId.toLowerCase() ||
-                            loginForm.identifier.trim().toLowerCase() === ow.name.toLowerCase();
-                          return (
-                            <button
-                              key={ow.id}
-                              type="button"
-                              onClick={() => {
-                                setLoginForm((p) => ({ ...p, identifier: quickId }));
-                                setPinError('');
-                              }}
-                              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                                isChosen ? pillActive : bgSubtle
-                              }`}
-                            >
-                              <User className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate max-w-[150px]">{ow.name}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  <div>
-                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                      Username / อีเมล / เบอร์โทรศัพท์
-                    </label>
-                    <div className="relative">
-                      <User className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
-                      <input
-                        type="text"
-                        required
-                        autoComplete="username"
-                        value={loginForm.identifier}
-                        onChange={(e) => {
-                          setLoginForm((p) => ({ ...p, identifier: e.target.value }));
-                          setPinError('');
-                        }}
-                        placeholder="เช่น krittaya หรือ you@email.com หรือ 081..."
-                        className={`w-full pl-9 pr-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                      รหัสผ่าน
-                    </label>
-                    <div className="relative">
-                      <KeyRound className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
-                      <input
-                        type={loginForm.showPassword ? 'text' : 'password'}
-                        required
-                        autoComplete="current-password"
-                        value={loginForm.password}
-                        onChange={(e) => {
-                          setLoginForm((p) => ({ ...p, password: e.target.value }));
-                          setPinError('');
-                        }}
-                        placeholder="กรอกรหัสผ่าน"
-                        className={`w-full pl-9 pr-10 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setLoginForm((p) => ({ ...p, showPassword: !p.showPassword }))
-                        }
-                        className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg cursor-pointer ${textMuted}`}
-                        aria-label={loginForm.showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-                      >
-                        {loginForm.showPassword ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={loginForm.remember}
-                        onChange={(e) =>
-                          setLoginForm((p) => ({ ...p, remember: e.target.checked }))
-                        }
-                        className="w-4 h-4 rounded border-slate-300 accent-blue-600 cursor-pointer"
-                      />
-                      <span className="text-xs font-medium">จดจำการเข้าระบบ</span>
-                    </label>
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
-                        setForgotForm((p) => ({
-                          ...p,
-                          step: 'request',
-                          codeInput: '',
-                          fallbackCode: '',
-                          sentMessage: '',
-                        }));
-                        setAuthView('forgot');
+                        setForgotForm((p) => ({ ...p, step: 'request', codeInput: '' }));
                         setPinError('');
                       }}
-                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      className={`min-h-[42px] px-4 rounded-xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
                     >
-                      ลืมรหัสผ่าน?
+                      ย้อนกลับ
+                    </button>
+                    <button
+                      type="submit"
+                      className={`flex-1 min-h-[42px] rounded-xl text-xs font-semibold cursor-pointer transition-all ${btnPrimary}`}
+                    >
+                      ยืนยันเปลี่ยนรหัสผ่าน
                     </button>
                   </div>
-
-                  {pinError && (
-                    <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
-                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                      {pinError}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    className={`w-full min-h-[44px] rounded-2xl text-sm font-semibold cursor-pointer transition-all ${btnPrimary}`}
-                  >
-                    เข้าสู่ระบบ
-                  </button>
                 </form>
-              )}
-            </div>
+              )
+            ) : (
+              <form onSubmit={handleLoginSubmit} className="space-y-3.5">
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    Username / อีเมล / เบอร์โทร
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="username"
+                    value={loginForm.identifier}
+                    onChange={(e) => {
+                      setLoginForm((p) => ({ ...p, identifier: e.target.value }));
+                      setPinError('');
+                    }}
+                    placeholder="กรอก Username, อีเมล หรือเบอร์โทร"
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    รหัสผ่าน
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={loginForm.showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={loginForm.password}
+                      onChange={(e) => {
+                        setLoginForm((p) => ({ ...p, password: e.target.value }));
+                        setPinError('');
+                      }}
+                      placeholder="กรอกรหัสผ่าน"
+                      className={`w-full pl-3.5 pr-10 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLoginForm((p) => ({ ...p, showPassword: !p.showPassword }))
+                      }
+                      className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg cursor-pointer ${textMuted}`}
+                      aria-label={loginForm.showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                    >
+                      {loginForm.showPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={loginForm.remember}
+                      onChange={(e) =>
+                        setLoginForm((p) => ({ ...p, remember: e.target.checked }))
+                      }
+                      className="w-4 h-4 rounded border-slate-300 accent-[#1D4ED8] cursor-pointer"
+                    />
+                    <span className="text-xs font-medium">จดจำการเข้าระบบ</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotForm((p) => ({
+                        ...p,
+                        step: 'request',
+                        codeInput: '',
+                        fallbackCode: '',
+                        sentMessage: '',
+                      }));
+                      setAuthView('forgot');
+                      setPinError('');
+                    }}
+                    className="text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer"
+                  >
+                    ลืมรหัสผ่าน?
+                  </button>
+                </div>
+
+                {pinError && (
+                  <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    {pinError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className={`w-full min-h-[44px] rounded-xl text-sm font-semibold cursor-pointer transition-all ${btnPrimary}`}
+                >
+                  ดำเนินการต่อ
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </div>
@@ -4311,18 +4194,17 @@ export default function App() {
                 <div className="flex items-center gap-1.5">
                   <span className="text-sm font-semibold tracking-tight truncate">{OWNER_NAME}</span>
                 </div>
-                <p className={`text-[10px] uppercase tracking-[0.12em] font-semibold truncate ${textMuted}`}>
-                  {isFestivalStyled ? `${activeFestivalTheme.emoji} ${activeFestivalTheme.shortName}` : 'Desktop Ledger'}
-                </p>
+                {isFestivalStyled && (
+                  <p className={`text-[10px] font-semibold truncate ${textMuted}`}>
+                    {activeFestivalTheme.emoji} {activeFestivalTheme.shortName}
+                  </p>
+                )}
               </div>
             </button>
           </div>
 
           {/* Sidebar Vertical Navigation */}
           <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-            <p className={`px-3 pb-1.5 text-[10px] uppercase tracking-[0.16em] font-semibold ${textMuted}`}>
-              เมนูหลัก
-            </p>
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -4331,7 +4213,7 @@ export default function App() {
                   ? ledgerSummary.peopleList.length
                   : item.id === 'history'
                   ? transactions.length
-                  : null;
+                  : 0;
               return (
                 <button
                   key={item.id}
@@ -4349,7 +4231,7 @@ export default function App() {
                     <Icon className="w-4 h-4 shrink-0" strokeWidth={isActive ? 2.2 : 1.85} />
                     <span className="truncate">{item.label}</span>
                   </span>
-                  {badgeCount !== null && (
+                  {badgeCount > 0 && (
                     <span
                       className={`text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
                         isActive
@@ -4407,7 +4289,7 @@ export default function App() {
         {/* Desktop Sticky Workspace Topbar (>= 1024px ONLY) */}
         <header
           className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-xl px-8 items-center justify-between gap-4 transition-colors duration-200 ${
-            darkMode ? 'bg-[#0B1120]/85 border-slate-800/80' : 'bg-[#F4F7FB]/85 border-slate-200/80'
+            darkMode ? 'bg-[#0B1120]/90 border-slate-800/80' : 'bg-[#F4F7FB]/90 border-slate-200/80'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -4433,23 +4315,7 @@ export default function App() {
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="relative w-64 xl:w-72">
-              <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${textMuted}`} />
-              <input
-                type="text"
-                value={peopleSearch}
-                onChange={(e) => {
-                  setPeopleSearch(e.target.value);
-                  if (activeTab !== 'people') {
-                    setSelectedPerson(null);
-                    setActiveTab('people');
-                  }
-                }}
-                placeholder="ค้นหาชื่อลูกหนี้ / เจ้าหนี้..."
-                className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs outline-none transition-all ${inputCls}`}
-              />
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => pullFromBuiltInCloud(true)}
@@ -4508,14 +4374,6 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => handleNavClick('scan')}
-              className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>สแกนสลิป</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setShowDebtModal(true)}
               className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
             >
@@ -4525,18 +4383,18 @@ export default function App() {
           </div>
         </header>
 
-        {/* Mobile Fixed Top Toolbar (< 1024px ONLY — always visible below iOS status bar) */}
+        {/* Mobile Fixed Top Toolbar (< 1024px ONLY — compact so owner name is always readable) */}
         <header
           style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-          className={`lg:hidden fixed top-0 inset-x-0 z-40 border-b backdrop-blur-xl shadow-sm transition-colors duration-200 ${
+          className={`lg:hidden fixed top-0 inset-x-0 z-40 border-b backdrop-blur-xl transition-colors duration-200 ${
             darkMode ? 'bg-[#0B1120]/95 border-slate-800/90' : 'bg-[#F4F7FB]/95 border-slate-200/90'
           }`}
         >
-          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2">
+          <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2 relative">
             <button
               type="button"
               onClick={() => handleNavClick('dashboard')}
-              className="flex items-center gap-2 min-w-0 text-left cursor-pointer group"
+              className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
             >
               <div
                 className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95 ${activeFestivalTheme.brandIcon}`}
@@ -4544,7 +4402,7 @@ export default function App() {
                 <Wallet className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h1 className="text-[13px] sm:text-[15px] font-semibold tracking-tight truncate leading-tight">
+                <h1 className="text-sm font-semibold tracking-tight truncate leading-tight">
                   {OWNER_NAME}
                 </h1>
                 {isFestivalStyled && (
@@ -4558,49 +4416,17 @@ export default function App() {
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  setTrashItems((prev) => pruneExpiredTrash(prev));
-                  setShowTrashModal(true);
-                }}
-                className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                aria-label="ถังขยะ"
-                title="ถังขยะ (เก็บไว้ 15 วันก่อนลบอัตโนมัติ)"
-              >
-                <Trash2 className="w-4 h-4" />
-                {trashItems.length > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
-                    {trashItems.length}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAccountsModal(true)}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                aria-label="สมุดบันทึกเลขบัญชี"
-                title="สมุดบันทึกเลขบัญชี"
-              >
-                <CreditCard className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
                 onClick={() => pullFromBuiltInCloud(true)}
                 disabled={autoSyncState === 'syncing'}
-                className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
                   autoSyncState === 'synced'
                     ? darkMode
                       ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
                       : 'bg-emerald-50 border-emerald-200 text-emerald-700'
                     : bgSubtle
                 }`}
-                aria-label="ซิงค์ข้อมูลข้ามอุปกรณ์"
-                title={
-                  autoSyncState === 'syncing'
-                    ? 'กำลังซิงค์ข้อมูล...'
-                    : autoSyncState === 'synced'
-                    ? 'ซิงค์อัตโนมัติแล้ว (กดเพื่อดึงข้อมูลล่าสุด)'
-                    : 'กดเพื่อซิงค์ข้อมูลล่าสุด'
-                }
+                aria-label="ซิงค์ข้อมูล"
+                title="ซิงค์ข้อมูล"
               >
                 {autoSyncState === 'syncing' ? (
                   <RefreshCw className="w-4 h-4 animate-spin text-blue-500" />
@@ -4608,7 +4434,7 @@ export default function App() {
                   <>
                     <Cloud className="w-4 h-4" />
                     {autoSyncState === 'synced' && (
-                      <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
+                      <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
                     )}
                   </>
                 )}
@@ -4616,28 +4442,101 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowDebtModal(true)}
-                className={`min-h-[34px] px-2.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${btnPrimary}`}
+                className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${btnPrimary}`}
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>บันทึกหนี้</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                aria-label="สลับโหมดสี"
-              >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                onClick={lockVault}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                aria-label="ล็อกระบบ"
-                title="ล็อกระบบส่วนตัว"
-              >
-                <Lock className="w-4 h-4" />
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowMobileMoreMenu((v) => !v)}
+                  className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+                  aria-label="เมนูเพิ่มเติม"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                  {trashItems.length > 0 && (
+                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-500" />
+                  )}
+                </button>
+                {showMobileMoreMenu && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setShowMobileMoreMenu(false)}
+                    />
+                    <div
+                      className={`absolute right-0 mt-2 w-48 rounded-2xl border shadow-xl p-1.5 z-50 space-y-0.5 anim-dropdown ${bgCard}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileMoreMenu(false);
+                          setShowAccountsModal(true);
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer ${
+                          darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <CreditCard className="w-4 h-4 text-slate-500" />
+                        <span>สมุดเลขบัญชี</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileMoreMenu(false);
+                          setTrashItems((prev) => pruneExpiredTrash(prev));
+                          setShowTrashModal(true);
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2 cursor-pointer ${
+                          darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Trash2 className="w-4 h-4 text-slate-500" />
+                          <span>ถังขยะ</span>
+                        </span>
+                        {trashItems.length > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none tabular-nums">
+                            {trashItems.length}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileMoreMenu(false);
+                          setDarkMode((d) => !d);
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer ${
+                          darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                        }`}
+                      >
+                        {darkMode ? (
+                          <Sun className="w-4 h-4 text-slate-400" />
+                        ) : (
+                          <Moon className="w-4 h-4 text-slate-500" />
+                        )}
+                        <span>{darkMode ? 'โหมดสว่าง' : 'โหมดมืด'}</span>
+                      </button>
+                      <div className={`my-1 border-t ${darkMode ? 'border-slate-800' : 'border-slate-200'}`} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMobileMoreMenu(false);
+                          lockVault();
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-2.5 cursor-pointer ${
+                          darkMode ? 'hover:bg-rose-500/10' : 'hover:bg-rose-50'
+                        }`}
+                      >
+                        <Lock className="w-4 h-4" />
+                        <span>ล็อก / ออกจากระบบ</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </header>
@@ -4685,36 +4584,34 @@ export default function App() {
           {/* ========================== */}
           {activeTab === 'dashboard' && (
             <div key="tab-dashboard" className="space-y-4 lg:space-y-5 anim-view">
-              {/* Top Row: Compact Hero (8 cols on PC) + Overdue/Long-standing Card (4 cols on PC) */}
+              {/* Top Row: Compact Hero (full width when no overdue items, 8+4 cols when overdue items exist) */}
               <div className="space-y-4 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 lg:items-stretch">
-                {/* Compact Hero Net Balance Card (~1/3 screen on mobile) */}
+                {/* Compact Hero Net Balance Card */}
                 <section
-                  className={`lg:col-span-8 rounded-[26px] border p-4 sm:p-6 relative overflow-hidden vault-hero-grid flex flex-col justify-between ${
+                  className={`${
+                    overdueOrLongStandingPeople.length > 0 ? 'lg:col-span-8' : 'lg:col-span-12'
+                  } rounded-[22px] border p-5 sm:p-6 relative overflow-hidden flex flex-col justify-between ${
                     darkMode ? activeFestivalTheme.heroDark : activeFestivalTheme.heroLight
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3 relative z-10">
                     <div>
                       <div className="flex items-center gap-2 mb-1.5">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/80">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/75">
                           <Scale className="w-3.5 h-3.5" />
                           ยอดสุทธิ
                         </span>
-                        <span
-                          className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                            ledgerSummary.netPosition > 0
-                              ? 'bg-emerald-400/20 text-emerald-200 border-emerald-300/30'
-                              : ledgerSummary.netPosition < 0
-                              ? 'bg-rose-400/20 text-rose-200 border-rose-300/30'
-                              : 'bg-white/15 text-white border-white/20'
-                          }`}
-                        >
-                          {ledgerSummary.netPosition > 0
-                            ? 'เจ้าหนี้สุทธิ'
-                            : ledgerSummary.netPosition < 0
-                            ? 'ลูกหนี้สุทธิ'
-                            : 'ยอดสมดุล'}
-                        </span>
+                        {ledgerSummary.netPosition !== 0 && (
+                          <span
+                            className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                              ledgerSummary.netPosition > 0
+                                ? 'bg-emerald-400/20 text-emerald-200 border-emerald-300/30'
+                                : 'bg-rose-400/20 text-rose-200 border-rose-300/30'
+                            }`}
+                          >
+                            {ledgerSummary.netPosition > 0 ? 'เจ้าหนี้สุทธิ' : 'ลูกหนี้สุทธิ'}
+                          </span>
+                        )}
                       </div>
                       <p className="text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums leading-none">
                         {ledgerSummary.netPosition > 0
@@ -4724,7 +4621,7 @@ export default function App() {
                           : ''}
                         ฿{formatMoney(ledgerSummary.netPosition)}
                       </p>
-                      <p className="text-[11px] text-white/70 mt-1.5">
+                      <p className="text-[11px] text-white/65 mt-1.5 tabular-nums">
                         {ledgerSummary.peopleList.length} บุคคล · {transactions.length} รายการ
                       </p>
                     </div>
@@ -4750,7 +4647,7 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* Compact Dual KPI Strip (always 2 cols so hero stays ~1/3 screen on mobile) */}
+                  {/* Compact Dual KPI Strip */}
                   <div className="mt-4 pt-3.5 border-t border-white/10 grid grid-cols-2 gap-2.5 sm:gap-3 relative z-10">
                     <button
                       type="button"
@@ -4759,19 +4656,19 @@ export default function App() {
                         setSelectedPerson(null);
                         setActiveTab('people');
                       }}
-                      className="rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-3 sm:p-3.5 text-left transition-colors cursor-pointer group"
+                      className="rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-3 sm:p-3.5 text-left transition-colors cursor-pointer group"
                     >
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-[11px] text-zinc-400 font-medium flex items-center gap-1 truncate">
-                          <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                        <span className="text-[11px] text-slate-300 font-medium flex items-center gap-1 truncate">
+                          <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           <span className="truncate">เขาติดเรา</span>
                         </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-zinc-500 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
                       </div>
                       <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums text-white">
                         ฿{formatMoney(ledgerSummary.totalReceivable)}
                       </p>
-                      <p className="text-[10px] text-zinc-400 mt-0.5">
+                      <p className="text-[10px] text-slate-400 mt-0.5">
                         {ledgerSummary.peopleOwingMe} คนค้างคืน
                       </p>
                     </button>
@@ -4783,19 +4680,19 @@ export default function App() {
                         setSelectedPerson(null);
                         setActiveTab('people');
                       }}
-                      className="rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-3 sm:p-3.5 text-left transition-colors cursor-pointer group"
+                      className="rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-3 sm:p-3.5 text-left transition-colors cursor-pointer group"
                     >
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-[11px] text-zinc-400 font-medium flex items-center gap-1 truncate">
-                          <ArrowUpRight className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                        <span className="text-[11px] text-slate-300 font-medium flex items-center gap-1 truncate">
+                          <ArrowUpRight className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                           <span className="truncate">เราติดเขา</span>
                         </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-zinc-500 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
                       </div>
-                      <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums text-zinc-200">
+                      <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums text-white">
                         ฿{formatMoney(ledgerSummary.totalPayable)}
                       </p>
-                      <p className="text-[10px] text-zinc-400 mt-0.5">
+                      <p className="text-[10px] text-slate-400 mt-0.5">
                         {ledgerSummary.peopleIOwe} คนที่เราติด
                       </p>
                     </button>
@@ -4804,13 +4701,13 @@ export default function App() {
                   {/* Balance Ratio Meter: Hidden when both receivable & payable are 0 */}
                   {(ledgerSummary.totalReceivable > 0 || ledgerSummary.totalPayable > 0) && (
                     <div className="mt-3.5 relative z-10">
-                      <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1.5 tabular-nums">
+                      <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5 tabular-nums">
                         <span>ต้องได้คืน {ledgerSummary.receivableRatio}%</span>
                         <span>ต้องจ่ายคืน {100 - ledgerSummary.receivableRatio}%</span>
                       </div>
                       <div className="h-1.5 rounded-full bg-rose-400/45 overflow-hidden flex">
                         <div
-                          className="h-full bg-gradient-to-r from-emerald-400 to-teal-300 rounded-l-full bar-fill"
+                          className="h-full bg-emerald-400 rounded-l-full bar-fill"
                           style={{ width: `${ledgerSummary.receivableRatio}%` }}
                         />
                       </div>
@@ -4818,32 +4715,22 @@ export default function App() {
                   )}
                 </section>
 
-                {/* Desktop Right Card: Overdue / Long-standing Debt Alerts */}
-                <section
-                  className={`hidden lg:flex lg:col-span-4 rounded-[26px] border p-5 flex-col justify-between anim-stagger-1 ${bgCard}`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-3.5">
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-amber-500" />
-                        <h2 className="text-sm font-semibold tracking-tight">ค้างนาน / ครบกำหนด</h2>
-                      </div>
-                      {overdueOrLongStandingPeople.length > 0 && (
+                {/* Desktop Right Card: Overdue / Long-standing Debt Alerts (shown only when items exist) */}
+                {overdueOrLongStandingPeople.length > 0 && (
+                  <section
+                    className={`hidden lg:flex lg:col-span-4 rounded-[22px] border p-5 flex-col justify-between anim-stagger-1 ${bgCard}`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-3.5">
+                        <div className="flex items-center gap-2">
+                          <Clock className="w-4 h-4 text-amber-500" />
+                          <h2 className="text-sm font-semibold tracking-tight">ค้างนาน / ครบกำหนด</h2>
+                        </div>
                         <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${bgSubtle}`}>
                           {overdueOrLongStandingPeople.length} รายการ
                         </span>
-                      )}
-                    </div>
-
-                    {overdueOrLongStandingPeople.length === 0 ? (
-                      <div className="py-8 text-center">
-                        <CheckCircle2 className={`w-7 h-7 mx-auto mb-2 ${textMuted}`} />
-                        <p className="text-xs font-semibold">ไม่มีรายการค้างหรือเกินกำหนด</p>
-                        <p className={`text-[11px] mt-1 ${textMuted}`}>
-                          รายชื่อที่ใกล้ครบกำหนดหรือค้างนานจะแสดงที่นี่
-                        </p>
                       </div>
-                    ) : (
+
                       <div className="space-y-2">
                         {overdueOrLongStandingPeople.map((person) => (
                           <button
@@ -4877,20 +4764,20 @@ export default function App() {
                           </button>
                         ))}
                       </div>
-                    )}
-                  </div>
-                </section>
+                    </div>
+                  </section>
+                )}
               </div>
 
               {/* Full-Width People Balance Table (PC) & Immediate List (Mobile) + Recent Activity */}
-              <section className={`rounded-[26px] border p-4 sm:p-5 anim-stagger-1 ${bgCard}`}>
+              <section className={`rounded-[22px] border p-4 sm:p-5 anim-stagger-1 ${bgCard}`}>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                  <div className={`grid grid-cols-2 gap-1.5 p-1 rounded-2xl border sm:w-[320px] ${bgSubtle}`}>
+                  <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border sm:w-[300px] ${bgSubtle}`}>
                     <button
                       type="button"
                       onClick={() => setDashboardSubTab('exposure')}
-                      className={`min-h-[38px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-dashboardSubTab === 'exposure' ? pillActive : textMuted
+                      className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        dashboardSubTab === 'exposure' ? pillActive : textMuted
                       }`}
                     >
                       <Users className="w-3.5 h-3.5" />
@@ -4899,8 +4786,8 @@ dashboardSubTab === 'exposure' ? pillActive : textMuted
                     <button
                       type="button"
                       onClick={() => setDashboardSubTab('recent')}
-                      className={`min-h-[38px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-dashboardSubTab === 'recent' ? pillActive : textMuted
+                      className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        dashboardSubTab === 'recent' ? pillActive : textMuted
                       }`}
                     >
                       <History className="w-3.5 h-3.5" />
@@ -4908,37 +4795,31 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPeopleFilter('all');
-                      setSelectedPerson(null);
-                      setActiveTab(dashboardSubTab === 'exposure' ? 'people' : 'history');
-                    }}
-                    className={`hidden sm:inline-flex text-xs font-medium items-center gap-0.5 shrink-0 cursor-pointer ${textMuted} hover:underline`}
-                  >
-                    ดูทั้งหมด
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+                  {((dashboardSubTab === 'exposure' && ledgerSummary.peopleList.length > 0) ||
+                    (dashboardSubTab === 'recent' && transactions.length > 0)) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPeopleFilter('all');
+                        setSelectedPerson(null);
+                        setActiveTab(dashboardSubTab === 'exposure' ? 'people' : 'history');
+                      }}
+                      className={`hidden sm:inline-flex text-xs font-medium items-center gap-0.5 shrink-0 cursor-pointer ${textMuted} hover:underline`}
+                    >
+                      ดูทั้งหมด
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 {dashboardSubTab === 'exposure' ? (
                   <div key="dash-exposure" className="anim-view">
                     {ledgerSummary.peopleList.filter((p) => p.netBalance !== 0).length === 0 ? (
                       <div className="py-10 text-center">
-                        <Scale className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
-                        <p className="text-sm font-semibold">ยังไม่มีรายการยอดค้าง</p>
-                        <p className={`text-xs mt-1 mb-4 ${textMuted}`}>
-                          เริ่มต้นด้วยการบันทึกหนี้ หรือสแกนสลิปโอนเงิน
+                        <p className="text-sm font-medium">ยังไม่มีรายการยอดค้าง</p>
+                        <p className={`text-xs mt-1 ${textMuted}`}>
+                          กดปุ่ม "+ บันทึกหนี้" ด้านบน หรือไปที่เมนูสแกนสลิปเพื่อเริ่มบันทึก
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setShowDebtModal(true)}
-                          className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>บันทึกหนี้</span>
-                        </button>
                       </div>
                     ) : (
                       <>
@@ -5536,16 +5417,11 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
             ) : (
               /* People List View */
               <>
-                <div className={`rounded-[26px] border p-4 sm:p-5 space-y-3.5 ${bgCard}`}>
+                <div className={`rounded-[22px] border p-4 sm:p-5 space-y-3 ${bgCard}`}>
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-base font-semibold tracking-tight">
-                        บัญชีรายชื่อและยอดหนี้
-                      </h2>
-                      <p className={`text-xs ${textMuted}`}>
-                        แบ่งกลุ่มอัตโนมัติตามชื่อคู่รายการ พร้อมชื่อเล่นและหมายเหตุ
-                      </p>
-                    </div>
+                    <h2 className="text-base font-semibold tracking-tight">
+                      รายชื่อหนี้
+                    </h2>
                     <div className="relative w-full sm:w-64">
                       <Search
                         className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`}
@@ -5555,13 +5431,13 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                         value={peopleSearch}
                         onChange={(e) => setPeopleSearch(e.target.value)}
                         placeholder="ค้นหาชื่อ ชื่อเล่น หมายเหตุ..."
-                        className={`w-full pl-10 pr-4 py-2.5 rounded-xl border text-xs sm:text-sm outline-none transition-all ${inputCls}`}
+                        className={`w-full pl-10 pr-4 py-2 rounded-xl border text-xs sm:text-sm outline-none transition-all ${inputCls}`}
                       />
                     </div>
                   </div>
 
-                  {/* Filter Pills with Counts */}
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pb-0.5">
+                  {/* Single-row scrollable filter pills */}
+                  <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 no-scrollbar">
                     {[
                       { id: 'all', label: 'ทั้งหมด', count: ledgerSummary.peopleList.length },
                       { id: 'i_owe', label: 'เราติดเขา', count: ledgerSummary.peopleIOwe },
@@ -5574,22 +5450,24 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                           key={f.id}
                           type="button"
                           onClick={() => setPeopleFilter(f.id)}
-                          className={`min-h-[32px] sm:min-h-[36px] px-2.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition-all cursor-pointer border ${
-active ? pillActive : `${bgSubtle} hover:opacity-90`
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer border ${
+                            active ? pillActive : `${bgSubtle} hover:opacity-90`
                           }`}
                         >
                           <span>{f.label}</span>
-                          <span
-                            className={`text-[10px] px-1 sm:px-1.5 py-0.2 rounded-md tabular-nums shrink-0 ${
-                              active
-                                ? 'bg-white/20 text-white'
-                                : darkMode
-                                ? 'bg-slate-800 text-slate-300'
-                                : 'bg-slate-200/80 text-slate-600'
-                            }`}
-                          >
-                            {f.count}
-                          </span>
+                          {f.count > 0 && (
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded-md tabular-nums shrink-0 leading-none ${
+                                active
+                                  ? 'bg-white/20 text-white'
+                                  : darkMode
+                                  ? 'bg-slate-800 text-slate-300'
+                                  : 'bg-slate-200/80 text-slate-600'
+                              }`}
+                            >
+                              {f.count}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -5597,20 +5475,11 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                 </div>
 
                 {filteredPeople.length === 0 ? (
-                  <div className={`rounded-[26px] border p-10 text-center ${bgCard}`}>
-                    <Users className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
-                    <p className="text-sm font-semibold">ไม่พบรายชื่อที่ตรงกับเงื่อนไข</p>
-                    <p className={`text-xs mt-1 mb-4 ${textMuted}`}>
-                      ลองเปลี่ยนตัวกรอง หรือเริ่มบันทึกรายการใหม่
+                  <div className={`rounded-[22px] border p-10 text-center ${bgCard}`}>
+                    <p className="text-sm font-medium">ไม่พบรายชื่อ</p>
+                    <p className={`text-xs mt-1 ${textMuted}`}>
+                      ลองเปลี่ยนตัวกรอง หรือกด "+ บันทึกหนี้" ด้านบนเพื่อเพิ่มรายการแรก
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => setShowDebtModal(true)}
-                      className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>บันทึกหนี้</span>
-                    </button>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
@@ -5813,34 +5682,44 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
           <div key="tab-scan" className="space-y-5 anim-view">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Left Column: Slip Uploader & QR API Status */}
-              <div className="lg:col-span-5 space-y-4">
-                <div className={`rounded-[26px] border p-5 ${bgCard}`}>
+              <div
+                className={`${
+                  !slipForm.slipPreview &&
+                  !showManualSlipForm &&
+                  !slipForm.amount &&
+                  !slipForm.recipientName &&
+                  slipForm.qrStatus === 'idle'
+                    ? 'lg:col-span-6 lg:col-start-4'
+                    : 'lg:col-span-5'
+                } space-y-4`}
+              >
+                <div className={`rounded-[22px] border p-5 ${bgCard}`}>
                   <div className="flex items-center justify-between mb-3.5">
                     <div className="flex items-center gap-2">
                       <ScanLine className="w-4 h-4" />
-                      <h2 className="text-sm font-semibold">แนบสลิปและอ่าน QR Code</h2>
+                      <h2 className="text-sm font-semibold">แนบสลิปโอนเงิน</h2>
                     </div>
-                    <span
-                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                        apiVerifyStatus === 'verified'
-                          ? darkMode
-                            ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                            : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                          : apiVerifyStatus === 'error'
-                          ? darkMode
-                            ? 'bg-red-500/15 border-red-500/30 text-red-300'
-                            : 'bg-red-50 border-red-200 text-red-700'
-                          : bgSubtle
-                      }`}
-                    >
-                      {apiVerifyStatus === 'verified'
-                        ? 'ตรวจแล้ว'
-                        : apiVerifyStatus === 'verifying'
-                        ? 'กำลังตรวจ...'
-                        : apiVerifyStatus === 'error'
-                        ? 'ตรวจไม่ผ่าน'
-                        : 'รอตรวจ'}
-                    </span>
+                    {apiVerifyStatus !== 'idle' && (
+                      <span
+                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                          apiVerifyStatus === 'verified'
+                            ? darkMode
+                              ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : apiVerifyStatus === 'error'
+                            ? darkMode
+                              ? 'bg-red-500/15 border-red-500/30 text-red-300'
+                              : 'bg-red-50 border-red-200 text-red-700'
+                            : bgSubtle
+                        }`}
+                      >
+                        {apiVerifyStatus === 'verified'
+                          ? 'ตรวจแล้ว'
+                          : apiVerifyStatus === 'verifying'
+                          ? 'กำลังตรวจ...'
+                          : 'ตรวจไม่ผ่าน'}
+                      </span>
+                    )}
                   </div>
 
                   <input
@@ -5869,7 +5748,7 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                         />
                         {slipForm.qrStatus === 'scanning' && (
                           <div className="absolute inset-0 overflow-hidden rounded-xl pointer-events-none">
-                            <div className="w-full h-0.5 bg-zinc-950 dark:bg-white shadow-[0_0_12px_rgba(255,255,255,0.9)] anim-scan-line" />
+                            <div className="w-full h-0.5 bg-zinc-950 dark:bg-white anim-scan-line" />
                           </div>
                         )}
                         <p className={`text-xs mt-3 font-medium ${textMuted}`}>
@@ -5877,91 +5756,94 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                         </p>
                       </div>
                     ) : (
-                      <div className="py-6">
+                      <div className="py-8">
                         <div
                           className={`w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto mb-3 ${bgSubtle}`}
                         >
                           <Upload className="w-5 h-5" />
                         </div>
-                        <p className="text-sm font-semibold">แตะเพื่อเลือกรูปสลิปธนาคาร</p>
+                        <p className="text-sm font-semibold">แตะหรือวางรูปสลิปที่นี่</p>
                         <p className={`text-xs mt-1 ${textMuted}`}>
-                          อ่าน QR Code อัตโนมัติทุกอุปกรณ์
+                          รองรับสลิปทุกธนาคาร
                         </p>
                       </div>
                     )}
                   </button>
 
-                  {/* QR Status Strip */}
-                  <div className={`mt-3.5 rounded-2xl border p-3.5 text-xs space-y-2 ${bgSubtle}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={textMuted}>สถานะการอ่าน QR</span>
-                      <span className="font-semibold">
-                        {slipForm.qrStatus === 'idle' && 'รอแนบรูปสลิป'}
-                        {slipForm.qrStatus === 'scanning' && 'กำลังถอดรหัส QR...'}
-                        {slipForm.qrStatus === 'success' && 'อ่าน QR สำเร็จ'}
-                        {slipForm.qrStatus === 'not_found' && 'ไม่พบ QR บนภาพ'}
-                        {slipForm.qrStatus === 'unsupported' && 'โหลดตัวอ่าน QR ไม่สำเร็จ'}
-                      </span>
-                    </div>
-                    {slipForm.qrRef && (
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
-                        <span className={textMuted}>เลขอ้างอิง</span>
-                        <span className="font-mono text-[11px] font-semibold truncate max-w-[200px]">
-                          {slipForm.qrRef}
+                  {/* QR Status Strip (shown only after slip upload) */}
+                  {(slipForm.slipPreview || slipForm.qrStatus !== 'idle') && (
+                    <div className={`mt-3.5 rounded-xl border p-3 text-xs space-y-2 ${bgSubtle}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={textMuted}>สถานะการอ่าน QR</span>
+                        <span className="font-semibold">
+                          {slipForm.qrStatus === 'scanning' && 'กำลังถอดรหัส QR...'}
+                          {slipForm.qrStatus === 'success' && 'อ่าน QR สำเร็จ'}
+                          {slipForm.qrStatus === 'not_found' && 'ไม่พบ QR บนภาพ'}
+                          {slipForm.qrStatus === 'unsupported' && 'โหลดตัวอ่าน QR ไม่สำเร็จ'}
                         </span>
                       </div>
-                    )}
-                  </div>
-
-                  {/* Slip API Verification Panel */}
-                  <div className={`mt-3 rounded-2xl border p-3.5 text-xs space-y-2.5 ${bgSubtle}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold flex items-center gap-1.5">
-                        <ShieldCheck className={`w-4 h-4 shrink-0 ${darkMode ? 'text-blue-400' : 'text-blue-600'}`} />
-                        ตรวจข้อมูลจากธนาคาร
-                      </span>
-                      <span className={`text-[11px] font-semibold ${textMuted}`}>
-                        {apiVerifyStatus === 'verified'
-                          ? 'ตรวจแล้ว'
-                          : apiVerifyStatus === 'verifying'
-                          ? 'กำลังตรวจ...'
-                          : apiVerifyStatus === 'error'
-                          ? 'ตรวจไม่ผ่าน'
-                          : 'รอตรวจ'}
-                      </span>
+                      {slipForm.qrRef && (
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
+                          <span className={textMuted}>เลขอ้างอิง</span>
+                          <span className="font-mono text-[11px] font-semibold truncate max-w-[200px]">
+                            {slipForm.qrRef}
+                          </span>
+                        </div>
+                      )}
                     </div>
+                  )}
 
-                    {apiVerifyMessage && (
-                      <p className={`text-[11px] leading-relaxed ${textMuted}`}>
-                        {apiVerifyMessage}
-                      </p>
-                    )}
-
-                    {slipForm.qrRaw && (
-                      <div className="flex flex-wrap gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => runSlipApiVerification()}
-                          disabled={apiVerifyStatus === 'verifying'}
-                          className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary}`}
-                        >
-                          <RefreshCw
-                            className={`w-3.5 h-3.5 ${
-                              apiVerifyStatus === 'verifying' ? 'animate-spin' : ''
-                            }`}
-                          />
-                          <span>ตรวจกับธนาคารอีกครั้ง</span>
-                        </button>
+                  {/* Slip API Verification Panel (shown only when slip is uploaded or verified) */}
+                  {(slipForm.slipPreview || apiVerifyStatus !== 'idle' || slipForm.qrRaw) && (
+                    <div className={`mt-2.5 rounded-xl border p-3 text-xs space-y-2 ${bgSubtle}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold flex items-center gap-1.5">
+                          <ShieldCheck className={`w-4 h-4 shrink-0 ${darkMode ? 'text-blue-400' : 'text-[#1D4ED8]'}`} />
+                          ตรวจข้อมูลจากธนาคาร
+                        </span>
+                        <span className={`text-[11px] font-semibold ${textMuted}`}>
+                          {apiVerifyStatus === 'verified'
+                            ? 'ตรวจแล้ว'
+                            : apiVerifyStatus === 'verifying'
+                            ? 'กำลังตรวจ...'
+                            : apiVerifyStatus === 'error'
+                            ? 'ตรวจไม่ผ่าน'
+                            : 'รอตรวจ'}
+                        </span>
                       </div>
-                    )}
-                  </div>
 
-                  {/* Subtle Manual Entry Toggle when no slip is uploaded */}
+                      {apiVerifyMessage && (
+                        <p className={`text-[11px] leading-relaxed ${textMuted}`}>
+                          {apiVerifyMessage}
+                        </p>
+                      )}
+
+                      {slipForm.qrRaw && (
+                        <div className="flex flex-wrap gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => runSlipApiVerification()}
+                            disabled={apiVerifyStatus === 'verifying'}
+                            className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary}`}
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                apiVerifyStatus === 'verifying' ? 'animate-spin' : ''
+                              }`}
+                            />
+                            <span>ตรวจกับธนาคารอีกครั้ง</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Single Manual Entry Toggle when no slip is uploaded */}
                   {!slipForm.slipPreview && !showManualSlipForm && (
                     <button
                       type="button"
                       onClick={() => setShowManualSlipForm(true)}
-                      className={`mt-3 w-full min-h-[38px] rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+                      className={`mt-3 w-full min-h-[40px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>ไม่มีสลิป? กรอกรายละเอียดการโอนเอง</span>
@@ -5970,34 +5852,14 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                 </div>
               </div>
 
-              {/* Right Column: Progressive Disclosure (Hidden until slip uploaded or manual mode) */}
+              {/* Right Column: Shown only after slip upload or when user opens manual form */}
               {!slipForm.slipPreview &&
               !showManualSlipForm &&
               !slipForm.amount &&
               !slipForm.recipientName &&
-              slipForm.qrStatus === 'idle' ? (
-                <div
-                  className={`hidden lg:flex lg:col-span-7 rounded-[26px] border p-8 flex-col items-center justify-center text-center min-h-[340px] ${bgCard}`}
-                >
-                  <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center mb-3 ${bgSubtle}`}>
-                    <QrCode className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-sm font-semibold">รอรับรูปสลิปเพื่อสรุปรายการ</h3>
-                  <p className={`text-xs mt-1.5 max-w-sm leading-relaxed ${textMuted}`}>
-                    เมื่อแนบรูปสลิปด้านซ้าย ระบบจะอ่านข้อมูลและแสดงการ์ดสรุปให้กดยืนยันทันที หรือกดปุ่มด้านล่างเพื่อกรอกเอง
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowManualSlipForm(true)}
-                    className={`mt-4 min-h-[38px] px-4 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${bgSubtle}`}
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>กรอกรายละเอียดเอง</span>
-                  </button>
-                </div>
-              ) : slipForm.slipPreview && !showManualSlipForm && slipForm.amount && slipOwnerCheck.counterparty ? (
+              slipForm.qrStatus === 'idle' ? null : slipForm.slipPreview && !showManualSlipForm && slipForm.amount && slipOwnerCheck.counterparty ? (
                 /* Summary Card + Confirm Button after Slip is Read */
-                <div className={`lg:col-span-7 rounded-[26px] border p-5 sm:p-6 space-y-4 anim-view ${bgCard}`}>
+                <div className={`lg:col-span-7 rounded-[22px] border p-5 sm:p-6 space-y-4 anim-view ${bgCard}`}>
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <h3 className="text-base font-semibold tracking-tight">สรุปข้อมูลจากสลิป</h3>
@@ -6075,7 +5937,7 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                           className={`w-full min-h-[38px] px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 text-left cursor-pointer transition-all hover:border-blue-500/60 ${inputCls}`}
                         >
                           <span className="flex items-center gap-2 min-w-0">
-                            <Users className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                            <Users className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
                             <span className="truncate">
                               {slipForm.targetPersonName
                                 ? `${slipForm.targetPersonName}${ledgerSummary.peopleByName[slipForm.targetPersonName]?.nickname ? ` (${ledgerSummary.peopleByName[slipForm.targetPersonName].nickname})` : ''}`
@@ -6093,20 +5955,22 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                           <button
                             type="button"
                             onClick={() => setSlipForm((p) => ({ ...p, paymentMethod: 'transfer' }))}
-                            className={`min-h-[30px] rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                            className={`min-h-[30px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-all ${
                               slipForm.paymentMethod !== 'cash' ? pillActive : textMuted
                             }`}
                           >
-                            🏦 โอนเงิน
+                            <Building2 className="w-3 h-3" />
+                            <span>โอนเงิน</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => setSlipForm((p) => ({ ...p, paymentMethod: 'cash' }))}
-                            className={`min-h-[30px] rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                            className={`min-h-[30px] rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-all ${
                               slipForm.paymentMethod === 'cash' ? pillActive : textMuted
                             }`}
                           >
-                            💵 เงินสด
+                            <Banknote className="w-3 h-3" />
+                            <span>เงินสด</span>
                           </button>
                         </div>
                       </div>
@@ -6591,20 +6455,22 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                       <button
                         type="button"
                         onClick={() => setSlipForm((p) => ({ ...p, paymentMethod: 'transfer' }))}
-                        className={`min-h-[34px] rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                        className={`min-h-[34px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                           slipForm.paymentMethod !== 'cash' ? pillActive : textMuted
                         }`}
                       >
-                        🏦 โอนเงิน
+                        <Building2 className="w-3.5 h-3.5" />
+                        <span>โอนเงิน</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setSlipForm((p) => ({ ...p, paymentMethod: 'cash' }))}
-                        className={`min-h-[34px] rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                        className={`min-h-[34px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                           slipForm.paymentMethod === 'cash' ? pillActive : textMuted
                         }`}
                       >
-                        💵 เงินสด
+                        <Banknote className="w-3.5 h-3.5" />
+                        <span>เงินสด</span>
                       </button>
                     </div>
                   </div>
@@ -6668,16 +6534,11 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
         {/* ========================== */}
         {activeTab === 'history' && (
           <div key="tab-history" className="space-y-4 anim-view">
-            <div className={`rounded-[26px] border p-4 sm:p-5 space-y-3.5 ${bgCard}`}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold tracking-tight">ประวัติการโอนและหนี้ทั้งหมด</h2>
-                  <p className={`text-xs ${textMuted}`}>
-                    จัดกลุ่มตามวันที่อัตโนมัติ แตะรายการเพื่อดูรายละเอียดหรือสลิปแนบ
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[160px] sm:w-52">
+            <div className={`rounded-[22px] border p-4 sm:p-5 space-y-3 ${bgCard}`}>
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <h2 className="text-base font-semibold tracking-tight">ประวัติการโอนและหนี้</h2>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <div className="relative flex-1 sm:w-56">
                     <Search
                       className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`}
                     />
@@ -6689,33 +6550,35 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                       className={`w-full pl-10 pr-3.5 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
                     />
                   </div>
-                  <select
-                    value={historyDateRange}
-                    onChange={(e) => setHistoryDateRange(e.target.value)}
-                    className={`py-2 px-2.5 sm:px-3 rounded-xl border text-xs sm:text-sm outline-none cursor-pointer ${inputCls}`}
-                    aria-label="กรองตามช่วงวันที่"
-                  >
-                    <option value="all">ทุกช่วงเวลา</option>
-                    <option value="this_month">เดือนนี้</option>
-                    <option value="last_month">เดือนก่อน</option>
-                  </select>
-                  <select
-                    value={historyPersonFilter}
-                    onChange={(e) => setHistoryPersonFilter(e.target.value)}
-                    className={`py-2 px-2.5 sm:px-3 rounded-xl border text-xs sm:text-sm outline-none cursor-pointer ${inputCls}`}
-                    aria-label="กรองตามรายชื่อ"
-                  >
-                    <option value="all">ทุกคน</option>
-                    {ledgerSummary.peopleList.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="grid grid-cols-2 sm:flex items-center gap-2">
+                    <select
+                      value={historyDateRange}
+                      onChange={(e) => setHistoryDateRange(e.target.value)}
+                      className={`w-full sm:w-auto py-2 px-2.5 sm:px-3 rounded-xl border text-xs sm:text-sm outline-none cursor-pointer ${inputCls}`}
+                      aria-label="กรองตามช่วงวันที่"
+                    >
+                      <option value="all">ทุกช่วงเวลา</option>
+                      <option value="this_month">เดือนนี้</option>
+                      <option value="last_month">เดือนก่อน</option>
+                    </select>
+                    <select
+                      value={historyPersonFilter}
+                      onChange={(e) => setHistoryPersonFilter(e.target.value)}
+                      className={`w-full sm:w-auto py-2 px-2.5 sm:px-3 rounded-xl border text-xs sm:text-sm outline-none cursor-pointer ${inputCls}`}
+                      aria-label="กรองตามรายชื่อ"
+                    >
+                      <option value="all">ทุกคน</option>
+                      {ledgerSummary.peopleList.map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pb-0.5">
+              <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 no-scrollbar">
                 {[
                   { id: 'all', label: 'ทั้งหมด' },
                   { id: 'transfer_out', label: 'โอนออก' },
@@ -6729,8 +6592,8 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                       key={f.id}
                       type="button"
                       onClick={() => setHistoryFilter(f.id)}
-                      className={`min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold border transition-colors cursor-pointer ${
-active ? pillActive : bgSubtle
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        active ? pillActive : bgSubtle
                       }`}
                     >
                       {f.label}
@@ -6741,9 +6604,8 @@ active ? pillActive : bgSubtle
             </div>
 
             {groupedHistory.length === 0 ? (
-              <div className={`rounded-[26px] border p-10 text-center ${bgCard}`}>
-                <History className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
-                <p className="text-sm font-semibold">ไม่พบรายการที่ตรงกับตัวกรอง</p>
+              <div className={`rounded-[22px] border p-10 text-center ${bgCard}`}>
+                <p className="text-sm font-medium">ไม่พบรายการที่ตรงกับตัวกรอง</p>
               </div>
             ) : (
               <div className="space-y-4">
@@ -6854,165 +6716,98 @@ active ? pillActive : bgSubtle
         {activeTab === 'sync' && (
           <div key={`tab-sync-${settingsSection || 'root'}`} className="space-y-4 max-w-4xl anim-view">
             {!settingsSection ? (
-              /* Main Settings Category Menu */
-              <div className="space-y-4">
-                <div className={`rounded-[26px] border p-5 ${bgCard}`}>
-                  <h2 className="text-base font-semibold tracking-tight">การตั้งค่าระบบ</h2>
-                  <p className={`text-xs mt-0.5 ${textMuted}`}>
-                    จัดการการเชื่อมต่อและตั้งค่าสำหรับบัญชีของ {OWNER_NAME}
-                  </p>
-                </div>
-
-                {/* 2-Column Grid on Desktop, Stacked on Mobile, Concise Subtitles */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-                  {[
-                    {
-                      id: 'theme',
-                      icon: Sparkles,
-                      iconCls: darkMode ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-amber-50 text-amber-600 border-amber-200',
-                      title: 'ธีมเทศกาลปฏิทินไทย',
-                      subtitle: 'เปลี่ยนสีอัตโนมัติล่วงหน้าและหลังเทศกาล 3 วัน',
-                      badge:
-                        festivalOverride === 'auto'
-                          ? `อัตโนมัติ · ${activeFestivalTheme.shortName}`
-                          : `ทดลอง · ${activeFestivalTheme.shortName}`,
-                    },
-                    {
-                      id: 'api',
-                      icon: QrCode,
-                      iconCls: darkMode ? 'bg-blue-500/15 text-blue-300 border-blue-500/30' : 'bg-blue-50 text-blue-600 border-blue-200',
-                      title: 'ตรวจสลิปกับธนาคาร',
-                      subtitle: 'ตั้งค่า SlipOK หรือ EasySlip',
-                      badge: slipApiKey || slipApiUrl ? 'ตั้งค่าแล้ว' : 'ยังไม่ตั้งค่า',
-                    },
-                    {
-                      id: 'sync',
-                      icon: Cloud,
-                      iconCls: darkMode ? 'bg-sky-500/15 text-sky-300 border-sky-500/30' : 'bg-sky-50 text-sky-600 border-sky-200',
-                      title: 'ซิงค์และสำรองข้อมูล',
-                      subtitle: 'ซิงค์อัตโนมัติมือถือ ↔ คอม และไฟล์ JSON',
-                      badge: autoSyncState === 'synced' || cloudUrl ? 'ซิงค์อัตโนมัติ' : 'พร้อมซิงค์',
-                    },
-                    {
-                      id: 'pwa',
-                      icon: Smartphone,
-                      iconCls: darkMode ? 'bg-violet-500/15 text-violet-300 border-violet-500/30' : 'bg-violet-50 text-violet-600 border-violet-200',
-                      title: 'ติดตั้งบนหน้าจอโฮม',
-                      subtitle: 'เพิ่มไอคอนแอปบนมือถือและคอม',
-                      badge: isStandalonePwa ? 'โหมดแอป' : 'พร้อมติดตั้ง',
-                    },
-                    {
-                      id: 'line',
-                      icon: MessageCircle,
-                      iconCls: darkMode
-                        ? 'bg-[#06C755]/20 text-[#2ee677] border-[#06C755]/35'
-                        : 'bg-[#06C755]/10 text-[#059b43] border-[#06C755]/30',
-                      title: 'LINE MINI App & แจ้งเตือน',
-                      subtitle: 'สแกนสลิปใน LINE และแจ้งเตือนอัตโนมัติ',
-                      badge:
-                        lineChannelToken && lineTargetId
-                          ? 'พร้อมแจ้งเตือน'
-                          : lineLiffId
-                          ? 'ตั้งค่า LIFF แล้ว'
-                          : 'ยังไม่ตั้งค่า',
-                    },
-                    {
-                      id: 'security',
-                      icon: KeyRound,
-                      iconCls: darkMode ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-rose-50 text-rose-600 border-rose-200',
-                      title: 'ความปลอดภัยและล้างข้อมูล',
-                      subtitle: 'เปลี่ยนรหัส Admin และล้างข้อมูล',
-                      badge: 'Admin',
-                    },
-                  ].map((cat) => {
-                    const Icon = cat.icon;
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setSettingsSection(cat.id)}
-                        className={`w-full rounded-[24px] border p-4 sm:p-5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group ${bgCard} ${
-                          darkMode ? 'hover:border-zinc-700' : 'hover:border-zinc-300'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <div
-                            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${cat.iconCls}`}
-                          >
-                            <Icon className="w-5 h-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold">{cat.title}</p>
-                            <p className={`text-xs mt-0.5 ${textMuted}`}>{cat.subtitle}</p>
-                          </div>
+              /* Main Settings Grouped List (iOS / Linear style) */
+              <div
+                className={`rounded-[22px] border overflow-hidden divide-y ${bgCard} ${
+                  darkMode ? 'divide-slate-800/80' : 'divide-slate-200/80'
+                }`}
+              >
+                {[
+                  {
+                    id: 'security',
+                    icon: KeyRound,
+                    title: 'บัญชีและความปลอดภัย',
+                    subtitle: 'Username, อีเมล, เปลี่ยนรหัสผ่าน และล้างข้อมูล',
+                    badge: OWNER_NAME,
+                  },
+                  {
+                    id: 'theme',
+                    icon: Sparkles,
+                    title: 'ธีมเทศกาลปฏิทินไทย',
+                    subtitle: 'เปลี่ยนธีมอัตโนมัติตามวันเทศกาล (±3 วัน)',
+                    badge:
+                      festivalOverride === 'auto'
+                        ? `อัตโนมัติ · ${activeFestivalTheme.shortName}`
+                        : activeFestivalTheme.shortName,
+                  },
+                  {
+                    id: 'api',
+                    icon: QrCode,
+                    title: 'ตรวจสลิปกับธนาคาร',
+                    subtitle: 'เชื่อมต่อ SlipOK หรือ EasySlip',
+                    badge: slipApiKey || slipApiUrl ? 'ตั้งค่าแล้ว' : 'ยังไม่ตั้งค่า',
+                  },
+                  {
+                    id: 'sync',
+                    icon: Cloud,
+                    title: 'ซิงค์และสำรองข้อมูล',
+                    subtitle: 'ซิงค์มือถือ ↔ คอม และไฟล์สำรอง JSON',
+                    badge: autoSyncState === 'synced' || cloudUrl ? 'ซิงค์อัตโนมัติ' : 'พร้อมซิงค์',
+                  },
+                  {
+                    id: 'line',
+                    icon: MessageCircle,
+                    title: 'LINE MINI App & แจ้งเตือน',
+                    subtitle: 'สแกนสลิปใน LINE และแจ้งเตือนเข้าแชท',
+                    badge:
+                      lineChannelToken && lineTargetId
+                        ? 'พร้อมแจ้งเตือน'
+                        : lineLiffId
+                        ? 'ตั้งค่า LIFF แล้ว'
+                        : 'ยังไม่ตั้งค่า',
+                  },
+                  {
+                    id: 'pwa',
+                    icon: Smartphone,
+                    title: 'ติดตั้งบนหน้าจอโฮม',
+                    subtitle: 'เพิ่มไอคอนแอปบนมือถือและคอม',
+                    badge: isStandalonePwa ? 'โหมดแอป' : 'พร้อมติดตั้ง',
+                  },
+                ].map((cat) => {
+                  const Icon = cat.icon;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSettingsSection(cat.id)}
+                      className={`w-full px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group ${
+                        darkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50/90'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${bgSubtle}`}
+                        >
+                          <Icon className="w-4 h-4" />
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${bgSubtle}`}
-                          >
-                            {cat.badge}
-                          </span>
-                          <ChevronRight
-                            className={`w-4 h-4 transition-transform group-hover:translate-x-0.5 ${textMuted}`}
-                          />
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold truncate">{cat.title}</p>
+                          <p className={`text-xs mt-0.5 truncate ${textMuted}`}>{cat.subtitle}</p>
                         </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* System Status Card (Moved here from Dashboard per PDF Page 3) */}
-                <section className={`rounded-[26px] border p-5 ${bgCard}`}>
-                  <div className="flex items-center gap-2 mb-3.5">
-                    <ShieldCheck className="w-4 h-4" />
-                    <h3 className="text-sm font-semibold tracking-tight">สถานะระบบและการเชื่อมต่อ</h3>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                    <div className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${bgSubtle}`}>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold">เจ้าของระบบ</p>
-                        <p className={`text-[11px] truncate ${textMuted}`}>{OWNER_NAME}</p>
                       </div>
-                      <span
-                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                          darkMode ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-200/80 text-zinc-800'
-                        }`}
-                      >
-                        ล็อกแล้ว
-                      </span>
-                    </div>
-                    <div className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${bgSubtle}`}>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold">ตรวจสลิปธนาคาร</p>
-                        <p className={`text-[11px] truncate ${textMuted}`}>
-                          {slipApiProvider === 'slipok'
-                            ? 'SlipOK'
-                            : slipApiProvider === 'easyslip'
-                            ? 'EasySlip'
-                            : 'ขั้นสูง (Custom)'}
-                        </p>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border max-w-[130px] truncate ${bgSubtle}`}
+                        >
+                          {cat.badge}
+                        </span>
+                        <ChevronRight
+                          className={`w-4 h-4 transition-transform group-hover:translate-x-0.5 ${textMuted}`}
+                        />
                       </div>
-                      <span className={`text-[10px] font-semibold shrink-0 ${textMuted}`}>
-                        {slipApiKey || slipApiUrl ? 'พร้อมใช้' : 'ยังไม่ตั้งค่า'}
-                      </span>
-                    </div>
-                    <div className={`rounded-2xl border p-3.5 flex items-center justify-between gap-2 ${bgSubtle}`}>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold">แจ้งเตือน LINE</p>
-                        <p className={`text-[11px] truncate ${textMuted}`}>
-                          {lineChannelToken && lineTargetId
-                            ? 'เชื่อม Messaging API แล้ว'
-                            : liffState.inClient
-                            ? 'เปิดผ่าน LINE MINI App'
-                            : 'ยังไม่ตั้งค่า'}
-                        </p>
-                      </div>
-                      <span className={`text-[10px] font-semibold shrink-0 tabular-nums ${textMuted}`}>
-                        เคลียร์ {ledgerSummary.settledCount} คน
-                      </span>
-                    </div>
-                  </div>
-                </section>
+                    </button>
+                  );
+                })}
               </div>
             ) : (
               /* Sub-Setting Detail View */
@@ -7962,9 +7757,9 @@ slipApiProvider === p.id ? pillActive : textMuted
                 <button
                   type="button"
                   onClick={() => setDebtForm((p) => ({ ...p, mode: 'debt_they_owe' }))}
-                  className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${
+                  className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                     debtForm.mode === 'debt_they_owe'
-                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm'
+                      ? 'bg-emerald-600 text-white'
                       : textMuted
                   }`}
                 >
@@ -7973,9 +7768,9 @@ slipApiProvider === p.id ? pillActive : textMuted
                 <button
                   type="button"
                   onClick={() => setDebtForm((p) => ({ ...p, mode: 'debt_i_owe' }))}
-                  className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${
+                  className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                     debtForm.mode === 'debt_i_owe'
-                      ? 'bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-sm'
+                      ? 'bg-rose-600 text-white'
                       : textMuted
                   }`}
                 >
@@ -7983,55 +7778,67 @@ slipApiProvider === p.id ? pillActive : textMuted
                 </button>
               </div>
 
-              <div className={`grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border ${bgSubtle}`}>
+              <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border ${bgSubtle}`}>
                 <button
                   type="button"
                   onClick={() => setDebtForm((p) => ({ ...p, paymentMethod: 'transfer' }))}
-                  className={`min-h-[34px] rounded-xl text-xs font-semibold cursor-pointer transition-all ${
-                    debtForm.paymentMethod !== 'cash' ? pillActive : textMuted
+                  className={`min-h-[34px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                    debtForm.paymentMethod !== 'cash'
+                      ? darkMode
+                        ? 'bg-slate-800 text-white'
+                        : 'bg-white text-slate-900 shadow-xs'
+                      : textMuted
                   }`}
                 >
-                  🏦 โอนเงิน
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>โอนเงิน</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setDebtForm((p) => ({ ...p, paymentMethod: 'cash' }))}
-                  className={`min-h-[34px] rounded-xl text-xs font-semibold cursor-pointer transition-all ${
-                    debtForm.paymentMethod === 'cash' ? pillActive : textMuted
+                  className={`min-h-[34px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                    debtForm.paymentMethod === 'cash'
+                      ? darkMode
+                        ? 'bg-slate-800 text-white'
+                        : 'bg-white text-slate-900 shadow-xs'
+                      : textMuted
                   }`}
                 >
-                  💵 เงินสด
+                  <Banknote className="w-3.5 h-3.5" />
+                  <span>เงินสด</span>
                 </button>
               </div>
 
-              <div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPersonPickerSearch('');
-                    setPersonPickerContext('debt');
-                  }}
-                  className={`w-full min-h-[42px] px-3.5 py-2 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer hover:border-blue-500/60 ${bgSubtle}`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <Users className="w-4 h-4 text-blue-500 shrink-0" />
-                    <span className="truncate">
-                      {debtForm.personName || debtForm.nickname
-                        ? `เลือกแล้ว: ${debtForm.personName || debtForm.nickname}${debtForm.personName && debtForm.nickname ? ` (${debtForm.nickname})` : ''}`
-                        : `เลือกรายชื่อที่มีอยู่แล้ว (${ledgerSummary.peopleList.length} คน)`}
+              {ledgerSummary.peopleList.length > 0 && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPersonPickerSearch('');
+                      setPersonPickerContext('debt');
+                    }}
+                    className={`w-full min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer hover:border-[#1D4ED8]/60 ${bgSubtle}`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Users className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
+                      <span className="truncate">
+                        {debtForm.personName || debtForm.nickname
+                          ? `${debtForm.personName || debtForm.nickname}${debtForm.personName && debtForm.nickname ? ` (${debtForm.nickname})` : ''}`
+                          : `เลือกรายชื่อที่มีอยู่แล้ว (${ledgerSummary.peopleList.length} คน)`}
+                      </span>
                     </span>
-                  </span>
-                  <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0 inline-flex items-center gap-0.5">
-                    เลือกรายชื่อ
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </span>
-                </button>
-              </div>
+                    <span className="text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 shrink-0 inline-flex items-center gap-0.5">
+                      เลือกรายชื่อ
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="relative min-w-0">
                   <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                    ชื่อบุคคล (ไม่บังคับ)
+                    ชื่อจริง
                   </label>
                   <input
                     type="text"
@@ -8047,7 +7854,7 @@ slipApiProvider === p.id ? pillActive : textMuted
                         nickname: existing?.nickname || p.nickname,
                       }));
                     }}
-                    placeholder="พิมพ์ชื่อเพื่อเลือก..."
+                    placeholder="ชื่อ-นามสกุล"
                     className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                   />
                   {activeSuggestField === 'debt_person' &&
@@ -8088,12 +7895,12 @@ slipApiProvider === p.id ? pillActive : textMuted
                     )}
                 </div>
                 <div>
-                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ชื่อเล่นอีกฝ่าย</label>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ชื่อเล่น</label>
                   <input
                     type="text"
                     value={debtForm.nickname}
                     onChange={(e) => setDebtForm((p) => ({ ...p, nickname: e.target.value }))}
-                    placeholder="ระบุชื่อเล่นอีกฝ่าย"
+                    placeholder="ชื่อเล่น"
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                   />
                 </div>
@@ -8125,42 +7932,64 @@ slipApiProvider === p.id ? pillActive : textMuted
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="min-w-0 overflow-hidden">
-                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>วันที่</label>
-                  <input
-                    type="date"
-                    value={debtForm.date}
-                    onChange={(e) => setDebtForm((p) => ({ ...p, date: e.target.value }))}
-                    className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
-                  />
-                </div>
-                <div className="min-w-0 overflow-hidden">
-                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>เวลา</label>
-                  <input
-                    type="time"
-                    value={debtForm.time}
-                    onChange={(e) => setDebtForm((p) => ({ ...p, time: e.target.value }))}
-                    className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
-                  />
-                </div>
-              </div>
-
-              <div className="min-w-0 overflow-hidden">
-                <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                  ครบกำหนด (ไม่บังคับ)
-                </label>
-                <input
-                  type="date"
-                  value={debtForm.dueDate}
-                  onChange={(e) => setDebtForm((p) => ({ ...p, dueDate: e.target.value }))}
-                  className={`w-full min-w-0 max-w-full box-border appearance-none px-3 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+              <button
+                type="button"
+                onClick={() => setShowDebtAdvanced((v) => !v)}
+                className={`w-full py-1.5 text-xs font-medium flex items-center justify-between cursor-pointer ${textMuted} hover:underline`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>
+                    {showDebtAdvanced
+                      ? 'ซ่อนวันที่และวันครบกำหนด'
+                      : `ตั้งวันที่ / วันครบกำหนด (${debtForm.dueDate ? `ครบ ${formatThaiDateLabel(debtForm.dueDate)}` : 'วันนี้'})`}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${showDebtAdvanced ? 'rotate-180' : ''}`}
                 />
-              </div>
+              </button>
+
+              {showDebtAdvanced && (
+                <div className="space-y-3 pt-1">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="min-w-0 overflow-hidden">
+                      <label className={`block text-xs font-medium mb-1 ${textMuted}`}>วันที่</label>
+                      <input
+                        type="date"
+                        value={debtForm.date}
+                        onChange={(e) => setDebtForm((p) => ({ ...p, date: e.target.value }))}
+                        className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                      />
+                    </div>
+                    <div className="min-w-0 overflow-hidden">
+                      <label className={`block text-xs font-medium mb-1 ${textMuted}`}>เวลา</label>
+                      <input
+                        type="time"
+                        value={debtForm.time}
+                        onChange={(e) => setDebtForm((p) => ({ ...p, time: e.target.value }))}
+                        className={`w-full min-w-0 max-w-full box-border appearance-none px-2.5 py-2 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="min-w-0 overflow-hidden">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      ครบกำหนดชำระ
+                    </label>
+                    <input
+                      type="date"
+                      value={debtForm.dueDate}
+                      onChange={(e) => setDebtForm((p) => ({ ...p, dueDate: e.target.value }))}
+                      className={`w-full min-w-0 max-w-full box-border appearance-none px-3 py-2 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                    />
+                  </div>
+                </div>
+              )}
 
               <button
                 type="submit"
-                className={`w-full min-h-[46px] rounded-2xl text-sm font-semibold cursor-pointer ${btnPrimary}`}
+                className={`w-full min-h-[44px] rounded-xl text-sm font-semibold cursor-pointer ${btnPrimary}`}
               >
                 บันทึกหนี้
               </button>

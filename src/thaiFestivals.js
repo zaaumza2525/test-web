@@ -5,38 +5,38 @@ const WINDOW_DAYS = 3;
 export const THAI_FESTIVAL_THEMES = {
   default: {
     id: 'default',
-    name: 'ธีมปกติ (Fintech Blue)',
+    name: 'ธีมปกติ (Flat Fintech)',
     shortName: 'ปกติ',
     emoji: '✨',
     greeting: 'ระบบบัญชีหนี้ส่วนตัว',
     dateSummary: 'ใช้เมื่อไม่อยู่ในช่วงเทศกาล (±3 วัน)',
     btnPrimary:
-      'bg-gradient-to-r from-blue-600 to-indigo-600 text-white hover:from-blue-500 hover:to-indigo-500 shadow-sm shadow-blue-600/25 active:scale-[0.985]',
+      'bg-[#1D4ED8] text-white hover:bg-[#1E40AF] active:scale-[0.985]',
     pillActive:
-      'bg-gradient-to-r from-blue-600 to-indigo-600 text-white border-blue-600 shadow-sm shadow-blue-600/20',
+      'bg-[#1D4ED8] text-white border-[#1D4ED8]',
     brandIcon:
-      'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/25',
+      'bg-slate-900 text-white',
     brandIconLarge:
-      'bg-gradient-to-br from-blue-500 to-indigo-500 text-white shadow-lg shadow-blue-950/40 ring-1 ring-white/20',
+      'bg-slate-900 text-white ring-1 ring-white/15',
     sidebarActive:
-      'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-semibold shadow-sm shadow-blue-600/25',
+      'bg-[#1D4ED8] text-white font-semibold',
     notchPill:
-      'bg-gradient-to-r from-blue-600 to-indigo-600 shadow-md shadow-blue-600/35',
+      'bg-[#1D4ED8]',
     heroDark:
-      'bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#1E3A8A] border-blue-800/60 text-white shadow-xl shadow-blue-950/40',
+      'bg-[#0F172A] border-slate-800 text-white',
     heroLight:
-      'bg-gradient-to-br from-[#1E3A8A] via-[#1D4ED8] to-[#4338CA] border-blue-700/40 text-white shadow-xl shadow-blue-900/20',
+      'bg-[#0F172A] border-slate-800 text-white',
     lockAside:
-      'bg-gradient-to-br from-[#0F172A] via-[#172554] to-[#1E3A8A] border-blue-900/50',
-    pinDotDark: 'bg-blue-400 border-blue-400 scale-110 shadow-sm shadow-blue-400/50',
-    pinDotLight: 'bg-blue-600 border-blue-600 scale-110 shadow-sm shadow-blue-600/40',
+      'bg-[#0F172A] border-slate-800',
+    pinDotDark: 'bg-blue-400 border-blue-400 scale-110',
+    pinDotLight: 'bg-[#1D4ED8] border-[#1D4ED8] scale-110',
     bannerDark: 'bg-blue-500/10 border-blue-500/25 text-blue-100',
     bannerLight: 'bg-blue-50/80 border-blue-200/80 text-slate-800',
     bannerIconDark: 'text-blue-400',
-    bannerIconLight: 'text-blue-600',
+    bannerIconLight: 'text-[#1D4ED8]',
     badgeDark: 'bg-blue-500/15 border-blue-500/30 text-blue-200',
-    badgeLight: 'bg-blue-50 border-blue-200 text-blue-700',
-    swatch: '#2563EB',
+    badgeLight: 'bg-blue-50 border-blue-200 text-[#1D4ED8]',
+    swatch: '#1D4ED8',
   },
   new_year: {
     id: 'new_year',
