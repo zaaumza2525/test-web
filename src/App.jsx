@@ -720,7 +720,6 @@ function DebtDonutChart({ lent = 0, repaid = 0, size = 104, strokeWidth = 10, da
 }
 
 function getTxDelta(tx) {
-  if (tx?.isPaid) return 0;
   const amt = Number(tx.amount) || 0;
   if (tx.type === 'transfer_out' || tx.type === 'debt_they_owe' || tx.type === 'offset_we_pay') {
     return amt;
@@ -997,6 +996,10 @@ export default function App() {
     note: '',
     isMine: true,
   });
+
+  // Trash Bin (Recycle Bin for accidentally deleted transactions & people)
+  const [trashItems, setTrashItems] = useState([]);
+  const [showTrashModal, setShowTrashModal] = useState(false);
 
   // Mobile Pull-to-Refresh State
   const [pullDistance, setPullDistance] = useState(0);
@@ -1328,6 +1331,7 @@ export default function App() {
         mergedPeople[cleanName] = {
           name: cleanName,
           nickname: p?.nickname || prevP?.nickname || '',
+          isNicknameOnly: Boolean(p?.isNicknameOnly ?? prevP?.isNicknameOnly),
           note: p?.note || prevP?.note || '',
           dueDate: p?.dueDate || prevP?.dueDate || '',
           pinned: Boolean(p?.pinned || prevP?.pinned),
@@ -1339,6 +1343,9 @@ export default function App() {
     }
     if (Array.isArray(data.savedAccounts)) {
       setSavedAccounts(data.savedAccounts);
+    }
+    if (Array.isArray(data.trashItems)) {
+      setTrashItems(data.trashItems);
     }
     if (typeof data.adminPin === 'string' && /^\d{6}$/.test(data.adminPin)) {
       setAdminPin(data.adminPin);
@@ -1415,6 +1422,7 @@ export default function App() {
     let localTxs = [];
     let localPeople = {};
     let localAccounts = [];
+    let localTrash = [];
     let localPin = ownerRecord.pin || DEFAULT_PIN;
 
     try {
@@ -1443,6 +1451,7 @@ export default function App() {
             mergedPeople[cleanName] = {
               name: cleanName,
               nickname: p?.nickname || prevP?.nickname || '',
+              isNicknameOnly: Boolean(p?.isNicknameOnly ?? prevP?.isNicknameOnly),
               note: p?.note || prevP?.note || '',
               dueDate: p?.dueDate || prevP?.dueDate || '',
               pinned: Boolean(p?.pinned || prevP?.pinned),
@@ -1454,6 +1463,9 @@ export default function App() {
         }
         if (Array.isArray(parsed.savedAccounts)) {
           localAccounts = parsed.savedAccounts;
+        }
+        if (Array.isArray(parsed.trashItems)) {
+          localTrash = parsed.trashItems;
         }
         if (typeof parsed.adminPin === 'string' && /^\d{6}$/.test(parsed.adminPin)) {
           localPin = ownerRecord.pin || parsed.adminPin;
@@ -1475,6 +1487,7 @@ export default function App() {
     setTransactions(localTxs);
     setPeopleMap(localPeople);
     setSavedAccounts(localAccounts);
+    setTrashItems(localTrash);
     setAdminPin(localPin);
     setSlipForm((prev) => ({
       ...prev,
@@ -1506,7 +1519,7 @@ export default function App() {
           ) {
             applyCloudPayload(serverData, ownerNameForLoad);
           } else if (
-            (localTxs.length > 0 || localAccounts.length > 0) &&
+            (localTxs.length > 0 || localAccounts.length > 0 || localTrash.length > 0) &&
             (!serverData || localUpdatedAt > serverUpdatedAt)
           ) {
             await pushToBuiltInCloud({
@@ -1515,6 +1528,7 @@ export default function App() {
               transactions: localTxs,
               peopleMap: localPeople,
               savedAccounts: localAccounts,
+              trashItems: localTrash,
               adminPin: localPin,
               updatedAt: localUpdatedAt || Date.now(),
             });
@@ -1549,6 +1563,7 @@ export default function App() {
           transactions,
           peopleMap,
           savedAccounts,
+          trashItems,
           adminPin,
           darkMode,
           cloudUrl,
@@ -1578,6 +1593,7 @@ export default function App() {
         transactions,
         peopleMap,
         savedAccounts,
+        trashItems,
         adminPin,
         updatedAt: nowTs,
       });
@@ -1590,6 +1606,7 @@ export default function App() {
     transactions,
     peopleMap,
     savedAccounts,
+    trashItems,
     adminPin,
     darkMode,
     cloudUrl,
@@ -1809,6 +1826,7 @@ export default function App() {
       map[cleanName] = {
         name: cleanName,
         nickname: p.nickname || existing?.nickname || '',
+        isNicknameOnly: Boolean(p.isNicknameOnly ?? existing?.isNicknameOnly),
         note: p.note || existing?.note || '',
         dueDate: p.dueDate || existing?.dueDate || '',
         pinned: Boolean(p.pinned || existing?.pinned),
@@ -1822,7 +1840,6 @@ export default function App() {
         totalOffset: 0,
         offsetByCategory: {},
         txCount: 0,
-        paidCount: 0,
         lastDate: '',
         transactions: [],
       };
@@ -1843,6 +1860,7 @@ export default function App() {
         map[name] = {
           name,
           nickname: tx.nickname || '',
+          isNicknameOnly: false,
           note: '',
           dueDate: '',
           pinned: false,
@@ -1856,7 +1874,6 @@ export default function App() {
           totalOffset: 0,
           offsetByCategory: {},
           txCount: 0,
-          paidCount: 0,
           lastDate: '',
           transactions: [],
         };
@@ -1869,13 +1886,9 @@ export default function App() {
       if (tx.type === 'transfer_in') entry.totalIn += amt;
       if (tx.type === 'transfer_out' || tx.type === 'debt_they_owe' || tx.type === 'offset_we_pay') {
         entry.totalLent += amt;
-        if (tx.isPaid) entry.totalRepaid += amt;
       }
       if (tx.type === 'transfer_in' || tx.type === 'debt_i_owe' || tx.type === 'offset_repay') {
         entry.totalRepaid += amt;
-      }
-      if (tx.isPaid) {
-        entry.paidCount += 1;
       }
       if (tx.type === 'offset_repay' || tx.type === 'offset_we_pay') {
         entry.totalOffset += amt;
@@ -2670,7 +2683,8 @@ export default function App() {
         [person]: {
           ...existing,
           name: person,
-          nickname: (rawPerson ? rawNick : '') || existing.nickname || '',
+          nickname: rawNick || existing.nickname || '',
+          isNicknameOnly: rawPerson ? false : (existing.isNicknameOnly ?? true),
           note: existing.note || '',
         },
       };
@@ -2745,9 +2759,18 @@ export default function App() {
 
   const openEditPersonModal = (person, focusDueDate = false) => {
     const currentDue = person.dueDate || person.earliestDue || '';
+    const looksNicknameOnly = Boolean(
+      person.isNicknameOnly ||
+        (person.nickname && person.nickname === person.name) ||
+        (!person.nickname && person.name && !person.name.includes(' ') && person.name.length <= 12)
+    );
     setEditingPerson({
+      originalName: person.name,
       name: person.name,
-      nickname: person.nickname || '',
+      realName: person.isNicknameOnly ? '' : person.name,
+      nickname: person.nickname || (person.isNicknameOnly ? person.name : ''),
+      isNicknameOnly: Boolean(person.isNicknameOnly),
+      looksNicknameOnly,
       note: person.note || '',
       dueDate: currentDue,
       initialDueDate: currentDue,
@@ -2761,38 +2784,95 @@ export default function App() {
   const handleSavePersonEdit = (e) => {
     e.preventDefault();
     if (!editingPerson) return;
+    const origName = editingPerson.originalName || editingPerson.name;
+    const cleanReal = stripNamePrefix(editingPerson.realName || '');
+    const cleanNick = (editingPerson.nickname || '').trim();
+    const nextKey = cleanReal || cleanNick || origName;
+    const nextIsNicknameOnly = !cleanReal && Boolean(cleanNick);
+    const nameChanged = nextKey !== origName;
+
+    if (isOwnerName(nextKey, OWNER_NAME)) {
+      showToastMessage(`ชื่อบุคคลต้องไม่ใช่ชื่อเจ้าของ (${OWNER_NAME})`, 'error');
+      return;
+    }
+
     const nextDue = (editingPerson.dueDate || '').trim();
     const dueChanged = nextDue !== (editingPerson.initialDueDate || '');
+
     setPeopleMap((prev) => {
-      const existing = prev[editingPerson.name] || {};
-      return {
-        ...prev,
-        [editingPerson.name]: {
-          ...existing,
-          name: editingPerson.name,
-          nickname: editingPerson.nickname.trim(),
-          note: editingPerson.note.trim(),
-          dueDate: nextDue,
-          pinned: Boolean(editingPerson.pinned ?? existing.pinned),
-          bankName: (editingPerson.bankName || '').trim(),
-          bankAccount: (editingPerson.bankAccount || '').trim(),
-        },
+      const existingOrig = prev[origName] || {};
+      const existingTarget = nameChanged ? prev[nextKey] || {} : {};
+      const nextMap = { ...prev };
+      if (nameChanged) {
+        delete nextMap[origName];
+      }
+      nextMap[nextKey] = {
+        ...existingTarget,
+        ...existingOrig,
+        name: nextKey,
+        nickname: cleanNick,
+        isNicknameOnly: nextIsNicknameOnly,
+        note: editingPerson.note.trim(),
+        dueDate: nextDue,
+        pinned: Boolean(editingPerson.pinned ?? existingOrig.pinned ?? existingTarget.pinned),
+        bankName: (editingPerson.bankName || '').trim(),
+        bankAccount: (editingPerson.bankAccount || '').trim(),
       };
+      return nextMap;
     });
-    if (dueChanged) {
+
+    if (nameChanged || dueChanged) {
       setTransactions((prev) =>
-        prev.map((t) =>
-          stripNamePrefix(t.personName || '') === editingPerson.name && t.dueDate
-            ? { ...t, dueDate: nextDue }
-            : t
-        )
+        prev.map((t) => {
+          const isMatch = stripNamePrefix(t.personName || '') === origName;
+          if (!isMatch) return t;
+          const updated = { ...t };
+          if (nameChanged) {
+            updated.personName = nextKey;
+            if (stripNamePrefix(updated.senderName || '') === origName) {
+              updated.senderName = nextKey;
+            }
+            if (stripNamePrefix(updated.recipientName || '') === origName) {
+              updated.recipientName = nextKey;
+            }
+          }
+          if (cleanNick) {
+            updated.nickname = cleanNick;
+          }
+          if (dueChanged && updated.dueDate) {
+            updated.dueDate = nextDue;
+          }
+          return updated;
+        })
       );
     }
+
+    if (nameChanged && selectedPerson === origName) {
+      setSelectedPerson(nextKey);
+    }
+
     setEditingPerson(null);
     showToastMessage(
       nextDue ? `บันทึกวันครบชำระ ${formatThaiDateLabel(nextDue)} และข้อมูลเรียบร้อยแล้ว` : 'อัปเดตข้อมูลบุคคลเรียบร้อยแล้ว',
       'success'
     );
+  };
+
+  const handleClearPersonBankAccount = (personName) => {
+    if (!personName) return;
+    setPeopleMap((prev) => {
+      const existing = prev[personName] || { name: personName };
+      return {
+        ...prev,
+        [personName]: {
+          ...existing,
+          name: personName,
+          bankName: '',
+          bankAccount: '',
+        },
+      };
+    });
+    showToastMessage(`ล้างเลขบัญชีของ "${personName}" เรียบร้อยแล้ว`, 'neutral');
   };
 
   const handleTogglePinPerson = (person) => {
@@ -2802,6 +2882,7 @@ export default function App() {
       const existing = prev[person.name] || {
         name: person.name,
         nickname: person.nickname || '',
+        isNicknameOnly: Boolean(person.isNicknameOnly),
         note: person.note || '',
         dueDate: person.dueDate || '',
         bankName: person.bankName || '',
@@ -2819,25 +2900,6 @@ export default function App() {
     showToastMessage(
       nextPinned ? `ปักหมุดรายชื่อ "${person.name}" ไว้บนสุดแล้ว` : `เลิกปักหมุด "${person.name}" แล้ว`,
       nextPinned ? 'success' : 'neutral'
-    );
-  };
-
-  const handleToggleTxPaid = (txId) => {
-    let nextPaidState = false;
-    setTransactions((prev) =>
-      prev.map((tx) => {
-        if (tx.id !== txId) return tx;
-        nextPaidState = !tx.isPaid;
-        return {
-          ...tx,
-          isPaid: nextPaidState,
-          paidAt: nextPaidState ? Date.now() : null,
-        };
-      })
-    );
-    showToastMessage(
-      nextPaidState ? 'ติ๊กจ่ายคืนยอดนี้แล้ว และอัปเดตยอดคงเหลือทันที' : 'ยกเลิกสถานะจ่ายคืนแล้ว',
-      nextPaidState ? 'success' : 'neutral'
     );
   };
 
@@ -2867,7 +2929,7 @@ export default function App() {
             ? {
                 ...acc,
                 ownerLabel,
-                bankName: accountForm.bankName || 'กสิกรไทย',
+                bankName: accountForm.bankName || 'ธนาคารกสิกรไทย (KBANK)',
                 accountNumber,
                 note: accountForm.note.trim(),
                 isMine: Boolean(accountForm.isMine),
@@ -2881,7 +2943,7 @@ export default function App() {
       const nextAcc = {
         id: `acc-${Date.now()}`,
         ownerLabel,
-        bankName: accountForm.bankName || 'กสิกรไทย',
+        bankName: accountForm.bankName || 'ธนาคารกสิกรไทย (KBANK)',
         accountNumber,
         note: accountForm.note.trim(),
         isMine: Boolean(accountForm.isMine),
@@ -2892,7 +2954,7 @@ export default function App() {
     }
     setAccountForm({
       ownerLabel: '',
-      bankName: 'กสิกรไทย',
+      bankName: 'ธนาคารกสิกรไทย (KBANK)',
       accountNumber: '',
       note: '',
       isMine: true,
@@ -2903,22 +2965,58 @@ export default function App() {
     setSavedAccounts((prev) => prev.filter((a) => a.id !== id));
     if (editingAccountId === id) {
       setEditingAccountId(null);
-      setAccountForm({ ownerLabel: '', bankName: 'กสิกรไทย', accountNumber: '', note: '', isMine: true });
+      setAccountForm({ ownerLabel: '', bankName: 'ธนาคารกสิกรไทย (KBANK)', accountNumber: '', note: '', isMine: true });
     }
     showToastMessage('ลบเลขบัญชีออกจากสมุดแล้ว', 'neutral');
   };
 
   const confirmDeleteTx = () => {
     if (!deleteTarget) return;
-    setTransactions((prev) => prev.filter((t) => t.id !== deleteTarget.id));
+    const deletedTx = { ...deleteTarget };
+    setTransactions((prev) => prev.filter((t) => t.id !== deletedTx.id));
+    setTrashItems((prev) => [
+      {
+        id: `trash-tx-${Date.now()}`,
+        kind: 'tx',
+        deletedAt: Date.now(),
+        tx: deletedTx,
+      },
+      ...prev,
+    ]);
     setDeleteTarget(null);
     setViewingTx(null);
-    showToastMessage('ลบรายการและคำนวณยอดหนี้ใหม่แล้ว', 'neutral');
+    showToastMessage('ย้ายรายการไปที่ถังขยะแล้ว (กู้คืนได้ในถังขยะ)', 'neutral');
   };
 
   const confirmDeletePerson = () => {
     if (!deletePersonTarget) return;
     const targetName = deletePersonTarget.name;
+    const deletedTxs = transactions.filter(
+      (t) => stripNamePrefix(t.personName || '') === targetName
+    );
+    const deletedProfile = peopleMap[targetName] || {
+      name: targetName,
+      nickname: deletePersonTarget.nickname || '',
+      isNicknameOnly: Boolean(deletePersonTarget.isNicknameOnly),
+      note: deletePersonTarget.note || '',
+      dueDate: deletePersonTarget.dueDate || '',
+      pinned: Boolean(deletePersonTarget.pinned),
+      bankName: deletePersonTarget.bankName || '',
+      bankAccount: deletePersonTarget.bankAccount || '',
+    };
+
+    setTrashItems((prev) => [
+      {
+        id: `trash-person-${Date.now()}`,
+        kind: 'person',
+        deletedAt: Date.now(),
+        personName: targetName,
+        personData: deletedProfile,
+        transactions: deletedTxs,
+      },
+      ...prev,
+    ]);
+
     setTransactions((prev) =>
       prev.filter((t) => stripNamePrefix(t.personName || '') !== targetName)
     );
@@ -2935,7 +3033,61 @@ export default function App() {
       setSelectedPerson(null);
     }
     setDeletePersonTarget(null);
-    showToastMessage(`ลบรายชื่อ "${targetName}" และรายการทั้งหมดแล้ว`, 'neutral');
+    showToastMessage(`ย้ายรายชื่อ "${targetName}" ไปที่ถังขยะแล้ว (กู้คืนได้)`, 'neutral');
+  };
+
+  const handleRestoreTrashItem = (item) => {
+    if (!item) return;
+    if (item.kind === 'tx' && item.tx) {
+      setTransactions((prev) => {
+        if (prev.some((t) => t.id === item.tx.id)) return prev;
+        return [item.tx, ...prev];
+      });
+      const pName = stripNamePrefix(item.tx.personName || '');
+      if (pName && !peopleMap[pName]) {
+        setPeopleMap((prev) => ({
+          ...prev,
+          [pName]: {
+            name: pName,
+            nickname: item.tx.nickname || '',
+            note: '',
+          },
+        }));
+      }
+      setTrashItems((prev) => prev.filter((x) => x.id !== item.id));
+      showToastMessage(`กู้คืนรายการของ "${item.tx.personName}" เรียบร้อยแล้ว`, 'success');
+    } else if (item.kind === 'person' && item.personName) {
+      const pName = item.personName;
+      if (item.personData) {
+        setPeopleMap((prev) => ({
+          ...prev,
+          [pName]: {
+            ...(prev[pName] || {}),
+            ...item.personData,
+            name: pName,
+          },
+        }));
+      }
+      if (Array.isArray(item.transactions) && item.transactions.length > 0) {
+        setTransactions((prev) => {
+          const existingIds = new Set(prev.map((t) => t.id));
+          const toAdd = item.transactions.filter((t) => !existingIds.has(t.id));
+          return [...toAdd, ...prev];
+        });
+      }
+      setTrashItems((prev) => prev.filter((x) => x.id !== item.id));
+      showToastMessage(`กู้คืนรายชื่อ "${pName}" และรายการทั้งหมดเรียบร้อยแล้ว`, 'success');
+    }
+  };
+
+  const handlePermanentDeleteTrashItem = (id) => {
+    setTrashItems((prev) => prev.filter((x) => x.id !== id));
+    showToastMessage('ลบออกจากถังขยะถาวรแล้ว', 'neutral');
+  };
+
+  const handleEmptyTrash = () => {
+    setTrashItems([]);
+    showToastMessage('ล้างถังขยะทั้งหมดเรียบร้อยแล้ว', 'neutral');
   };
 
   const getNameSuggestions = (query, includeOwner = false) => {
@@ -4100,6 +4252,20 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setShowTrashModal(true)}
+              className={`relative min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+              title="ถังขยะ (กู้คืนรายการหรือรายชื่อที่เผลอลบ)"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>ถังขยะ</span>
+              {trashItems.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none tabular-nums">
+                  {trashItems.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowAccountsModal(true)}
               className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
               title="สมุดบันทึกเลขบัญชีธนาคาร"
@@ -4163,6 +4329,20 @@ export default function App() {
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowTrashModal(true)}
+                className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+                aria-label="ถังขยะ"
+                title="ถังขยะ (กู้คืนรายการที่ลบ)"
+              >
+                <Trash2 className="w-4 h-4" />
+                {trashItems.length > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                    {trashItems.length}
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => setShowAccountsModal(true)}
@@ -4585,7 +4765,7 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                                           </div>
                                           <div className="min-w-0">
                                             <span className="font-semibold">{person.name}</span>
-                                            {person.nickname && (
+                                            {person.nickname && person.nickname !== person.name && (
                                               <span className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded-md border ${bgSubtle}`}>
                                                 {person.nickname}
                                               </span>
@@ -4875,7 +5055,7 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                           <h2 className="text-lg sm:text-xl font-semibold tracking-tight truncate">
                             {activePersonObj.name}
                           </h2>
-                          {activePersonObj.nickname && (
+                          {activePersonObj.nickname && activePersonObj.nickname !== activePersonObj.name && (
                             <span className={`text-xs px-2.5 py-0.5 rounded-full border ${bgSubtle}`}>
                               {activePersonObj.nickname}
                             </span>
@@ -4974,22 +5154,37 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                         <span>ยังไม่ได้บันทึกเลขบัญชีของคนนี้</span>
                       </span>
                     )}
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {activePersonObj.bankAccount && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopyBankAccount(activePersonObj.bankAccount, activePersonObj.name)
-                          }
-                          className={`min-h-[32px] px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                            darkMode
-                              ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
-                              : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                          }`}
-                        >
-                          <Copy className="w-3 h-3" />
-                          <span>คัดลอกเลขบัญชี</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyBankAccount(activePersonObj.bankAccount, activePersonObj.name)
+                            }
+                            className={`min-h-[32px] px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              darkMode
+                                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
+                                : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                            }`}
+                          >
+                            <Copy className="w-3 h-3" />
+                            <span>คัดลอกเลขบัญชี</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleClearPersonBankAccount(activePersonObj.name)}
+                            className={`min-h-[32px] px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                              darkMode
+                                ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+                                : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                            }`}
+                            title="ล้างเลขบัญชีของคนนี้"
+                          >
+                            <X className="w-3 h-3" />
+                            <span>ล้างเลขบัญชี</span>
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
@@ -5031,77 +5226,25 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                   </div>
                 </div>
 
-                {/* Person Transactions with Per-Item Paid Checkbox */}
+                {/* Person Transactions */}
                 <div className={`rounded-[26px] border p-5 ${bgCard}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
-                    <div>
-                      <h3 className="text-sm font-semibold">
-                        ประวัติรายการทั้งหมด ({activePersonObj.transactions.length})
-                      </h3>
-                      <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                        ติ๊กช่องสี่เหลี่ยมด้านซ้ายเพื่อทำเครื่องหมายว่าจ่ายคืนยอดนั้นแล้ว
-                      </p>
-                    </div>
-                    {activePersonObj.transactions.length > 0 && (
-                      <span
-                        className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border tabular-nums ${
-                          activePersonObj.paidCount > 0 ? receivableBadge : bgSubtle
-                        }`}
-                      >
-                        จ่ายคืนแล้ว {activePersonObj.paidCount}/{activePersonObj.transactions.length} รายการ
-                      </span>
-                    )}
-                  </div>
+                  <h3 className="text-sm font-semibold mb-3.5">
+                    ประวัติรายการทั้งหมด ({activePersonObj.transactions.length})
+                  </h3>
                   <div className="space-y-2.5">
                     {activePersonObj.transactions.map((tx) => {
                       const meta = getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory);
-                      const isPaid = Boolean(tx.isPaid);
                       return (
-                        <div
+                        <button
                           key={tx.id}
+                          type="button"
                           onClick={() => setViewingTx(tx)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setViewingTx(tx);
-                            }
-                          }}
-                          className={`w-full rounded-2xl border p-3.5 flex items-center justify-between gap-3 text-left transition-all cursor-pointer ${
-                            isPaid
-                              ? darkMode
-                                ? 'bg-emerald-500/[0.07] border-emerald-500/30 opacity-85'
-                                : 'bg-emerald-50/60 border-emerald-200/90 opacity-90'
-                              : bgSubtle
-                          }`}
+                          className={`w-full rounded-2xl border p-3.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${bgSubtle}`}
                         >
                           <div className="flex items-center gap-3 min-w-0">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleTxPaid(tx.id);
-                              }}
-                              aria-label={isPaid ? 'ยกเลิกสถานะจ่ายคืนแล้ว' : 'ติ๊กว่าจ่ายคืนยอดนี้แล้ว'}
-                              title={isPaid ? 'คลิกเพื่อยกเลิกติ๊กจ่ายคืน' : 'ติ๊กถูกว่าจ่ายคืนยอดนี้แล้ว'}
-                              className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90 ${
-                                isPaid
-                                  ? 'bg-emerald-500 border-emerald-500 text-white shadow-sm shadow-emerald-500/30'
-                                  : darkMode
-                                  ? 'border-slate-600 bg-slate-900/80 hover:border-emerald-400'
-                                  : 'border-slate-300 bg-white hover:border-emerald-500'
-                              }`}
-                            >
-                              {isPaid && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
-                            </button>
                             <div
                               className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                                isPaid
-                                  ? darkMode
-                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                                    : 'bg-emerald-100/80 text-emerald-700 border-emerald-200'
-                                  : meta.direction === 'out'
+                                meta.direction === 'out'
                                   ? darkMode
                                     ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
                                     : 'bg-rose-50 text-rose-600 border-rose-200'
@@ -5110,9 +5253,7 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                                   : 'bg-emerald-50 text-emerald-600 border-emerald-200'
                               }`}
                             >
-                              {isPaid ? (
-                                <CheckCircle2 className="w-4 h-4" />
-                              ) : meta.direction === 'out' ? (
+                              {meta.direction === 'out' ? (
                                 <ArrowUpRight className="w-4 h-4" />
                               ) : (
                                 <ArrowDownLeft className="w-4 h-4" />
@@ -5123,13 +5264,6 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                                 <p className="text-xs sm:text-sm font-semibold truncate">
                                   {meta.label}
                                 </p>
-                                {isPaid && (
-                                  <span
-                                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${receivableBadge}`}
-                                  >
-                                    จ่ายคืนแล้ว
-                                  </span>
-                                )}
                                 {tx.paymentMethod === 'cash' && (
                                   <span
                                     className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${bgCard}`}
@@ -5154,11 +5288,7 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                             </div>
                           </div>
                           <div className="text-right shrink-0">
-                            <p
-                              className={`text-sm font-semibold tabular-nums ${
-                                isPaid ? 'text-emerald-600 dark:text-emerald-400' : ''
-                              }`}
-                            >
+                            <p className="text-sm font-semibold tabular-nums">
                               {meta.direction === 'out' ? '+' : '-'}฿{formatMoney(tx.amount)}
                             </p>
                             {tx.qrRef && (
@@ -5167,7 +5297,7 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                               </p>
                             )}
                           </div>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -5286,7 +5416,7 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                                     <Pin className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
                                   )}
                                   <h3 className="text-sm font-semibold truncate">{person.name}</h3>
-                                  {person.nickname && (
+                                  {person.nickname && person.nickname !== person.name && (
                                     <span
                                       className={`text-[10px] px-1.5 py-0.5 rounded-md border shrink-0 ${bgSubtle}`}
                                     >
@@ -7908,49 +8038,81 @@ slipApiProvider === p.id ? pillActive : textMuted
               </button>
             </div>
             <form onSubmit={handleSavePersonEdit} className="space-y-3.5">
-              <div>
-                <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ชื่อเล่น</label>
-                <input
-                  type="text"
-                  value={editingPerson.nickname}
-                  onChange={(e) => setEditingPerson((p) => ({ ...p, nickname: e.target.value }))}
-                  placeholder="ระบุชื่อเล่น"
-                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                />
-              </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="min-w-0">
                   <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                    ธนาคาร (ไม่บังคับ)
-                  </label>
-                  <select
-                    value={editingPerson.bankName || ''}
-                    onChange={(e) => setEditingPerson((p) => ({ ...p, bankName: e.target.value }))}
-                    className={`w-full min-w-0 px-2.5 py-2.5 rounded-xl border text-xs outline-none ${inputCls}`}
-                  >
-                    <option value="">-- เลือกธนาคาร --</option>
-                    {THAI_BANK_LIST.map((b) => (
-                      <option key={b.code} value={b.name}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="min-w-0">
-                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                    เลขบัญชี / พร้อมเพย์
+                    ชื่อจริง (ไม่บังคับ)
                   </label>
                   <input
                     type="text"
-                    inputMode="numeric"
-                    value={editingPerson.bankAccount || ''}
-                    onChange={(e) =>
-                      setEditingPerson((p) => ({ ...p, bankAccount: e.target.value }))
-                    }
-                    placeholder="เช่น 123-4-56789-0"
-                    className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs font-mono outline-none ${inputCls}`}
+                    value={editingPerson.realName || ''}
+                    onChange={(e) => setEditingPerson((p) => ({ ...p, realName: e.target.value }))}
+                    placeholder="ระบุชื่อจริง..."
+                    className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                   />
                 </div>
+                <div className="min-w-0">
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ชื่อเล่น</label>
+                  <input
+                    type="text"
+                    value={editingPerson.nickname || ''}
+                    onChange={(e) => setEditingPerson((p) => ({ ...p, nickname: e.target.value }))}
+                    placeholder="ระบุชื่อเล่น"
+                    className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      ธนาคาร (ไม่บังคับ)
+                    </label>
+                    <select
+                      value={editingPerson.bankName || ''}
+                      onChange={(e) => setEditingPerson((p) => ({ ...p, bankName: e.target.value }))}
+                      className={`w-full min-w-0 px-2.5 py-2.5 rounded-xl border text-xs outline-none ${inputCls}`}
+                    >
+                      <option value="">-- เลือกธนาคาร --</option>
+                      {THAI_BANK_LIST.map((b) => (
+                        <option key={b.code} value={b.name}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      เลขบัญชี / พร้อมเพย์
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={editingPerson.bankAccount || ''}
+                      onChange={(e) =>
+                        setEditingPerson((p) => ({ ...p, bankAccount: e.target.value }))
+                      }
+                      placeholder="เช่น 123-4-56789-0"
+                      className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs font-mono outline-none ${inputCls}`}
+                    />
+                  </div>
+                </div>
+                {(editingPerson.bankName || editingPerson.bankAccount) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingPerson((p) => ({ ...p, bankName: '', bankAccount: '' }))
+                    }
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                      darkMode
+                        ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+                        : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                    }`}
+                  >
+                    <X className="w-3 h-3" />
+                    <span>ล้างเลขบัญชี</span>
+                  </button>
+                )}
               </div>
               <div>
                 <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
@@ -8537,6 +8699,127 @@ slipApiProvider === p.id ? pillActive : textMuted
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================== */}
+      {/* MODAL: TRASH BIN           */}
+      {/* ========================== */}
+      {showTrashModal && (
+        <div
+          onClick={() => setShowTrashModal(false)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full sm:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+          >
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                    darkMode
+                      ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                      : 'bg-rose-50 border-rose-200 text-rose-600'
+                  }`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold truncate">
+                    ถังขยะ ({trashItems.length})
+                  </h3>
+                  <p className={`text-[11px] truncate ${textMuted}`}>
+                    กู้คืนรายการหรือรายชื่อที่เผลอลบกลับเข้าสู่บัญชีได้ทันที
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {trashItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleEmptyTrash}
+                    className={`min-h-[34px] px-2.5 rounded-xl border text-[11px] font-semibold cursor-pointer ${
+                      darkMode
+                        ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+                        : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                    }`}
+                  >
+                    ล้างถังขยะ
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowTrashModal(false)}
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {trashItems.length === 0 ? (
+              <div className={`rounded-2xl border p-8 text-center ${bgSubtle}`}>
+                <Trash2 className={`w-7 h-7 mx-auto mb-2 opacity-50 ${textMuted}`} />
+                <p className="text-xs font-semibold">ถังขยะว่างเปล่า</p>
+                <p className={`text-[11px] mt-1 ${textMuted}`}>
+                  หากเผลอลบรายการหรือรายชื่อหนี้ ข้อมูลจะมาเก็บไว้ที่นี่เพื่อกดกู้คืนได้
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {trashItems.map((item) => {
+                  const isPerson = item.kind === 'person';
+                  const title = isPerson
+                    ? `รายชื่อ: ${item.personName}`
+                    : `${item.tx?.personName || 'รายการ'} · ฿${formatMoney(item.tx?.amount || 0)}`;
+                  const sub = isPerson
+                    ? `มีประวัติ ${Array.isArray(item.transactions) ? item.transactions.length : 0} รายการ`
+                    : `${getTypeMeta(item.tx?.type, item.tx?.isProxy, item.tx?.offsetCategory).label} · ${formatThaiDateLabel(item.tx?.date || '')}`;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${bgSubtle}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${bgCard}`}
+                          >
+                            {isPerson ? 'รายชื่อ' : 'รายการ'}
+                          </span>
+                          <p className="text-xs sm:text-sm font-semibold truncate">{title}</p>
+                        </div>
+                        <p className={`text-[11px] mt-0.5 truncate ${textMuted}`}>{sub}</p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreTrashItem(item)}
+                          className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${btnPrimary}`}
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>กู้คืน</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePermanentDeleteTrashItem(item.id)}
+                          className={`w-8 h-8 rounded-xl border inline-flex items-center justify-center cursor-pointer ${
+                            darkMode
+                              ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+                              : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                          }`}
+                          title="ลบถาวร"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

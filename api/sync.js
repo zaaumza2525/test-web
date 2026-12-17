@@ -60,6 +60,7 @@ export default async function handler(req, res) {
         transactions: Array.isArray(body.transactions) ? body.transactions : [],
         peopleMap: body.peopleMap && typeof body.peopleMap === 'object' ? body.peopleMap : {},
         savedAccounts: Array.isArray(body.savedAccounts) ? body.savedAccounts : [],
+        trashItems: Array.isArray(body.trashItems) ? body.trashItems : [],
         adminPin: typeof body.adminPin === 'string' && body.adminPin.length >= 4 ? body.adminPin : '000000',
         updatedAt: Number(body.updatedAt) || Date.now(),
       };
