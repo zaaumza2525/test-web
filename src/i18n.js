@@ -1,0 +1,279 @@
+export const LANG_STORAGE_KEY = 'krittaya_language_v1';
+
+const THAI_MONTHS_SHORT = [
+  'ม.ค.',
+  'ก.พ.',
+  'มี.ค.',
+  'เม.ย.',
+  'พ.ค.',
+  'มิ.ย.',
+  'ก.ค.',
+  'ส.ค.',
+  'ก.ย.',
+  'ต.ค.',
+  'พ.ย.',
+  'ธ.ค.',
+];
+
+const EN_MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+export function formatLocalizedDate(dateStr, lang = 'th') {
+  if (!dateStr) return '-';
+  const parts = String(dateStr).split('-');
+  if (parts.length !== 3) return String(dateStr);
+  const yearNum = parseInt(parts[0], 10);
+  const monthIdx = parseInt(parts[1], 10) - 1;
+  const dayNum = parseInt(parts[2], 10);
+  if (isNaN(yearNum) || isNaN(monthIdx) || isNaN(dayNum)) return String(dateStr);
+
+  if (lang === 'en') {
+    return `${dayNum} ${EN_MONTHS_SHORT[monthIdx] || parts[1]} ${yearNum}`;
+  }
+  const beYear = yearNum + 543;
+  return `${dayNum} ${THAI_MONTHS_SHORT[monthIdx] || parts[1]} ${beYear}`;
+}
+
+export const TRANSLATIONS = {
+  th: {
+    // Navigation & Global
+    appTitle: 'สมุดหนี้ & หารบิล',
+    nav_admin: 'ผู้ดูแลระบบ',
+    nav_admin_mobile: 'แอดมิน',
+    nav_dashboard: 'ภาพรวม',
+    nav_people: 'รายชื่อหนี้',
+    nav_scan: 'สแกนสลิป',
+    nav_bar: 'หารร้านเหล้า',
+    nav_bar_mobile: 'หารเหล้า',
+    nav_history: 'ประวัติโอน',
+    nav_trash: 'ถังขยะ',
+    nav_sync: 'ตั้งค่า',
+    btn_add_debt: 'บันทึกหนี้',
+    btn_sync: 'ซิงค์ข้อมูล',
+    btn_syncing: 'กำลังซิงค์',
+    btn_synced: 'ซิงค์แล้ว',
+    btn_logout: 'ออกจากระบบ',
+    btn_my_qr: 'QR ของฉัน',
+    btn_put_owner_qr: 'ใส่ QR เจ้าของ',
+    btn_accounts: 'เลขบัญชี',
+    open_nav_aria: 'เปิดเมนูนำทาง',
+    close_nav_aria: 'ปิดเมนูนำทาง',
+    menu_title: 'เมนูใช้งาน',
+    viewing_user_banner: 'กำลังดูข้อมูลของ:',
+    back_to_admin: 'กลับหน้า Admin',
+
+    // Auth Screen
+    auth_login_tab: 'เข้าสู่ระบบ',
+    auth_register_tab: 'สมัครสมาชิก',
+    auth_forgot_tab: 'ลืมรหัสผ่าน',
+    auth_subtitle: 'เข้าสู่ระบบด้วย Username, อีเมล หรือ เบอร์โทร (ข้อมูลแยกส่วนตัวต่อบัญชี)',
+    auth_identifier_label: 'Username / อีเมล / เบอร์โทร',
+    auth_password_label: 'รหัสผ่าน',
+    auth_remember: 'จดจำการเข้าระบบ',
+    auth_forgot_link: 'ลืมรหัสผ่าน?',
+    auth_submit_login: 'ดำเนินการต่อ',
+    auth_submit_register: 'สมัครสมาชิกและเข้าใช้งาน',
+
+    // Overview & Person Balance
+    overview_summary_title: 'สรุปรายบุคคล / ภาพรวมทั้งหมด',
+    they_owe_us: 'เขาติดเราอยู่',
+    we_owe_them: 'เราติดเขาอยู่',
+    settled_up: 'เคลียร์ยอดครบแล้ว',
+    lent_label: 'ให้ยืม',
+    repaid_label: 'ได้คืน',
+    net_balance_label: 'ยอดสุทธิทั้งหมด',
+    no_records: 'ยังไม่มีรายการในสมุด',
+
+    // Settings Categories & Items
+    settings_group_personal: 'ข้อมูลบุคคล',
+    settings_group_account: 'ข้อมูลบัญชีและการรับเงิน',
+    settings_group_admin: 'ระบบและการเชื่อมต่อ (สำหรับแอดมิน)',
+    settings_group_access: 'การเข้าใช้งาน',
+
+    settings_security_title: 'บัญชีและความปลอดภัย',
+    settings_security_sub: 'Username, อีเมล, เบอร์โทร, เปลี่ยนรหัสผ่าน และล้างข้อมูล',
+
+    settings_language_title: 'ภาษา / Language',
+    settings_language_sub: 'สลับภาษาแสดงผลระหว่างภาษาไทยและภาษาอังกฤษ',
+    lang_th: 'ไทย',
+    lang_en: 'EN',
+
+    settings_appearance_title: 'โหมดการแสดงผล',
+    settings_appearance_sub: 'ตามเครื่อง, สว่าง, มืด หรืออัตโนมัติตามพระอาทิตย์ตก',
+    theme_mode_system: 'ตามเครื่อง (Auto)',
+    theme_mode_light: 'โหมดสว่าง',
+    theme_mode_dark: 'โหมดมืด',
+    theme_mode_sunset: 'อัตโนมัติ (พระอาทิตย์ตก)',
+    theme_system_desc: 'เปลี่ยนสว่าง/มืดตามการตั้งค่าโทรศัพท์หรือคอมพิวเตอร์อัตโนมัติ',
+    theme_light_desc: 'ใช้ธีมสว่างสบายตาตลอดเวลา (แสดงอนิเมชันพระอาทิตย์ขึ้นเมื่อเปลี่ยน)',
+    theme_dark_desc: 'ใช้ธีมมืดถนอมสายตา (แสดงอนิเมชันพระจันทร์ตามข้างขึ้นข้างแรมจริงของวันนี้)',
+    theme_sunset_desc: 'เปลี่ยนสว่าง/มืดอัตโนมัติตามเวลาพระอาทิตย์ขึ้น-ตกในประเทศไทย ({sunrise} - {sunset})',
+
+    settings_festival_title: 'ธีมเทศกาลปฏิทินไทย',
+    settings_festival_sub: 'เปลี่ยนธีมอัตโนมัติตามวันเทศกาล (±3 วัน)',
+    settings_owner_qr_title: 'QR รับเงินของฉัน',
+    settings_owner_qr_sub: 'อัปโหลดหรือดู QR Code สำหรับรับโอนเงิน',
+    settings_accounts_title: 'สมุดเลขบัญชีธนาคาร',
+    settings_accounts_sub: 'จัดการและคัดลอกเลขบัญชีธนาคารที่ใช้ประจำ',
+
+    settings_admin_console_title: 'จัดการผู้ใช้ทั้งหมด (Admin)',
+    settings_admin_console_sub: 'ดูภาพรวมและแก้ไขข้อมูลทุก User ในระบบ',
+    settings_slip_api_title: 'ตรวจสลิปกับธนาคาร',
+    settings_slip_api_sub: 'เชื่อมต่อ SlipOK หรือ EasySlip (เฉพาะ Admin)',
+    settings_sync_title: 'ซิงค์และสำรองข้อมูล',
+    settings_sync_sub: 'ซิงค์มือถือ ↔ คอม และไฟล์สำรอง JSON',
+    settings_line_title: 'LINE MINI App & แจ้งเตือน',
+    settings_line_sub: 'สแกนสลิปใน LINE และแจ้งเตือนเข้าแชท',
+    settings_logout_sub: 'ออกจากบัญชี {name} และกลับไปหน้าเข้าสู่ระบบ',
+
+    badge_saved: 'บันทึกแล้ว',
+    badge_not_set: 'ยังไม่ใส่',
+    badge_configured: 'ตั้งค่าแล้ว',
+    badge_unconfigured: 'ยังไม่ตั้งค่า',
+
+    // Trash
+    trash_title: 'ถังขยะ ({count})',
+    trash_empty: 'ยังไม่มีรายการหรือรายชื่อในถังขยะ',
+    trash_restore: 'กู้คืน',
+    trash_delete_forever: 'ลบถาวร',
+
+    // Common
+    back: 'ย้อนกลับ',
+    save: 'บันทึก',
+    cancel: 'ยกเลิก',
+    close: 'ปิด',
+  },
+  en: {
+    // Navigation & Global
+    appTitle: 'Debt & Bar Split Ledger',
+    nav_admin: 'Admin Console',
+    nav_admin_mobile: 'Admin',
+    nav_dashboard: 'Overview',
+    nav_people: 'People Ledger',
+    nav_scan: 'Scan Slip',
+    nav_bar: 'Bar Split',
+    nav_bar_mobile: 'Bar Split',
+    nav_history: 'History',
+    nav_trash: 'Trash',
+    nav_sync: 'Settings',
+    btn_add_debt: 'Add Debt',
+    btn_sync: 'Sync',
+    btn_syncing: 'Syncing...',
+    btn_synced: 'Synced',
+    btn_logout: 'Log Out',
+    btn_my_qr: 'My QR',
+    btn_put_owner_qr: 'Set Owner QR',
+    btn_accounts: 'Bank Accounts',
+    open_nav_aria: 'Open navigation menu',
+    close_nav_aria: 'Close navigation menu',
+    menu_title: 'Navigation',
+    viewing_user_banner: 'Viewing ledger:',
+    back_to_admin: 'Back to Admin',
+
+    // Auth Screen
+    auth_login_tab: 'Sign In',
+    auth_register_tab: 'Sign Up',
+    auth_forgot_tab: 'Forgot Password',
+    auth_subtitle: 'Sign in with Username, Email or Phone (isolated ledger per account)',
+    auth_identifier_label: 'Username / Email / Phone',
+    auth_password_label: 'Password',
+    auth_remember: 'Remember login',
+    auth_forgot_link: 'Forgot password?',
+    auth_submit_login: 'Continue',
+    auth_submit_register: 'Create Account',
+
+    // Overview & Person Balance
+    overview_summary_title: 'Account Summary / Overview',
+    they_owe_us: 'Owes you',
+    we_owe_them: 'You owe',
+    settled_up: 'All settled',
+    lent_label: 'Lent',
+    repaid_label: 'Repaid',
+    net_balance_label: 'Net Balance',
+    no_records: 'No records yet',
+
+    // Settings Categories & Items
+    settings_group_personal: 'Personal',
+    settings_group_account: 'Account & Payments',
+    settings_group_admin: 'System & Integrations (Admin Only)',
+    settings_group_access: 'Session',
+
+    settings_security_title: 'Account & Security',
+    settings_security_sub: 'Username, Email, Phone, Change Password & Reset',
+
+    settings_language_title: 'Language / ภาษา',
+    settings_language_sub: 'Switch interface language between Thai and English',
+    lang_th: 'ไทย',
+    lang_en: 'EN',
+
+    settings_appearance_title: 'Appearance Theme',
+    settings_appearance_sub: 'Follow device, Light, Dark, or Auto at sunset',
+    theme_mode_system: 'System (Device)',
+    theme_mode_light: 'Light Mode',
+    theme_mode_dark: 'Dark Mode',
+    theme_mode_sunset: 'Auto (Sunset)',
+    theme_system_desc: 'Automatically follows your phone or computer dark/light mode',
+    theme_light_desc: 'Always use Light mode (plays sunrise animation on switch)',
+    theme_dark_desc: 'Always use Dark mode (plays real moon-phase animation on switch)',
+    theme_sunset_desc: 'Auto switches with Thailand sunrise & sunset ({sunrise} - {sunset})',
+
+    settings_festival_title: 'Thai Festival Themes',
+    settings_festival_sub: 'Auto-theme around Thai holidays (±3 days)',
+    settings_owner_qr_title: 'My Payment QR',
+    settings_owner_qr_sub: 'Upload or view your receiving QR Code',
+    settings_accounts_title: 'Bank Account Book',
+    settings_accounts_sub: 'Manage and copy your saved bank account numbers',
+
+    settings_admin_console_title: 'Manage All Users (Admin)',
+    settings_admin_console_sub: 'Inspect overview and edit every user account',
+    settings_slip_api_title: 'Bank Slip Verification API',
+    settings_slip_api_sub: 'Connect SlipOK or EasySlip (Admin only)',
+    settings_sync_title: 'Cloud Sync & Backup',
+    settings_sync_sub: 'Phone ↔ PC sync and JSON export/import',
+    settings_line_title: 'LINE MINI App & Alerts',
+    settings_line_sub: 'Scan slips in LINE and send chat alerts',
+    settings_logout_sub: 'Sign out of {name} and return to login screen',
+
+    badge_saved: 'Saved',
+    badge_not_set: 'Not set',
+    badge_configured: 'Configured',
+    badge_unconfigured: 'Not set',
+
+    // Trash
+    trash_title: 'Trash ({count})',
+    trash_empty: 'No deleted records or contacts in Trash',
+    trash_restore: 'Restore',
+    trash_delete_forever: 'Delete forever',
+
+    // Common
+    back: 'Back',
+    save: 'Save',
+    cancel: 'Cancel',
+    close: 'Close',
+  },
+};
+
+export function createTranslator(lang = 'th') {
+  const dict = TRANSLATIONS[lang] || TRANSLATIONS.th;
+  return (key, vars = null) => {
+    let text = dict[key] ?? TRANSLATIONS.th[key] ?? key;
+    if (vars && typeof vars === 'object') {
+      Object.entries(vars).forEach(([k, v]) => {
+        text = text.replaceAll(`{${k}}`, String(v ?? ''));
+      });
+    }
+    return text;
+  };
+}

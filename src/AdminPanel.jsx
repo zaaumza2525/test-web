@@ -619,7 +619,7 @@ export default function AdminPanel({
                           : textMuted
                       }`}
                     >
-                      {item.netBalance > 0 ? '+' : item.netBalance < 0 ? '-' : ''}฿
+                      {item.netBalance < 0 ? '-' : ''}฿
                       {formatMoney(item.netBalance)}
                     </td>
                     <td className="py-3 pr-2 text-right">
@@ -695,7 +695,7 @@ export default function AdminPanel({
                           : textMuted
                       }`}
                     >
-                      {item.netBalance > 0 ? '+' : item.netBalance < 0 ? '-' : ''}฿
+                      {item.netBalance < 0 ? '-' : ''}฿
                       {formatMoney(item.netBalance)}
                     </p>
                     <p className={`text-[10px] ${textMuted}`}>{item.txCount} รายการ</p>

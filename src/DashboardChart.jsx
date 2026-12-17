@@ -336,7 +336,7 @@ export default function DashboardChart({
                 : ''
             }`}
           >
-            {summary.netBalance > 0 ? '+' : summary.netBalance < 0 ? '-' : ''}฿
+            {summary.netBalance < 0 ? '-' : ''}฿
             {formatMoney(summary.netBalance)}
           </p>
         </div>
@@ -581,7 +581,7 @@ export default function DashboardChart({
                                 item.net > 0 ? receivableText : item.net < 0 ? payableText : textMuted
                               }`}
                             >
-                              {item.net > 0 ? '+' : item.net < 0 ? '-' : ''}฿
+                              {item.net < 0 ? '-' : ''}฿
                               {formatMoney(item.net)}
                             </span>
                           </div>

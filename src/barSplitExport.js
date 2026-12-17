@@ -108,9 +108,16 @@ function wrapCanvasText(ctx, text, maxWidth, maxLines = 3) {
   return lines.slice(0, maxLines);
 }
 
+function fmtCardMoney(num) {
+  return new Intl.NumberFormat('th-TH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(num) || 0);
+}
+
 /**
- * Generate a crisp PNG payment card containing the user's amount, venue/payer details, and QR code.
- * Supports direct download or returning a File for Web Share API.
+ * Generate a crisp PNG payment card containing the user's amount, venue/payer details, QR code,
+ * and a clear itemized list showing what drinks/items and treated items are included.
  */
 export async function generatePaymentQrCardPng({
   venueName,
@@ -120,10 +127,11 @@ export async function generatePaymentQrCardPng({
   amountText,
   drinks = [],
   qrImageSrc,
+  lang = 'th',
   download = true,
 }) {
   if (!qrImageSrc) {
-    throw new Error('ยังไม่มีรูป QR Code สำหรับสร้างรูปภาพ');
+    throw new Error(lang === 'en' ? 'No QR code image available' : 'ยังไม่มีรูป QR Code สำหรับสร้างรูปภาพ');
   }
 
   const qrImg = await loadImage(qrImageSrc);
@@ -137,21 +145,63 @@ export async function generatePaymentQrCardPng({
   const amountBoxH = 148;
   const qrFrameSize = 540;
   const fontStack = "Inter, 'Noto Sans Thai', 'Sarabun', system-ui, -apple-system, sans-serif";
+  const isEn = lang === 'en';
 
+  // Normalize all items cleanly so every item & treated share renders without truncation
   const measureCanvas = document.createElement('canvas');
   const mCtx = measureCanvas.getContext('2d');
-  mCtx.font = `500 22px ${fontStack}`;
-  const drinksText =
-    Array.isArray(drinks) && drinks.length > 0
-      ? `รายการ: ${drinks
-          .map((d) => `${d.label}${d.qty > 1 ? `×${d.qty}` : ''}`)
-          .join(', ')}`
-      : '';
-  const drinkLines = drinksText ? wrapCanvasText(mCtx, drinksText, cardW - 96, 3) : [];
-  const drinkSectionH = drinkLines.length > 0 ? drinkLines.length * 30 + 22 : 0;
+  mCtx.font = `600 22px ${fontStack}`;
+
+  const rawDrinks = Array.isArray(drinks) ? drinks : [];
+  const itemRows = rawDrinks.map((d) => {
+    const qtySuffix = d.qty > 1 ? ` ×${d.qty}` : '';
+    let label = '';
+    if (d.isTreat) {
+      const target = d.treatedMemberName || d.label || '';
+      const itemPart = d.itemLabel ? ` · ${d.itemLabel}${qtySuffix}` : '';
+      label = isEn ? `Treat ${target}${itemPart}` : `เลี้ยง ${target}${itemPart}`;
+    } else if (d.sponsorName) {
+      label = isEn
+        ? `${d.label}${qtySuffix} (${d.sponsorName} treats)`
+        : `${d.label}${qtySuffix} (${d.sponsorName} เลี้ยง)`;
+    } else {
+      label = `${d.label || ''}${qtySuffix}`;
+    }
+
+    let priceStr = '';
+    if (d.sponsorName) {
+      priceStr = '฿0.00';
+    } else if (typeof d.share === 'number') {
+      priceStr = `฿${fmtCardMoney(d.share)}`;
+    } else if (typeof d.amount === 'number') {
+      priceStr = `฿${fmtCardMoney(d.amount)}`;
+    }
+
+    const lines = wrapCanvasText(mCtx, label, cardW - 260, 2);
+    return {
+      lines: lines.length > 0 ? lines : [label],
+      priceStr,
+      isTreat: Boolean(d.isTreat),
+      isTreatedByOther: Boolean(d.sponsorName),
+    };
+  });
+
+  const itemHeaderH = itemRows.length > 0 ? 48 : 0;
+  const rowsTotalH = itemRows.reduce((sum, row) => sum + 20 + row.lines.length * 28, 0);
+  const itemsBoxH = itemRows.length > 0 ? itemHeaderH + rowsTotalH + 16 : 0;
+  const itemsSectionGap = itemRows.length > 0 ? 24 : 0;
 
   const footerH = 74;
-  const cardH = bannerH + 28 + amountBoxH + 28 + qrFrameSize + 20 + drinkSectionH + footerH;
+  const cardH =
+    bannerH +
+    28 +
+    amountBoxH +
+    28 +
+    qrFrameSize +
+    itemsSectionGap +
+    itemsBoxH +
+    20 +
+    footerH;
   const canvasH = cardH + outerPad * 2;
 
   const canvas = document.createElement('canvas');
@@ -186,11 +236,19 @@ export async function generatePaymentQrCardPng({
   ctx.textAlign = 'center';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `700 32px ${fontStack}`;
-  ctx.fillText(`QR รับเงิน · ${venueName || 'วงร้านเหล้า'}`, canvasW / 2, cardY + 56, cardW - 64);
+  ctx.fillText(
+    `${isEn ? 'Payment QR' : 'QR รับเงิน'} · ${venueName || (isEn ? 'Bar Split' : 'วงร้านเหล้า')}`,
+    canvasW / 2,
+    cardY + 56,
+    cardW - 64
+  );
 
   ctx.fillStyle = '#CBD5E1';
   ctx.font = `500 22px ${fontStack}`;
-  const subParts = [dateLabel, payerName ? `โอนให้ ${payerName}` : ''].filter(Boolean);
+  const subParts = [
+    dateLabel,
+    payerName ? `${isEn ? 'Pay to' : 'โอนให้'} ${payerName}` : '',
+  ].filter(Boolean);
   ctx.fillText(subParts.join(' · '), canvasW / 2, cardY + 98, cardW - 64);
 
   // Highlighted Amount Box
@@ -207,7 +265,13 @@ export async function generatePaymentQrCardPng({
   ctx.fillStyle = '#047857';
   ctx.font = `600 24px ${fontStack}`;
   ctx.fillText(
-    memberLabel ? `ยอดที่ ${memberLabel} ต้องจ่าย` : 'ยอดโอนต่อคน',
+    memberLabel
+      ? isEn
+        ? `Amount for ${memberLabel}`
+        : `ยอดที่ ${memberLabel} ต้องจ่าย`
+      : isEn
+      ? 'Split Amount per Person'
+      : 'ยอดโอนต่อคน',
     canvasW / 2,
     amtBoxY + 46,
     amtBoxW - 40
@@ -238,22 +302,82 @@ export async function generatePaymentQrCardPng({
   const drawY = qrFrameY + (qrFrameSize - drawH) / 2;
   ctx.drawImage(qrImg, drawX, drawY, drawW, drawH);
 
-  // Optional Drinks Summary
-  let nextY = qrFrameY + qrFrameSize + 24;
-  if (drinkLines.length > 0) {
-    ctx.fillStyle = '#475569';
-    ctx.font = `500 21px ${fontStack}`;
-    drinkLines.forEach((line, idx) => {
-      ctx.fillText(line, canvasW / 2, nextY + 22 + idx * 30, cardW - 80);
+  // Itemized Breakdown Box (shows exact items & shares clearly below QR)
+  let nextY = qrFrameY + qrFrameSize + 20;
+  if (itemRows.length > 0) {
+    const itemsBoxX = cardX + 36;
+    const itemsBoxY = qrFrameY + qrFrameSize + 24;
+    const itemsBoxW = cardW - 72;
+
+    ctx.fillStyle = '#F8FAFC';
+    drawRoundedRect(ctx, itemsBoxX, itemsBoxY, itemsBoxW, itemsBoxH, 20);
+    ctx.fill();
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = `700 22px ${fontStack}`;
+    ctx.fillText(
+      isEn ? `Items Included (${itemRows.length})` : `รายการทั้งหมด (${itemRows.length} รายการ)`,
+      itemsBoxX + 24,
+      itemsBoxY + 36
+    );
+
+    let rowCursorY = itemsBoxY + itemHeaderH + 4;
+    itemRows.forEach((row, idx) => {
+      if (idx > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(itemsBoxX + 22, rowCursorY - 6);
+        ctx.lineTo(itemsBoxX + itemsBoxW - 22, rowCursorY - 6);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = row.isTreat || row.isTreatedByOther ? '#6B21A8' : '#334155';
+      ctx.font = `600 21px ${fontStack}`;
+      row.lines.forEach((ln, li) => {
+        ctx.fillText(
+          li === 0 ? `• ${ln}` : `  ${ln}`,
+          itemsBoxX + 24,
+          rowCursorY + 20 + li * 28,
+          itemsBoxW - 190
+        );
+      });
+
+      if (row.priceStr) {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = row.isTreat
+          ? '#7E22CE'
+          : row.isTreatedByOther
+          ? '#9333EA'
+          : '#059669';
+        ctx.font = `700 22px ${fontStack}`;
+        ctx.fillText(row.priceStr, itemsBoxX + itemsBoxW - 24, rowCursorY + 20);
+      }
+
+      rowCursorY += 20 + row.lines.length * 28;
     });
-    nextY += drinkSectionH;
+
+    nextY = itemsBoxY + itemsBoxH + 20;
   }
 
   // Footer
+  ctx.textAlign = 'center';
   ctx.fillStyle = '#64748B';
   ctx.font = `600 21px ${fontStack}`;
   ctx.fillText(
-    payerName ? `สแกน QR เพื่อโอนเงินให้ ${payerName}` : 'สแกน QR เพื่อชำระเงิน',
+    payerName
+      ? `${isEn ? 'Scan QR to pay' : 'สแกน QR เพื่อโอนเงินให้'} ${payerName}`
+      : isEn
+      ? 'Scan QR to pay'
+      : 'สแกน QR เพื่อชำระเงิน',
     canvasW / 2,
     nextY + 28,
     cardW - 80
@@ -320,6 +444,12 @@ async function normalizeImageToJpeg(src) {
   }
 }
 
+function buildCenteredPillHtml(text, { bg, color, border }) {
+  return `<span style="display:inline-block;padding:1px 8px 6px 8px;border-radius:999px;font-size:9.5px;font-weight:700;line-height:1.1;vertical-align:middle;background:${bg};color:${color};border:1px solid ${border};box-sizing:border-box;white-space:nowrap;">${escapeHtml(
+    text
+  )}</span>`;
+}
+
 /**
  * Export a Thai restaurant cash receipt style PDF ("บิลเงินสด") fitted cleanly to the PDF borders.
  * QR and slip images are rendered directly via jsPDF addImage() so they never appear blank on iOS Safari.
@@ -331,7 +461,9 @@ export async function exportBarSplitPdf({
   ownerQrImage,
   formatMoney,
   formatThaiDateLabel,
+  lang = 'th',
 }) {
+  const isEn = lang === 'en';
   const payerName = group.payerName || ownerName || '-';
   const dateLabel = formatThaiDateLabel(group.date);
   const qrSrc = group.payerQrImage || ownerQrImage || '';
@@ -388,20 +520,32 @@ export async function exportBarSplitPdf({
               const total = unitPrice * qty;
               const catDisplay =
                 it.category === 'other'
-                  ? (it.customCategory || '').trim() || 'อื่นๆ'
-                  : {
-                      liquor: 'ค่าเหล้า',
-                      mixer: 'มิกเซอร์',
-                      beer: 'เบียร์',
-                      cocktail: 'ค็อกเทล',
-                      bucket: 'บัคเก็ต',
-                    }[it.category] || 'ค่าเหล้า';
+                  ? (it.customCategory || '').trim() || (isEn ? 'Other' : 'อื่นๆ')
+                  : (isEn
+                      ? {
+                          liquor: 'Liquor',
+                          mixer: 'Mixer',
+                          beer: 'Beer',
+                          cocktail: 'Cocktail',
+                          bucket: 'Bucket',
+                        }
+                      : {
+                          liquor: 'ค่าเหล้า',
+                          mixer: 'มิกเซอร์',
+                          beer: 'เบียร์',
+                          cocktail: 'ค็อกเทล',
+                          bucket: 'บัคเก็ต',
+                        })[it.category] || (isEn ? 'Liquor' : 'ค่าเหล้า');
               const consumerNames =
                 Array.isArray(it.consumers) && it.consumers.length > 0
                   ? it.consumers.map((cid) => memberNameMap[cid]).filter(Boolean)
                   : [];
               const whoText =
-                consumerNames.length > 0 ? consumerNames.join(', ') : `ทุกคน (${calc.people} คน)`;
+                consumerNames.length > 0
+                  ? consumerNames.join(', ')
+                  : isEn
+                  ? `All (${calc.people})`
+                  : `ทุกคน (${calc.people} คน)`;
               return `
                 <div style="padding:5px 0;border-bottom:1px dotted #e2e8f0;">
                   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
@@ -416,19 +560,23 @@ export async function exportBarSplitPdf({
                     </div>
                   </div>
                   <div style="font-size:10.5px;color:#64748b;margin-top:2px;">
-                    ${escapeHtml(catDisplay)} · ฿${escapeHtml(formatMoney(unitPrice))}/หน่วย · คนหาร: ${escapeHtml(whoText)}
+                    ${escapeHtml(catDisplay)} · ฿${escapeHtml(formatMoney(unitPrice))}/${isEn ? 'unit' : 'หน่วย'} · ${isEn ? 'Split:' : 'คนหาร:'} ${escapeHtml(whoText)}
                   </div>
                 </div>`;
             })
             .join('')
-        : `<div style="padding:8px 0;text-align:center;font-size:12px;color:#64748b;">ไม่มีรายการค่าใช้จ่าย</div>`;
+        : `<div style="padding:8px 0;text-align:center;font-size:12px;color:#64748b;">${
+            isEn ? 'No items recorded' : 'ไม่มีรายการค่าใช้จ่าย'
+          }</div>`;
 
     // Non-Zero Category Subtotals
     const catSubtotalHtml =
       activeCats.length > 0
         ? `
           <div style="border-top:1.5px dashed #94a3b8;margin:8px 0;padding-top:7px;">
-            <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;">สรุปเฉพาะหมวดที่มียอด</div>
+            <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;">${
+              isEn ? 'Category Subtotals' : 'สรุปเฉพาะหมวดที่มียอด'
+            }</div>
             ${activeCats
               .map(
                 (cat) => `
@@ -446,53 +594,101 @@ export async function exportBarSplitPdf({
     const statusLinesHtml = hasMembers
       ? `
         <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#047857;margin-top:4px;">
-          <span>โอนแล้ว (${calc.paidCount}/${payingCount} คน)</span>
+          <span>${isEn ? `Paid (${calc.paidCount}/${payingCount})` : `โอนแล้ว (${calc.paidCount}/${payingCount} คน)`}</span>
           <span style="font-weight:700;">฿${escapeHtml(formatMoney(calc.paidTotal))}</span>
         </div>
         <div style="display:flex;justify-content:space-between;font-size:12px;color:#b45309;margin-top:2px;">
-          <span>ยอดค้างจ่าย (${calc.unpaidMembers.length} คน)</span>
+          <span>${isEn ? `Unpaid (${calc.unpaidMembers.length})` : `ยอดค้างจ่าย (${calc.unpaidMembers.length} คน)`}</span>
           <span style="font-weight:700;">฿${escapeHtml(formatMoney(calc.unpaidTotal))}</span>
         </div>`
       : `
         <div style="display:flex;justify-content:space-between;font-size:12px;color:#047857;margin-top:4px;">
-          <span>เฉลี่ยต่อคน (${calc.people} คน)</span>
+          <span>${isEn ? `Per person (${calc.people})` : `เฉลี่ยต่อคน (${calc.people} คน)`}</span>
           <span style="font-weight:700;">฿${escapeHtml(formatMoney(calc.perPerson))}</span>
         </div>`;
 
-    // Per-Person Transfer Breakdown
+    // Per-Person Transfer Breakdown (supports both full treat & per-item treat)
     const memberRowsHtml = hasMembers
       ? calc.perMemberList
           .map((m, idx) => {
+            const ownDrinksList = (m.drinks || []).map((d) => {
+              const base = `${d.label}${d.qty > 1 ? `×${d.qty}` : ''}`;
+              return d.effectiveSponsorName
+                ? `${base} (${d.effectiveSponsorName} ${isEn ? 'treats' : 'เลี้ยง'})`
+                : base;
+            });
             const ownDrinks =
-              m.drinks.length > 0
-                ? m.drinks.map((d) => `${d.label}${d.qty > 1 ? `×${d.qty}` : ''}`).join(', ')
+              ownDrinksList.length > 0
+                ? ownDrinksList.join(', ')
+                : isEn
+                ? 'No items'
                 : 'ไม่มีรายการ';
+
+            const treatEntries = Array.isArray(m.treatingItems)
+              ? m.treatingItems
+              : Array.isArray(m.treatingList)
+              ? m.treatingList.map((tr) => ({
+                  ...tr,
+                  isFullTreat: true,
+                  itemLabel: '',
+                  qty: 1,
+                }))
+              : [];
+
             const treatNotes =
-              Array.isArray(m.treatingList) && m.treatingList.length > 0
-                ? m.treatingList
-                    .map((tr) => `+ เลี้ยง ${tr.memberName} (฿${formatMoney(tr.amount)})`)
+              treatEntries.length > 0
+                ? treatEntries
+                    .map((tr) =>
+                      tr.isFullTreat
+                        ? isEn
+                          ? `Treat ${tr.memberName} (All ฿${formatMoney(tr.amount)})`
+                          : `เลี้ยง ${tr.memberName} ทั้งหมด (฿${formatMoney(tr.amount)})`
+                        : isEn
+                        ? `Treat ${tr.memberName}: ${tr.itemLabel}${tr.qty > 1 ? `×${tr.qty}` : ''} (฿${formatMoney(tr.amount)})`
+                        : `เลี้ยง ${tr.memberName}: ${tr.itemLabel}${tr.qty > 1 ? `×${tr.qty}` : ''} (฿${formatMoney(tr.amount)})`
+                    )
                     .join(', ')
                 : '';
-            const detailText = m.treatedByName
-              ? `${ownDrinks} (ย้ายยอด ฿${formatMoney(m.ownTotal)} ไปที่ ${m.treatedByName})`
+
+            const fullyTreated = Boolean(m.isFullyTreated ?? m.treatedByName);
+            const primarySponsorName =
+              m.treatedByName ||
+              (m.drinks || []).find((d) => d.effectiveSponsorName)?.effectiveSponsorName ||
+              '';
+
+            const detailText = fullyTreated && m.treatedByName
+              ? isEn
+                ? `${ownDrinks} (Moved ฿${formatMoney(m.ownTotal)} to ${m.treatedByName})`
+                : `${ownDrinks} (ย้ายยอด ฿${formatMoney(m.ownTotal)} ไปที่ ${m.treatedByName})`
               : [ownDrinks, treatNotes].filter(Boolean).join(' · ');
 
-            const statusBadge = m.treatedByName
-              ? `<span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:700;background:#f3e8ff;color:#6b21a8;border:1px solid #d8b4fe;">${escapeHtml(m.treatedByName)} เลี้ยง</span>`
+            const statusBadge = fullyTreated
+              ? buildCenteredPillHtml(
+                  isEn ? `${primarySponsorName} Treats` : `${primarySponsorName} เลี้ยง`,
+                  { bg: '#f3e8ff', color: '#6b21a8', border: '#d8b4fe' }
+                )
               : m.paid
-              ? `<span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:700;background:#d1fae5;color:#065f46;border:1px solid #a7f3d0;">โอนแล้ว ✓</span>`
-              : `<span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">ยังไม่โอน</span>`;
+              ? buildCenteredPillHtml(isEn ? 'Paid ✓' : 'โอนแล้ว ✓', {
+                  bg: '#d1fae5',
+                  color: '#065f46',
+                  border: '#a7f3d0',
+                })
+              : buildCenteredPillHtml(isEn ? 'Unpaid' : 'ยังไม่โอน', {
+                  bg: '#fef3c7',
+                  color: '#92400e',
+                  border: '#fde68a',
+                });
 
-            const amtColor = m.treatedByName ? '#7e22ce' : m.paid ? '#64748b' : '#059669';
+            const amtColor = fullyTreated ? '#7e22ce' : m.paid ? '#64748b' : '#059669';
 
             return `
               <div style="padding:6px 0;border-bottom:1px dotted #e2e8f0;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                   <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;">
-                    <span style="font-size:12.5px;font-weight:700;color:#0f172a;">${idx + 1}. ${escapeHtml(m.name)}</span>
+                    <span style="font-size:12.5px;font-weight:700;color:#0f172a;line-height:1.2;">${idx + 1}. ${escapeHtml(m.name)}</span>
                     ${statusBadge}
                   </div>
-                  <div style="font-size:13.5px;font-weight:800;color:${amtColor};white-space:nowrap;">
+                  <div style="font-size:13.5px;font-weight:800;color:${amtColor};white-space:nowrap;line-height:1.2;">
                     ฿${escapeHtml(formatMoney(m.total))}
                   </div>
                 </div>
@@ -505,8 +701,12 @@ export async function exportBarSplitPdf({
       : `
         <div style="padding:8px 10px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;display:flex;justify-content:space-between;align-items:center;">
           <div>
-            <div style="font-size:12px;font-weight:700;color:#065f46;">ยอดโอนต่อคน (${calc.people} คน)</div>
-            <div style="font-size:10.5px;color:#047857;">โอนเข้าบัญชี: ${escapeHtml(payerName)}</div>
+            <div style="font-size:12px;font-weight:700;color:#065f46;">${
+              isEn ? `Split (${calc.people} people)` : `ยอดโอนต่อคน (${calc.people} คน)`
+            }</div>
+            <div style="font-size:10.5px;color:#047857;">${
+              isEn ? 'Pay to:' : 'โอนเข้าบัญชี:'
+            } ${escapeHtml(payerName)}</div>
           </div>
           <div style="font-size:16px;font-weight:800;color:#059669;">฿${escapeHtml(formatMoney(calc.perPerson))}</div>
         </div>`;
@@ -524,10 +724,16 @@ export async function exportBarSplitPdf({
     const qrHeadingHtml = qrNorm
       ? `
         <div style="border-top:1.5px dashed #94a3b8;margin-top:8px;padding-top:9px;text-align:center;">
-          <div style="font-size:13px;font-weight:800;color:#0f172a;">QR Code รับเงิน · โอนให้ ${escapeHtml(payerName)}</div>
+          <div style="font-size:13px;font-weight:800;color:#0f172a;">${
+            isEn ? 'Payment QR Code' : 'QR Code รับเงิน'
+          } · ${isEn ? 'Pay' : 'โอนให้'} ${escapeHtml(payerName)}</div>
           <div style="font-size:11px;color:#475569;margin-top:2px;">
-            ${escapeHtml(group.venueName || 'วงร้านเหล้า')} · ยอดรวม ฿${escapeHtml(formatMoney(calc.total))} · ${
-              hasMembers ? `ค้างจ่าย ฿${escapeHtml(formatMoney(calc.unpaidTotal))}` : `คนละ ฿${escapeHtml(formatMoney(calc.perPerson))}`
+            ${escapeHtml(group.venueName || (isEn ? 'Bar Split' : 'วงร้านเหล้า'))} · ${
+              isEn ? 'Total' : 'ยอดรวม'
+            } ฿${escapeHtml(formatMoney(calc.total))} · ${
+              hasMembers
+                ? `${isEn ? 'Unpaid' : 'ค้างจ่าย'} ฿${escapeHtml(formatMoney(calc.unpaidTotal))}`
+                : `${isEn ? 'Per person' : 'คนละ'} ฿${escapeHtml(formatMoney(calc.perPerson))}`
             }
           </div>
         </div>`
@@ -536,30 +742,34 @@ export async function exportBarSplitPdf({
     const topHtml = `
       <div>
         <div style="text-align:center;padding-bottom:8px;">
-          <div style="font-size:11px;font-weight:700;letter-spacing:0.6px;color:#475569;">บิลเงินสด · สรุปหารร้านเหล้า</div>
-          <div style="font-size:21px;font-weight:800;color:#0f172a;margin-top:2px;">${escapeHtml(group.venueName || 'วงร้านเหล้า')}</div>
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.6px;color:#475569;">${
+            isEn ? 'CASH RECEIPT · BAR BILL SPLIT' : 'บิลเงินสด · สรุปหารร้านเหล้า'
+          }</div>
+          <div style="font-size:21px;font-weight:800;color:#0f172a;margin-top:2px;">${escapeHtml(
+            group.venueName || (isEn ? 'Bar Split' : 'วงร้านเหล้า')
+          )}</div>
         </div>
 
         <div style="border-top:1.5px dashed #94a3b8;padding:7px 0;font-size:11.5px;color:#334155;">
           <div style="display:flex;justify-content:space-between;padding:1.5px 0;">
-            <span style="color:#64748b;">วันที่</span>
+            <span style="color:#64748b;">${isEn ? 'Date' : 'วันที่'}</span>
             <span style="font-weight:600;color:#0f172a;">${escapeHtml(dateLabel)}</span>
           </div>
           <div style="display:flex;justify-content:space-between;padding:1.5px 0;">
-            <span style="color:#64748b;">จำนวนคน</span>
-            <span style="font-weight:600;color:#0f172a;">${calc.people} คน</span>
+            <span style="color:#64748b;">${isEn ? 'People' : 'จำนวนคน'}</span>
+            <span style="font-weight:600;color:#0f172a;">${calc.people} ${isEn ? 'people' : 'คน'}</span>
           </div>
           <div style="display:flex;justify-content:space-between;padding:1.5px 0;">
-            <span style="color:#64748b;">คนออกเงินก่อน</span>
+            <span style="color:#64748b;">${isEn ? 'Paid First By' : 'คนออกเงินก่อน'}</span>
             <span style="font-weight:700;color:#0f172a;">${escapeHtml(payerName)}</span>
           </div>
         </div>
 
         <div style="border-top:1.5px dashed #94a3b8;padding-top:7px;">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;color:#475569;padding-bottom:4px;border-bottom:1px solid #cbd5e1;">
-            <span style="flex:1;">รายการค่าใช้จ่าย (${items.length})</span>
-            <span style="width:42px;text-align:right;">จำนวน</span>
-            <span style="width:82px;text-align:right;">รวม</span>
+            <span style="flex:1;">${isEn ? `Items (${items.length})` : `รายการค่าใช้จ่าย (${items.length})`}</span>
+            <span style="width:42px;text-align:right;">${isEn ? 'Qty' : 'จำนวน'}</span>
+            <span style="width:82px;text-align:right;">${isEn ? 'Total' : 'รวม'}</span>
           </div>
           ${itemsRowsHtml}
         </div>
@@ -568,7 +778,9 @@ export async function exportBarSplitPdf({
 
         <div style="border-top:2px solid #0f172a;margin-top:8px;padding-top:8px;">
           <div style="display:flex;justify-content:space-between;align-items:baseline;">
-            <span style="font-size:14px;font-weight:800;color:#0f172a;">ยอดรวมทั้งโต๊ะ</span>
+            <span style="font-size:14px;font-weight:800;color:#0f172a;">${
+              isEn ? 'Grand Total' : 'ยอดรวมทั้งโต๊ะ'
+            }</span>
             <span style="font-size:20px;font-weight:900;color:#0f172a;">฿${escapeHtml(formatMoney(calc.total))}</span>
           </div>
           ${statusLinesHtml}
@@ -576,8 +788,10 @@ export async function exportBarSplitPdf({
 
         <div style="border-top:1.5px dashed #94a3b8;margin-top:9px;padding-top:8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-            <span style="font-size:12.5px;font-weight:800;color:#0f172a;">ยอดที่ต้องโอนแยกรายคน</span>
-            <span style="font-size:11px;color:#64748b;">โอนให้ ${escapeHtml(payerName)}</span>
+            <span style="font-size:12.5px;font-weight:800;color:#0f172a;">${
+              isEn ? 'Per-Person Transfers' : 'ยอดที่ต้องโอนแยกรายคน'
+            }</span>
+            <span style="font-size:11px;color:#64748b;">${isEn ? 'Pay to' : 'โอนให้'} ${escapeHtml(payerName)}</span>
           </div>
           ${memberRowsHtml}
         </div>
@@ -590,11 +804,13 @@ export async function exportBarSplitPdf({
       <div style="text-align:center;">
         ${
           qrNorm
-            ? `<div style="font-size:11.5px;font-weight:600;color:#334155;margin-bottom:6px;">สแกน QR นี้เพื่อโอนเงินคืน ${escapeHtml(payerName)}</div>`
+            ? `<div style="font-size:11.5px;font-weight:600;color:#334155;margin-bottom:6px;">${
+                isEn ? `Scan QR to reimburse ${escapeHtml(payerName)}` : `สแกน QR นี้เพื่อโอนเงินคืน ${escapeHtml(payerName)}`
+              }</div>`
             : ''
         }
         <div style="border-top:1.5px dashed #94a3b8;padding-top:8px;font-size:11px;color:#64748b;font-weight:600;">
-          ขอบคุณครับ · บิลสรุปหารร้านเหล้า
+          ${isEn ? 'Thank you · Bar Bill Split Receipt' : 'ขอบคุณครับ · บิลสรุปหารร้านเหล้า'}
         </div>
       </div>
     `;
@@ -677,7 +893,7 @@ export async function exportBarSplitPdf({
       'FAST'
     );
 
-    // Receipt-width Slip / Bill Attachment Pages (drawn directly via pdf.addImage)
+    // Receipt-width Bank Slip Attachment Pages (drawn directly via pdf.addImage)
     if (slips.length > 0) {
       for (let i = 0; i < slips.length; i += 1) {
         const slip = slips[i];
@@ -689,10 +905,15 @@ export async function exportBarSplitPdf({
         }
         if (!norm) continue;
 
+        const bankTag = slip.bankName ? ` · ${escapeHtml(slip.bankName)}` : '';
         const headerHtml = `
           <div style="text-align:center;border-bottom:1.5px dashed #94a3b8;padding-bottom:7px;">
-            <div style="font-size:12.5px;font-weight:800;color:#0f172a;">สลิป / บิลประกอบ #${i + 1} จาก ${slips.length}</div>
-            <div style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(group.venueName || 'วงร้านเหล้า')} · ${escapeHtml(dateLabel)}</div>
+            <div style="font-size:12.5px;font-weight:800;color:#0f172a;">${
+              isEn ? `Bank Slip #${i + 1} of ${slips.length}` : `สลิปธนาคาร #${i + 1} จาก ${slips.length}`
+            }</div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(
+              group.venueName || (isEn ? 'Bar Split' : 'วงร้านเหล้า')
+            )} · ${escapeHtml(dateLabel)}${bankTag}</div>
           </div>
         `;
         const hCanvas = await renderReceiptCanvas(headerHtml);

@@ -72,6 +72,8 @@ import {
   LogOut,
   Wine,
   Menu,
+  Globe,
+  Sunset,
 } from 'lucide-react';
 import {
   THAI_FESTIVAL_THEMES,
@@ -83,6 +85,29 @@ import {
   FestivalParticles,
   FESTIVAL_DECOR_STYLES,
 } from './FestivalDecor';
+import {
+  THAI_BANK_LIST,
+  THAI_BANKS,
+  findThaiBank,
+  BankLogo,
+} from './BankLogo';
+import {
+  decodeQRCodeUniversal,
+  parseThaiSlipQR,
+  validateBankSlipImage,
+} from './slipValidator';
+import {
+  LANG_STORAGE_KEY,
+  createTranslator,
+  formatLocalizedDate,
+} from './i18n';
+import {
+  THEME_MODE_STORAGE_KEY,
+  getThailandSunTimes,
+  getLunarPhaseInfo,
+  MoonPhaseSvg,
+  ThemeTransitionOverlay,
+} from './ThemeTransitionOverlay';
 import BarSplitTab, { compressImageToDataUrl } from './BarSplitTab';
 import DashboardChart from './DashboardChart';
 import AdminPanel from './AdminPanel';
@@ -166,85 +191,6 @@ function getStorageKeyForOwner(ownerId) {
   return `${STORAGE_KEY}_${clean}`;
 }
 
-// Ordered by real-world user popularity in Thailand (most used at top)
-const THAI_BANK_LIST = [
-  { code: '004', abbr: 'KBANK', name: 'ธนาคารกสิกรไทย (KBANK)', bg: '#138F2D', fg: '#FFFFFF', short: 'K' },
-  { code: '004', abbr: 'MAKE', name: 'MAKE by KBank (ธนาคารกสิกรไทย)', bg: '#00B14F', fg: '#FFFFFF', short: 'MK' },
-  { code: '014', abbr: 'SCB', name: 'ธนาคารไทยพาณิชย์ (SCB)', bg: '#4E2A84', fg: '#FFFFFF', short: 'SCB' },
-  { code: '006', abbr: 'KTB', name: 'ธนาคารกรุงไทย (KTB)', bg: '#1BA5E1', fg: '#FFFFFF', short: 'KTB' },
-  { code: '002', abbr: 'BBL', name: 'ธนาคารกรุงเทพ (BBL)', bg: '#1E4598', fg: '#FFFFFF', short: 'BBL' },
-  { code: '030', abbr: 'GSB', name: 'ธนาคารออมสิน (GSB)', bg: '#EB198D', fg: '#FFFFFF', short: 'GSB' },
-  { code: '025', abbr: 'BAY', name: 'ธนาคารกรุงศรีอยุธยา (BAY)', bg: '#FEC43B', fg: '#3A2B00', short: 'BAY' },
-  { code: '011', abbr: 'ttb', name: 'ทีเอ็มบีธนชาต (ttb)', bg: '#0050F0', fg: '#FFFFFF', short: 'ttb' },
-  { code: '034', abbr: 'BAAC', name: 'ธนาคารเพื่อการเกษตรและสหกรณ์การเกษตร (ธ.ก.ส.)', bg: '#4B9B1D', fg: '#FFFFFF', short: 'ธกส' },
-  { code: '033', abbr: 'GHB', name: 'ธนาคารอาคารสงเคราะห์ (ธอส.)', bg: '#F58523', fg: '#FFFFFF', short: 'ธอส' },
-  { code: '069', abbr: 'KKP', name: 'ธนาคารเกียรตินาคินภัทร (KKP)', bg: '#594F74', fg: '#FFFFFF', short: 'KKP' },
-  { code: '024', abbr: 'UOB', name: 'ธนาคารยูโอบี (UOB)', bg: '#0B3979', fg: '#FFFFFF', short: 'UOB' },
-  { code: '022', abbr: 'CIMB', name: 'ธนาคารซีไอเอ็มบี ไทย (CIMB)', bg: '#7E2F36', fg: '#FFFFFF', short: 'CMB' },
-  { code: '073', abbr: 'LH', name: 'ธนาคารแลนด์ แอนด์ เฮ้าส์ (LH Bank)', bg: '#6D6E71', fg: '#FFFFFF', short: 'LH' },
-  { code: '067', abbr: 'TISCO', name: 'ธนาคารทิสโก้ (TISCO)', bg: '#12549F', fg: '#FFFFFF', short: 'TIS' },
-  { code: '066', abbr: 'IBANK', name: 'ธนาคารอิสลามแห่งประเทศไทย (IBANK)', bg: '#184615', fg: '#FFFFFF', short: 'IBK' },
-  { code: '071', abbr: 'TCRB', name: 'ธนาคารไทยเครดิต (Thai Credit)', bg: '#0066B3', fg: '#FFFFFF', short: 'TCR' },
-  { code: '070', abbr: 'ICBC', name: 'ธนาคารไอซีบีซี ไทย (ICBC Thai)', bg: '#C50F1F', fg: '#FFFFFF', short: 'ICB' },
-  { code: '098', abbr: 'SME', name: 'ธนาคารพัฒนาวิสาหกิจขนาดกลางและขนาดย่อม (SME D Bank)', bg: '#0072BC', fg: '#FFFFFF', short: 'SME' },
-  { code: '035', abbr: 'EXIM', name: 'ธนาคารเพื่อการส่งออกและนำเข้า (EXIM Bank)', bg: '#005BAA', fg: '#FFFFFF', short: 'EXM' },
-  { code: '017', abbr: 'CITI', name: 'ธนาคารซิตี้แบงก์ (Citibank)', bg: '#003B70', fg: '#FFFFFF', short: 'CIT' },
-  { code: '020', abbr: 'SCBT', name: 'ธนาคารสแตนดาร์ดชาร์เตอร์ด (SCBT)', bg: '#0F6EAE', fg: '#FFFFFF', short: 'SC' },
-  { code: '031', abbr: 'HSBC', name: 'ธนาคารฮ่องกงและเซี่ยงไฮ้ (HSBC)', bg: '#DB0011', fg: '#FFFFFF', short: 'HSB' },
-  { code: '052', abbr: 'BOC', name: 'ธนาคารแห่งประเทศจีน (BOC Thai)', bg: '#A71E32', fg: '#FFFFFF', short: 'BOC' },
-  { code: '018', abbr: 'SMBC', name: 'ธนาคารซูมิโตโม มิตซุย (SMBC)', bg: '#004831', fg: '#FFFFFF', short: 'SMB' },
-  { code: '039', abbr: 'MIZUHO', name: 'ธนาคารมิซูโฮ (Mizuho)', bg: '#150C6E', fg: '#FFFFFF', short: 'MZH' },
-  { code: 'TMN', abbr: 'TMN', name: 'ทรูมันนี่ วอลเล็ท (TrueMoney Wallet)', bg: '#FF6B00', fg: '#FFFFFF', short: 'TMN' },
-  { code: 'PP', abbr: 'PP', name: 'พร้อมเพย์ (PromptPay)', bg: '#113566', fg: '#FFFFFF', short: 'PP' },
-];
-
-const THAI_BANKS = THAI_BANK_LIST.reduce((acc, b) => {
-  if (!acc[b.code]) acc[b.code] = b.name;
-  return acc;
-}, {});
-
-function findThaiBank(bankName) {
-  if (!bankName) return null;
-  const q = String(bankName).toLowerCase().trim();
-  return (
-    THAI_BANK_LIST.find((b) => b.name.toLowerCase() === q) ||
-    THAI_BANK_LIST.find(
-      (b) => q.includes(b.abbr.toLowerCase()) || b.name.toLowerCase().includes(q)
-    ) ||
-    null
-  );
-}
-
-function BankLogo({ bankName, bankObj = null, size = 'sm' }) {
-  const bank = bankObj || findThaiBank(bankName);
-  const dim =
-    size === 'xs'
-      ? 'w-4 h-4 rounded-[5px] text-[7px]'
-      : size === 'md'
-      ? 'w-7 h-7 rounded-lg text-[9px]'
-      : 'w-5 h-5 rounded-md text-[8px]';
-  if (!bank) {
-    return (
-      <span
-        className={`${dim} inline-flex items-center justify-center shrink-0 bg-zinc-500/20 text-zinc-400 border border-current/15 font-bold`}
-        aria-hidden="true"
-      >
-        <Building2 className={size === 'xs' ? 'w-2.5 h-2.5' : 'w-3 h-3'} />
-      </span>
-    );
-  }
-  return (
-    <span
-      className={`${dim} inline-flex items-center justify-center shrink-0 font-extrabold tracking-tight leading-none select-none shadow-sm ring-1 ring-inset ring-black/15`}
-      style={{ backgroundColor: bank.bg, color: bank.fg }}
-      title={bank.name}
-      aria-hidden="true"
-    >
-      {bank.short}
-    </span>
-  );
-}
-
 const THAI_MONTHS_SHORT = [
   'ม.ค.',
   'ก.พ.',
@@ -266,10 +212,11 @@ const INITIAL_TRANSACTIONS = [];
 
 function formatMoney(num) {
   const val = Number(num) || 0;
+  const absVal = Math.abs(val) < 0.005 ? 0 : Math.abs(val);
   return new Intl.NumberFormat('th-TH', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(Math.abs(val));
+  }).format(absVal);
 }
 
 function formatThaiDateLabel(isoDate) {
@@ -407,83 +354,6 @@ function loadExternalScript(src) {
     document.head.appendChild(script);
   });
   return loadedScripts[src];
-}
-
-function runJsQrOnRegion(img, sx, sy, sw, sh, targetWidth, boostContrast) {
-  const canvas = document.createElement('canvas');
-  const scale = targetWidth / Math.max(sw, 1);
-  const cw = Math.max(64, Math.round(sw * scale));
-  const ch = Math.max(64, Math.round(sh * scale));
-  canvas.width = cw;
-  canvas.height = ch;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return null;
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
-  const imageData = ctx.getImageData(0, 0, cw, ch);
-
-  if (boostContrast) {
-    const d = imageData.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const bw = gray < 145 ? 0 : 255;
-      d[i] = bw;
-      d[i + 1] = bw;
-      d[i + 2] = bw;
-    }
-  }
-
-  const result = window.jsQR(imageData.data, cw, ch, {
-    inversionAttempts: 'attemptBoth',
-  });
-  return result && result.data ? result.data : null;
-}
-
-async function decodeQRCodeUniversal(dataUrl) {
-  const img = new Image();
-  img.src = dataUrl;
-  await new Promise((resolve, reject) => {
-    img.onload = resolve;
-    img.onerror = reject;
-  });
-
-  if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
-    try {
-      const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-      const barcodes = await detector.detect(img);
-      if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
-        return barcodes[0].rawValue;
-      }
-    } catch {
-      // Fall through to jsQR
-    }
-  }
-
-  if (typeof window !== 'undefined' && !window.jsQR) {
-    await loadExternalScript('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js');
-  }
-  if (typeof window === 'undefined' || !window.jsQR) {
-    throw new Error('JSQR_UNAVAILABLE');
-  }
-
-  const w = img.naturalWidth || img.width;
-  const h = img.naturalHeight || img.height;
-
-  const attempts = [
-    [0, 0, w, h, Math.min(w, 1200), false],
-    [w * 0.45, h * 0.35, w * 0.55, h * 0.65, 900, false],
-    [w * 0.45, h * 0.35, w * 0.55, h * 0.65, 900, true],
-    [0, h * 0.45, w, h * 0.55, 1100, false],
-    [0, h * 0.45, w, h * 0.55, 1100, true],
-    [w * 0.5, 0, w * 0.5, h, 900, false],
-    [0, 0, w, h, Math.min(w, 1800), true],
-  ];
-
-  for (const [sx, sy, sw, sh, tw, contrast] of attempts) {
-    const found = runJsQrOnRegion(img, sx, sy, sw, sh, tw, contrast);
-    if (found) return found;
-  }
-  return null;
 }
 
 function normalizeSlipApiResponse(json, fallbackQr) {
@@ -637,56 +507,6 @@ async function verifySlipViaApi({ provider, apiUrl, apiKey, rawQr, parsedQr }) {
   } catch (err) {
     throw new Error(err?.message || 'เชื่อมต่อ Custom Bank API ไม่สำเร็จ');
   }
-}
-
-// Parse Thai Bank Mini-QR / PromptPay EMVCo payload
-function parseThaiSlipQR(rawText) {
-  if (!rawText || typeof rawText !== 'string') return null;
-  const cleaned = rawText.trim();
-  let bankCode = '';
-  let refId = '';
-  let amount = '';
-
-  try {
-    let idx = 0;
-    const tags = {};
-    while (idx + 4 <= cleaned.length) {
-      const tag = cleaned.slice(idx, idx + 2);
-      const len = parseInt(cleaned.slice(idx + 2, idx + 4), 10);
-      if (isNaN(len) || len < 0 || idx + 4 + len > cleaned.length) break;
-      tags[tag] = cleaned.slice(idx + 4, idx + 4 + len);
-      idx += 4 + len;
-    }
-
-    if (tags['00'] && tags['00'].length > 8) {
-      let sIdx = 0;
-      const sub = {};
-      const sVal = tags['00'];
-      while (sIdx + 4 <= sVal.length) {
-        const st = sVal.slice(sIdx, sIdx + 2);
-        const sl = parseInt(sVal.slice(sIdx + 2, sIdx + 4), 10);
-        if (isNaN(sl) || sl < 0 || sIdx + 4 + sl > sVal.length) break;
-        sub[st] = sVal.slice(sIdx + 4, sIdx + 4 + sl);
-        sIdx += 4 + sl;
-      }
-      if (sub['01']) bankCode = sub['01'];
-      if (sub['02']) refId = sub['02'];
-    }
-
-    if (tags['54'] && !isNaN(parseFloat(tags['54']))) {
-      amount = String(parseFloat(tags['54']));
-    }
-  } catch {
-    // Fallback below
-  }
-
-  return {
-    raw: cleaned,
-    bankCode,
-    bankName: THAI_BANKS[bankCode] || (bankCode ? `รหัสธนาคาร ${bankCode}` : ''),
-    refId: refId || cleaned.slice(0, 24),
-    amount,
-  };
 }
 
 const OFFSET_CATEGORIES = [
@@ -1026,7 +846,123 @@ export default function App() {
     activeOwnerIdRef.current = activeOwnerId;
   }, [activeOwnerId]);
 
-  const [darkMode, setDarkMode] = useState(false);
+  const [lang, setLang] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+      return saved === 'en' ? 'en' : 'th';
+    } catch {
+      return 'th';
+    }
+  });
+  const t = useMemo(() => createTranslator(lang), [lang]);
+  const formatDateLabel = (isoDate) => formatLocalizedDate(isoDate, lang);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // Ignore storage error
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+    }
+  }, [lang]);
+
+  const [themeMode, setThemeMode] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem(THEME_MODE_STORAGE_KEY);
+      if (saved === 'light' || saved === 'dark' || saved === 'sunset' || saved === 'system') {
+        return saved;
+      }
+    } catch {
+      // Ignore
+    }
+    return 'system';
+  });
+  const [systemPrefersDark, setSystemPrefersDark] = useState(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+  const [sunNow, setSunNow] = useState(() => new Date());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    setSystemPrefersDark(mq.matches);
+    const onChange = (e) => setSystemPrefersDark(Boolean(e.matches));
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  useEffect(() => {
+    const id = setInterval(() => setSunNow(new Date()), 60000);
+    return () => clearInterval(id);
+  }, []);
+
+  const sunTimes = useMemo(() => getThailandSunTimes(sunNow), [sunNow]);
+  const todayLunar = useMemo(() => getLunarPhaseInfo(sunNow), [sunNow]);
+
+  const darkMode = useMemo(() => {
+    if (themeMode === 'dark') return true;
+    if (themeMode === 'light') return false;
+    if (themeMode === 'sunset') return sunTimes.isNight;
+    return systemPrefersDark;
+  }, [themeMode, sunTimes.isNight, systemPrefersDark]);
+
+  const [themeTransition, setThemeTransition] = useState(null);
+  const prevDarkModeRef = useRef(darkMode);
+  const themeAnimTimerRef = useRef(null);
+
+  const triggerCelestialTransition = (toDark) => {
+    if (themeAnimTimerRef.current) clearTimeout(themeAnimTimerRef.current);
+    setThemeTransition({ id: Date.now() + Math.random(), toDark: Boolean(toDark), date: Date.now() });
+    themeAnimTimerRef.current = setTimeout(() => {
+      setThemeTransition(null);
+    }, 1150);
+  };
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', darkMode);
+    }
+    if (prevDarkModeRef.current !== darkMode) {
+      prevDarkModeRef.current = darkMode;
+      triggerCelestialTransition(darkMode);
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    return () => {
+      if (themeAnimTimerRef.current) clearTimeout(themeAnimTimerRef.current);
+    };
+  }, []);
+
+  const selectThemeMode = (nextMode) => {
+    try {
+      window.localStorage.setItem(THEME_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // Ignore storage error
+    }
+    const resolvedNextDark =
+      nextMode === 'dark'
+        ? true
+        : nextMode === 'light'
+        ? false
+        : nextMode === 'sunset'
+        ? sunTimes.isNight
+        : systemPrefersDark;
+    if (resolvedNextDark === darkMode && (nextMode === 'light' || nextMode === 'dark')) {
+      triggerCelestialTransition(resolvedNextDark);
+    }
+    setThemeMode(nextMode);
+  };
+
+  const toggleQuickTheme = () => {
+    selectThemeMode(darkMode ? 'light' : 'dark');
+  };
   const [isUnlocked, setIsUnlocked] = useState(() => {
     try {
       const remembered = window.localStorage.getItem(REMEMBER_LOGIN_KEY);
@@ -1680,7 +1616,17 @@ export default function App() {
         if (typeof parsed.adminPin === 'string' && parsed.adminPin.length >= 6) {
           localPin = ownerRecord.password || ownerRecord.pin || parsed.adminPin;
         }
-        if (typeof parsed.darkMode === 'boolean') setDarkMode(parsed.darkMode);
+        try {
+          if (!window.localStorage.getItem(THEME_MODE_STORAGE_KEY)) {
+            if (typeof parsed.themeMode === 'string') setThemeMode(parsed.themeMode);
+            else if (typeof parsed.darkMode === 'boolean') setThemeMode(parsed.darkMode ? 'dark' : 'light');
+          }
+          if (!window.localStorage.getItem(LANG_STORAGE_KEY) && (parsed.lang === 'th' || parsed.lang === 'en')) {
+            setLang(parsed.lang);
+          }
+        } catch {
+          // Ignore storage read errors
+        }
         if (typeof parsed.cloudUrl === 'string') setCloudUrl(parsed.cloudUrl);
         if (typeof parsed.slipApiProvider === 'string') setSlipApiProvider(parsed.slipApiProvider);
         if (typeof parsed.slipApiUrl === 'string') setSlipApiUrl(parsed.slipApiUrl);
@@ -1782,6 +1728,8 @@ export default function App() {
           ownerQrImage,
           adminPin,
           darkMode,
+          themeMode,
+          lang,
           cloudUrl,
           slipApiProvider,
           slipApiUrl,
@@ -1829,6 +1777,8 @@ export default function App() {
     ownerQrImage,
     adminPin,
     darkMode,
+    themeMode,
+    lang,
     cloudUrl,
     slipApiProvider,
     slipApiUrl,
@@ -1838,6 +1788,40 @@ export default function App() {
     lineTargetId,
     lineAutoNotify,
   ]);
+
+  // Verify existing stored slipPreview images and strip any non-bank photos automatically
+  const validatedTxSlipsRef = useRef(new Set());
+  useEffect(() => {
+    const candidates = transactions.filter(
+      (tx) => tx?.slipPreview && !validatedTxSlipsRef.current.has(`${tx.id}:${tx.slipPreview.slice(0, 48)}`)
+    );
+    if (candidates.length === 0) return;
+
+    let cancelled = false;
+    (async () => {
+      const invalidIds = [];
+      for (const tx of candidates) {
+        const key = `${tx.id}:${tx.slipPreview.slice(0, 48)}`;
+        validatedTxSlipsRef.current.add(key);
+        try {
+          const check = await validateBankSlipImage(tx.slipPreview);
+          if (!check.valid) invalidIds.push(tx.id);
+        } catch {
+          invalidIds.push(tx.id);
+        }
+      }
+      if (!cancelled && invalidIds.length > 0) {
+        const invalidSet = new Set(invalidIds);
+        setTransactions((prev) =>
+          prev.map((tx) => (invalidSet.has(tx.id) ? { ...tx, slipPreview: '' } : tx))
+        );
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [transactions]);
 
   // Mobile Pull-to-Refresh gesture (when scrolled to top and pulled down -> sync & full page refresh)
   useEffect(() => {
@@ -1998,16 +1982,31 @@ export default function App() {
       const rawQr = result?.value;
       if (!rawQr) return;
       const parsed = parseThaiSlipQR(rawQr);
+      if (!parsed || !parsed.isThaiBankSlip) {
+        showToastMessage(
+          lang === 'en'
+            ? 'Not a valid Thai bank transfer slip QR code'
+            : 'QR Code นี้ไม่ใช่สลิปโอนเงินของธนาคาร ไม่สามารถนำเข้าได้',
+          'error'
+        );
+        return;
+      }
       setSlipForm((prev) => ({
         ...prev,
         qrStatus: 'success',
         qrRaw: rawQr,
-        qrRef: parsed.transRef || prev.qrRef,
+        qrRef: parsed.refId || prev.qrRef,
         bankName: parsed.bankName || prev.bankName,
+        amount: parsed.amount || prev.amount,
       }));
       setShowManualSlipForm(true);
-      showToastMessage('สแกน QR สลิปผ่านกล้อง LINE สำเร็จ', 'success');
-      await runSlipApiVerification(rawQr);
+      showToastMessage(
+        lang === 'en' ? 'Scanned Thai bank slip QR via LINE camera' : 'สแกน QR สลิปธนาคารผ่านกล้อง LINE สำเร็จ',
+        'success'
+      );
+      if (isLoggedInAdmin) {
+        await runSlipApiVerification(rawQr, parsed);
+      }
     } catch {
       showToastMessage('ยกเลิกหรือไม่สามารถเปิดกล้องสแกนของ LINE ได้', 'error');
     }
@@ -2870,9 +2869,9 @@ export default function App() {
       setShowRawJson(false);
 
       try {
-        const rawQr = await decodeQRCodeUniversal(dataUrl);
-        if (rawQr) {
-          const parsed = parseThaiSlipQR(rawQr);
+        const check = await validateBankSlipImage(dataUrl);
+        if (check.valid && check.parsed) {
+          const parsed = check.parsed;
           setSlipForm((prev) => ({
             ...prev,
             qrStatus: 'success',
@@ -2881,22 +2880,52 @@ export default function App() {
             bankName: parsed.bankName || prev.bankName,
             amount: parsed.amount || prev.amount,
           }));
-          showToastMessage('อ่าน QR Code บนสลิปสำเร็จ กำลังตรวจสอบผ่าน API...', 'success');
-          await runSlipApiVerification(parsed.raw, parsed);
+          showToastMessage(
+            lang === 'en'
+              ? `Verified bank slip QR (${parsed.bankName || 'Thai Bank'})`
+              : `ตรวจพบสลิปธนาคารจริง (${parsed.bankName || 'ธนาคารไทย'}) สำเร็จ`,
+            'success'
+          );
+          if (isLoggedInAdmin) {
+            await runSlipApiVerification(parsed.raw, parsed);
+          }
         } else {
           setSlipForm((prev) => ({
             ...prev,
-            qrStatus: 'not_found',
+            slipPreview: '',
+            qrStatus: 'idle',
+            qrRaw: '',
+            qrRef: '',
+            bankName: '',
+            isProxyConfirmed: false,
           }));
           setApiVerifyStatus('idle');
-          showToastMessage('ไม่พบ QR Code บนภาพสลิป กรุณาใช้ภาพสลิปต้นฉบับที่ชัดเจน', 'error');
+          setApiVerifyMessage('');
+          if (fileInputRef.current) fileInputRef.current.value = '';
+          showToastMessage(
+            check.reason ||
+              (lang === 'en'
+                ? 'Not a valid Thai bank slip image. Removed automatically.'
+                : 'ภาพนี้ไม่ใช่สลิปโอนเงินของธนาคาร ระบบนำรูปออกแล้ว'),
+            'error'
+          );
         }
       } catch {
         setSlipForm((prev) => ({
           ...prev,
-          qrStatus: 'unsupported',
+          slipPreview: '',
+          qrStatus: 'idle',
+          qrRaw: '',
+          qrRef: '',
+          bankName: '',
         }));
-        showToastMessage('โหลดตัวอ่าน QR ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต', 'error');
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        showToastMessage(
+          lang === 'en'
+            ? 'Unable to verify bank slip QR code. Image removed.'
+            : 'ไม่สามารถตรวจสอบ QR สลิปธนาคารได้ ระบบนำรูปออกแล้ว',
+          'error'
+        );
       }
     };
     reader.readAsDataURL(file);
@@ -3087,7 +3116,7 @@ export default function App() {
 
       if (lineAutoNotify && ((lineChannelToken.trim() && lineTargetId.trim()) || liffState.inClient)) {
         const nextNetText = slipImpactPreview
-          ? `${slipImpactPreview.nextBal > 0 ? '+' : slipImpactPreview.nextBal < 0 ? '-' : ''}฿${formatMoney(
+          ? `${slipImpactPreview.nextBal < 0 ? '-' : ''}฿${formatMoney(
               slipImpactPreview.nextBal
             )}`
           : '';
@@ -3947,6 +3976,11 @@ export default function App() {
 
   // Navigate to tab — clicking the already-active tab resets its sub-view/filters back to its home screen
   const handleNavClick = (tabId) => {
+    if (tabId === 'trash') {
+      setTrashItems((prev) => pruneExpiredTrash(prev));
+      setShowTrashModal(true);
+      return;
+    }
     const isReclick = activeTab === tabId;
     setSelectedPerson(null);
     setSettingsSection(null);
@@ -4045,17 +4079,18 @@ export default function App() {
 
   const navItems = [
     ...(isLoggedInAdmin
-      ? [{ id: 'admin', label: 'ผู้ดูแลระบบ', mobileLabel: 'แอดมิน', icon: ShieldCheck, shortcut: '0' }]
+      ? [{ id: 'admin', label: t('nav_admin'), mobileLabel: t('nav_admin_mobile'), icon: ShieldCheck, shortcut: '0' }]
       : []),
-    { id: 'dashboard', label: 'ภาพรวม', icon: LayoutDashboard, shortcut: '1' },
-    { id: 'people', label: 'รายชื่อหนี้', icon: Users, shortcut: '2' },
-    { id: 'scan', label: 'สแกนสลิป', icon: QrCode, shortcut: '3' },
-    { id: 'bar', label: 'หารร้านเหล้า', mobileLabel: 'หารเหล้า', icon: Wine, shortcut: '4' },
-    { id: 'history', label: 'ประวัติโอน', icon: History, shortcut: '5' },
-    { id: 'sync', label: 'ตั้งค่า', icon: Settings, shortcut: '6' },
+    { id: 'dashboard', label: t('nav_dashboard'), icon: LayoutDashboard, shortcut: '1' },
+    { id: 'people', label: t('nav_people'), icon: Users, shortcut: '2' },
+    { id: 'scan', label: t('nav_scan'), icon: QrCode, shortcut: '3' },
+    { id: 'bar', label: t('nav_bar'), mobileLabel: t('nav_bar_mobile'), icon: Wine, shortcut: '4' },
+    { id: 'history', label: t('nav_history'), icon: History, shortcut: '5' },
+    { id: 'trash', label: t('nav_trash'), icon: Trash2 },
+    { id: 'sync', label: t('nav_sync'), icon: Settings, shortcut: '6' },
   ];
   const activeNavIndex = navItems.findIndex((item) => item.id === activeTab);
-  const activeNavLabel = navItems.find((item) => item.id === activeTab)?.label || 'ภาพรวม';
+  const activeNavLabel = navItems.find((item) => item.id === activeTab)?.label || t('nav_dashboard');
 
   // ==========================
   // AUTH SCREEN (LOGIN / REGISTER / EMAIL PASSWORD RESET)
@@ -4069,6 +4104,7 @@ export default function App() {
         <style>{MOTION_STYLES}</style>
         <style>{FESTIVAL_DECOR_STYLES}</style>
         <FestivalParticles themeId={activeFestivalTheme.id} enabled={festivalParticlesEnabled} />
+        <ThemeTransitionOverlay transition={themeTransition} lang={lang} />
 
         <div
           data-auth-scrollable={authView !== 'login' ? 'true' : undefined}
@@ -4085,29 +4121,40 @@ export default function App() {
           <div className="p-5 sm:p-7">
             {/* Header */}
             <div className="flex items-center justify-between mb-5">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center ${activeFestivalTheme.brandIcon}`}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${activeFestivalTheme.brandIcon}`}
                 >
                   <Wallet className="w-5 h-5" />
                 </div>
-                <div>
-                  <h1 className="text-base font-semibold tracking-tight">บัญชีหนี้ส่วนตัว</h1>
+                <div className="min-w-0">
+                  <h1 className="text-base font-semibold tracking-tight truncate">{t('appTitle')}</h1>
                   {isFestivalStyled && (
-                    <p className={`text-[11px] font-medium ${textMuted}`}>
+                    <p className={`text-[11px] font-medium truncate ${textMuted}`}>
                       {activeFestivalTheme.emoji} {activeFestivalTheme.shortName}
                     </p>
                   )}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                aria-label="สลับโหมดสี"
-              >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setLang((prev) => (prev === 'th' ? 'en' : 'th'))}
+                  className={`h-9 px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer ${bgSubtle}`}
+                  aria-label="เปลี่ยนภาษา / Switch Language"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>{lang === 'en' ? 'EN' : 'ไทย'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleQuickTheme}
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
+                  aria-label={t('settings_appearance_title')}
+                >
+                  {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             {/* Mode Switcher Tabs */}
@@ -4123,7 +4170,7 @@ export default function App() {
                     authView === 'login' ? pillActive : textMuted
                   }`}
                 >
-                  เข้าสู่ระบบ
+                  {t('auth_login_tab')}
                 </button>
                 <button
                   type="button"
@@ -4135,7 +4182,7 @@ export default function App() {
                     authView === 'register' ? pillActive : textMuted
                   }`}
                 >
-                  สมัครสมาชิก
+                  {t('auth_register_tab')}
                 </button>
               </div>
             )}
@@ -4575,6 +4622,7 @@ export default function App() {
       <style>{MOTION_STYLES}</style>
       <style>{FESTIVAL_DECOR_STYLES}</style>
       <FestivalParticles themeId={activeFestivalTheme.id} enabled={festivalParticlesEnabled} />
+      <ThemeTransitionOverlay transition={themeTransition} lang={lang} />
 
       {/* Toast Notification */}
       {toast && (
@@ -4663,6 +4711,8 @@ export default function App() {
                   ? ledgerSummary.peopleList.length
                   : item.id === 'history'
                   ? transactions.length
+                  : item.id === 'trash'
+                  ? trashItems.length
                   : 0;
               return (
                 <button
@@ -4686,6 +4736,8 @@ export default function App() {
                       className={`text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
                         isActive
                           ? 'bg-white/20 text-white'
+                          : item.id === 'trash'
+                          ? 'bg-rose-500 text-white'
                           : darkMode
                           ? 'bg-slate-800 text-slate-300'
                           : 'bg-slate-100 text-slate-600'
@@ -4708,11 +4760,11 @@ export default function App() {
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setDarkMode((d) => !d)}
+                onClick={toggleQuickTheme}
                 className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
               >
                 {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                <span>{darkMode ? 'โหมดสว่าง' : 'โหมดมืด'}</span>
+                <span>{darkMode ? t('theme_mode_light') : t('theme_mode_dark')}</span>
               </button>
               <button
                 type="button"
@@ -4725,7 +4777,7 @@ export default function App() {
                 title="ออกจากระบบ (คีย์ลัด L)"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>ออกจากระบบ</span>
+                <span>{t('btn_logout')}</span>
               </button>
             </div>
           </div>
@@ -4775,7 +4827,7 @@ export default function App() {
               type="button"
               onClick={() => pullFromBuiltInCloud(true)}
               disabled={autoSyncState === 'syncing'}
-              title="กดเพื่อซิงค์ข้อมูลล่าสุดระหว่างมือถือและคอม"
+              title={lang === 'en' ? 'Sync data across devices' : 'กดเพื่อซิงค์ข้อมูลล่าสุดระหว่างมือถือและคอม'}
               className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 autoSyncState === 'synced'
                   ? darkMode
@@ -4787,55 +4839,38 @@ export default function App() {
               {autoSyncState === 'syncing' ? (
                 <>
                   <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-500" />
-                  <span>กำลังซิงค์</span>
+                  <span>{t('btn_syncing')}</span>
                 </>
               ) : autoSyncState === 'synced' ? (
                 <>
                   <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                  <span>ซิงค์แล้ว</span>
+                  <span>{t('btn_synced')}</span>
                 </>
               ) : (
                 <>
                   <Cloud className="w-3.5 h-3.5" />
-                  <span>ซิงค์ข้อมูล</span>
+                  <span>{t('btn_sync')}</span>
                 </>
               )}
             </button>
             )}
             <button
               type="button"
-              onClick={() => {
-                setTrashItems((prev) => pruneExpiredTrash(prev));
-                setShowTrashModal(true);
-              }}
-              className={`relative min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
-              title="ถังขยะ (เก็บไว้ 15 วันก่อนลบอัตโนมัติ)"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>ถังขยะ</span>
-              {trashItems.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none tabular-nums">
-                  {trashItems.length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
               onClick={() => setShowOwnerQrModal(true)}
               className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
-              title="QR Code รับเงินเจ้าของระบบ"
+              title={t('settings_owner_qr_title')}
             >
               <QrCode className="w-3.5 h-3.5" />
-              <span>{ownerQrImage ? 'QR ของฉัน' : 'ใส่ QR เจ้าของ'}</span>
+              <span>{ownerQrImage ? t('btn_my_qr') : t('btn_put_owner_qr')}</span>
             </button>
             <button
               type="button"
               onClick={() => setShowAccountsModal(true)}
               className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
-              title="สมุดบันทึกเลขบัญชีธนาคาร"
+              title={t('settings_accounts_title')}
             >
               <CreditCard className="w-3.5 h-3.5" />
-              <span>เลขบัญชี</span>
+              <span>{t('btn_accounts')}</span>
             </button>
             <button
               type="button"
@@ -4843,7 +4878,7 @@ export default function App() {
               className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>บันทึกหนี้</span>
+              <span>{t('btn_add_debt')}</span>
             </button>
           </div>
         </header>
@@ -4923,7 +4958,7 @@ export default function App() {
                 className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${btnPrimary}`}
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>บันทึกหนี้</span>
+                <span>{t('btn_add_debt')}</span>
               </button>
             </div>
           </div>
@@ -5015,7 +5050,7 @@ export default function App() {
                       <div className="flex items-center gap-2 mb-1.5">
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/75">
                           <Scale className="w-3.5 h-3.5" />
-                          ยอดสุทธิ
+                          {t('net_balance_label')}
                         </span>
                         {ledgerSummary.netPosition !== 0 && (
                           <span
@@ -5025,7 +5060,13 @@ export default function App() {
                                 : 'bg-rose-400/20 text-rose-200 border-rose-300/30'
                             }`}
                           >
-                            {ledgerSummary.netPosition > 0 ? 'เจ้าหนี้สุทธิ' : 'ลูกหนี้สุทธิ'}
+                            {ledgerSummary.netPosition > 0
+                              ? lang === 'en'
+                                ? 'Net Creditor'
+                                : 'เจ้าหนี้สุทธิ'
+                              : lang === 'en'
+                              ? 'Net Debtor'
+                              : 'ลูกหนี้สุทธิ'}
                           </span>
                         )}
                       </div>
@@ -5034,7 +5075,9 @@ export default function App() {
                         ฿{formatMoney(ledgerSummary.netPosition)}
                       </p>
                       <p className="text-[11px] text-white/65 mt-1.5 tabular-nums">
-                        {ledgerSummary.peopleList.length} บุคคล · {transactions.length} รายการ
+                        {lang === 'en'
+                          ? `${ledgerSummary.peopleList.length} people · ${transactions.length} records`
+                          : `${ledgerSummary.peopleList.length} บุคคล · ${transactions.length} รายการ`}
                       </p>
                     </div>
 
@@ -5073,7 +5116,7 @@ export default function App() {
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[11px] text-slate-300 font-medium flex items-center gap-1 truncate">
                           <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                          <span className="truncate">เขาติดเรา</span>
+                          <span className="truncate">{t('they_owe_us')}</span>
                         </span>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
                       </div>
@@ -5081,7 +5124,9 @@ export default function App() {
                         ฿{formatMoney(ledgerSummary.totalReceivable)}
                       </p>
                       <p className="text-[10px] text-slate-400 mt-0.5">
-                        {ledgerSummary.peopleOwingMe} คนค้างคืน
+                        {lang === 'en'
+                          ? `${ledgerSummary.peopleOwingMe} owing you`
+                          : `${ledgerSummary.peopleOwingMe} คนค้างคืน`}
                       </p>
                     </button>
 
@@ -5097,7 +5142,7 @@ export default function App() {
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[11px] text-slate-300 font-medium flex items-center gap-1 truncate">
                           <ArrowUpRight className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                          <span className="truncate">เราติดเขา</span>
+                          <span className="truncate">{t('we_owe_them')}</span>
                         </span>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
                       </div>
@@ -5105,7 +5150,9 @@ export default function App() {
                         ฿{formatMoney(ledgerSummary.totalPayable)}
                       </p>
                       <p className="text-[10px] text-slate-400 mt-0.5">
-                        {ledgerSummary.peopleIOwe} คนที่เราติด
+                        {lang === 'en'
+                          ? `${ledgerSummary.peopleIOwe} you owe`
+                          : `${ledgerSummary.peopleIOwe} คนที่เราติด`}
                       </p>
                     </button>
                   </div>
@@ -5171,7 +5218,7 @@ export default function App() {
                               </p>
                             </div>
                             <span className="text-xs font-semibold tabular-nums shrink-0">
-                              {person.netBalance > 0 ? '+' : '-'}฿{formatMoney(person.netBalance)}
+                              {person.netBalance < 0 ? '-' : ''}฿{formatMoney(person.netBalance)}
                             </span>
                           </button>
                         ))}
@@ -5193,6 +5240,8 @@ export default function App() {
                 formatMoney={formatMoney}
                 receivableText={receivableText}
                 payableText={payableText}
+                title={lang === 'en' ? 'Overview Summary Chart' : 'กราฟสรุปภาพรวม'}
+                dropdownAllLabel={lang === 'en' ? 'All People (Total)' : 'รวมทั้งหมด (ทุกคน)'}
               />
 
               {/* Full-Width People Balance Table (PC) & Immediate List (Mobile) + Recent Activity */}
@@ -5319,7 +5368,7 @@ export default function App() {
                                         {person.lastDate ? formatThaiDateLabel(person.lastDate) : '-'} ({person.txCount} รายการ)
                                       </td>
                                       <td className={`py-3 text-right font-semibold tabular-nums ${isReceivable ? receivableText : payableText}`}>
-                                        {isReceivable ? '+' : '-'}฿{formatMoney(person.netBalance)}
+                                        {isReceivable ? '' : '-'}฿{formatMoney(person.netBalance)}
                                       </td>
                                       <td className="py-3 pr-2 text-right">
                                         <span className={`inline-flex items-center gap-0.5 text-xs font-semibold ${textMuted}`}>
@@ -5383,7 +5432,7 @@ export default function App() {
                                     </div>
                                   </div>
                                   <span className={`text-sm font-semibold tabular-nums shrink-0 ${isReceivable ? receivableText : payableText}`}>
-                                    {isReceivable ? '+' : '-'}฿{formatMoney(person.netBalance)}
+                                    {isReceivable ? '' : '-'}฿{formatMoney(person.netBalance)}
                                   </span>
                                 </div>
                                 <div className={`h-1.5 rounded-full overflow-hidden ${darkMode ? 'bg-zinc-800' : 'bg-zinc-200/80'}`}>
@@ -5475,7 +5524,7 @@ export default function App() {
                               </div>
                               <div className="text-right shrink-0">
                                 <p className="text-xs sm:text-sm font-semibold tabular-nums">
-                                  {meta.direction === 'out' ? '+' : '-'}฿{formatMoney(tx.amount)}
+                                  {meta.direction === 'out' ? '' : '-'}฿{formatMoney(tx.amount)}
                                 </p>
                               </div>
                             </button>
@@ -5748,11 +5797,7 @@ export default function App() {
                             : ''
                         }`}
                       >
-                        {activePersonObj.netBalance > 0
-                          ? '+'
-                          : activePersonObj.netBalance < 0
-                          ? '-'
-                          : ''}
+                        {activePersonObj.netBalance < 0 ? '-' : ''}
                         ฿{formatMoney(activePersonObj.netBalance)}
                       </p>
                     </div>
@@ -5955,7 +6000,7 @@ export default function App() {
                           </div>
                           <div className="text-right shrink-0">
                             <p className="text-sm font-semibold tabular-nums">
-                              {meta.direction === 'out' ? '+' : '-'}฿{formatMoney(tx.amount)}
+                              {meta.direction === 'out' ? '' : '-'}฿{formatMoney(tx.amount)}
                             </p>
                             {tx.qrRef && (
                               <p className={`text-[10px] font-mono ${textMuted}`}>
@@ -6122,7 +6167,7 @@ export default function App() {
                                   : 'เคลียร์แล้ว'}
                               </p>
                               <p className={`text-base font-semibold tabular-nums mt-0.5 ${isReceivable ? receivableText : isPayable ? payableText : textMuted}`}>
-                                {isReceivable ? '+' : isPayable ? '-' : ''}฿
+                                {isPayable ? '-' : ''}฿
                                 {formatMoney(person.netBalance)}
                               </p>
                             </div>
@@ -6351,8 +6396,8 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Slip API Verification Panel (shown only when slip is uploaded or verified) */}
-                  {(slipForm.slipPreview || apiVerifyStatus !== 'idle' || slipForm.qrRaw) && (
+                  {/* Slip API Verification Panel (Admin-only when slip is uploaded or verified) */}
+                  {isLoggedInAdmin && (slipForm.slipPreview || apiVerifyStatus !== 'idle' || slipForm.qrRaw) && (
                     <div className={`mt-2.5 rounded-xl border p-3 text-xs space-y-2 ${bgSubtle}`}>
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold flex items-center gap-1.5">
@@ -7051,12 +7096,12 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                       </span>
                       <div className="flex items-center gap-1.5 font-semibold tabular-nums">
                         <span>
-                          {slipImpactPreview.currentBal >= 0 ? '+' : '-'}฿
+                          {slipImpactPreview.currentBal < 0 ? '-' : ''}฿
                           {formatMoney(slipImpactPreview.currentBal)}
                         </span>
                         <ArrowRight className="w-3.5 h-3.5" />
                         <span>
-                          {slipImpactPreview.nextBal >= 0 ? '+' : '-'}฿
+                          {slipImpactPreview.nextBal < 0 ? '-' : ''}฿
                           {formatMoney(slipImpactPreview.nextBal)}
                         </span>
                       </div>
@@ -7113,9 +7158,10 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
             btnPrimary={btnPrimary}
             pillActive={pillActive}
             formatMoney={formatMoney}
-            formatThaiDateLabel={formatThaiDateLabel}
+            formatThaiDateLabel={formatDateLabel}
             getTodayDate={getTodayDate}
             showToastMessage={showToastMessage}
+            lang={lang}
           />
         )}
 
@@ -7143,7 +7189,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
             btnPrimary={btnPrimary}
             pillActive={pillActive}
             formatMoney={formatMoney}
-            formatThaiDateLabel={formatThaiDateLabel}
+            formatThaiDateLabel={formatDateLabel}
             showToastMessage={showToastMessage}
             receivableText={receivableText}
             payableText={payableText}
@@ -7313,7 +7359,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
 
                             <div className="text-right shrink-0">
                               <p className="text-sm font-semibold tabular-nums">
-                                {meta.direction === 'out' ? '+' : '-'}฿{formatMoney(tx.amount)}
+                                {meta.direction === 'out' ? '' : '-'}฿{formatMoney(tx.amount)}
                               </p>
                               {tx.qrRef && (
                                 <p className={`text-[10px] font-mono ${textMuted}`}>
@@ -7342,113 +7388,134 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
               <div className="space-y-5">
                 {[
                   {
-                    groupTitle: 'ข้อมูลบุคคล',
+                    groupTitle: t('settings_group_personal'),
                     items: [
                       {
                         id: 'security',
                         icon: KeyRound,
-                        title: 'บัญชีและความปลอดภัย',
-                        subtitle: 'Username, อีเมล, เบอร์โทร, เปลี่ยนรหัสผ่าน และล้างข้อมูล',
+                        title: t('settings_security_title'),
+                        subtitle: t('settings_security_sub'),
                         badge: OWNER_NAME,
                         onClick: () => setSettingsSection('security'),
                       },
                       {
-                        id: 'darkmode',
-                        icon: darkMode ? Sun : Moon,
-                        title: 'โหมดการแสดงผล',
-                        subtitle: 'สลับธีมสีหน้าจอระหว่างโหมดสว่างและโหมดมืด',
-                        badge: darkMode ? 'โหมดมืด' : 'โหมดสว่าง',
-                        onClick: () => setDarkMode((d) => !d),
+                        id: 'language',
+                        icon: Globe,
+                        title: t('settings_language_title'),
+                        subtitle: t('settings_language_sub'),
+                        badge: lang === 'en' ? 'EN · English' : 'ไทย · Thai',
+                        onClick: () => {
+                          const next = lang === 'th' ? 'en' : 'th';
+                          setLang(next);
+                          showToastMessage(
+                            next === 'en' ? 'Switched language to English' : 'เปลี่ยนภาษาเป็นภาษาไทยแล้ว',
+                            'success'
+                          );
+                        },
+                      },
+                      {
+                        id: 'appearance',
+                        icon: darkMode ? Moon : Sun,
+                        title: t('settings_appearance_title'),
+                        subtitle: t('settings_appearance_sub'),
+                        badge:
+                          themeMode === 'system'
+                            ? t('theme_mode_system')
+                            : themeMode === 'sunset'
+                            ? t('theme_mode_sunset')
+                            : themeMode === 'dark'
+                            ? t('theme_mode_dark')
+                            : t('theme_mode_light'),
+                        onClick: () => setSettingsSection('appearance'),
                       },
                       {
                         id: 'theme',
                         icon: Sparkles,
-                        title: 'ธีมเทศกาลปฏิทินไทย',
-                        subtitle: 'เปลี่ยนธีมอัตโนมัติตามวันเทศกาล (±3 วัน)',
+                        title: t('settings_festival_title'),
+                        subtitle: t('settings_festival_sub'),
                         badge:
                           festivalOverride === 'auto'
-                            ? `อัตโนมัติ · ${activeFestivalTheme.shortName}`
+                            ? `${lang === 'en' ? 'Auto' : 'อัตโนมัติ'} · ${activeFestivalTheme.shortName}`
                             : activeFestivalTheme.shortName,
                         onClick: () => setSettingsSection('theme'),
                       },
                     ],
                   },
                   {
-                    groupTitle: 'ข้อมูลบัญชีและการรับเงิน',
+                    groupTitle: t('settings_group_account'),
                     items: [
                       {
                         id: 'owner_qr',
                         icon: QrCode,
-                        title: 'QR รับเงินของฉัน',
-                        subtitle: 'อัปโหลดหรือดู QR Code สำหรับรับโอนเงิน',
-                        badge: ownerQrImage ? 'บันทึกแล้ว' : 'ยังไม่ใส่',
+                        title: t('settings_owner_qr_title'),
+                        subtitle: t('settings_owner_qr_sub'),
+                        badge: ownerQrImage ? t('badge_saved') : t('badge_not_set'),
                         onClick: () => setShowOwnerQrModal(true),
                       },
                       {
                         id: 'accounts',
                         icon: CreditCard,
-                        title: 'สมุดเลขบัญชีธนาคาร',
-                        subtitle: 'จัดการและคัดลอกเลขบัญชีธนาคารที่ใช้ประจำ',
-                        badge: `${savedAccounts.length} บัญชี`,
+                        title: t('settings_accounts_title'),
+                        subtitle: t('settings_accounts_sub'),
+                        badge: lang === 'en' ? `${savedAccounts.length} saved` : `${savedAccounts.length} บัญชี`,
                         onClick: () => setShowAccountsModal(true),
-                      },
-                      {
-                        id: 'trash',
-                        icon: Trash2,
-                        title: 'ถังขยะ',
-                        subtitle: 'กู้คืนรายการหรือรายชื่อที่ลบ (เก็บไว้ 15 วัน)',
-                        badge: `${trashItems.length} รายการ`,
-                        alertBadge: trashItems.length > 0,
-                        onClick: () => {
-                          setTrashItems((prev) => pruneExpiredTrash(prev));
-                          setShowTrashModal(true);
-                        },
-                      },
-                      {
-                        id: 'api',
-                        icon: ScanLine,
-                        title: 'ตรวจสลิปกับธนาคาร',
-                        subtitle: 'เชื่อมต่อ SlipOK หรือ EasySlip',
-                        badge: slipApiKey || slipApiUrl ? 'ตั้งค่าแล้ว' : 'ยังไม่ตั้งค่า',
-                        onClick: () => setSettingsSection('api'),
                       },
                     ],
                   },
                   ...(isLoggedInAdmin
                     ? [
                         {
-                          groupTitle: 'ระบบและการเชื่อมต่อ (สำหรับแอดมิน)',
+                          groupTitle: t('settings_group_admin'),
                           items: [
                             {
                               id: 'admin_console',
                               icon: ShieldCheck,
-                              title: 'จัดการผู้ใช้ทั้งหมด (Admin)',
-                              subtitle: 'ดูภาพรวมและแก้ไขข้อมูลทุก User ในระบบ',
-                              badge: `${owners.length} บัญชี`,
+                              title: t('settings_admin_console_title'),
+                              subtitle: t('settings_admin_console_sub'),
+                              badge: lang === 'en' ? `${owners.length} users` : `${owners.length} บัญชี`,
                               onClick: () => setActiveTab('admin'),
+                            },
+                            {
+                              id: 'api',
+                              icon: ScanLine,
+                              title: t('settings_slip_api_title'),
+                              subtitle: t('settings_slip_api_sub'),
+                              badge:
+                                slipApiKey || slipApiUrl
+                                  ? t('badge_configured')
+                                  : t('badge_unconfigured'),
+                              onClick: () => setSettingsSection('api'),
                             },
                             {
                               id: 'sync',
                               icon: Cloud,
-                              title: 'ซิงค์และสำรองข้อมูล',
-                              subtitle: 'ซิงค์มือถือ ↔ คอม และไฟล์สำรอง JSON',
+                              title: t('settings_sync_title'),
+                              subtitle: t('settings_sync_sub'),
                               badge:
                                 autoSyncState === 'synced' || cloudUrl
-                                  ? 'ซิงค์อัตโนมัติ'
+                                  ? lang === 'en'
+                                    ? 'Auto Sync'
+                                    : 'ซิงค์อัตโนมัติ'
+                                  : lang === 'en'
+                                  ? 'Ready'
                                   : 'พร้อมซิงค์',
                               onClick: () => setSettingsSection('sync'),
                             },
                             {
                               id: 'line',
                               icon: MessageCircle,
-                              title: 'LINE MINI App & แจ้งเตือน',
-                              subtitle: 'สแกนสลิปใน LINE และแจ้งเตือนเข้าแชท',
+                              title: t('settings_line_title'),
+                              subtitle: t('settings_line_sub'),
                               badge:
                                 lineChannelToken && lineTargetId
-                                  ? 'พร้อมแจ้งเตือน'
+                                  ? lang === 'en'
+                                    ? 'Ready'
+                                    : 'พร้อมแจ้งเตือน'
                                   : lineLiffId
-                                  ? 'ตั้งค่า LIFF แล้ว'
-                                  : 'ยังไม่ตั้งค่า',
+                                  ? lang === 'en'
+                                    ? 'LIFF Ready'
+                                    : 'ตั้งค่า LIFF แล้ว'
+                                  : t('badge_unconfigured'),
                               onClick: () => setSettingsSection('line'),
                             },
                           ],
@@ -7491,7 +7558,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               <span
-                                className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border max-w-[130px] truncate ${
+                                className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border max-w-[140px] truncate ${
                                   cat.alertBadge
                                     ? 'bg-rose-500/15 border-rose-500/35 text-rose-600 dark:text-rose-300 font-semibold'
                                     : bgSubtle
@@ -7513,7 +7580,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                 {/* Final Section at Bottom: ออกจากระบบ */}
                 <div className="space-y-2 pt-1">
                   <h2 className={`px-1 text-xs font-semibold tracking-wide ${textMuted}`}>
-                    การเข้าใช้งาน
+                    {t('settings_group_access')}
                   </h2>
                   <div className={`rounded-[22px] border overflow-hidden ${bgCard}`}>
                     <button
@@ -7535,10 +7602,10 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                         </div>
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">
-                            ออกจากระบบ
+                            {t('btn_logout')}
                           </p>
                           <p className={`text-xs mt-0.5 truncate ${textMuted}`}>
-                            ออกจากบัญชี {OWNER_NAME} และกลับไปหน้าเข้าสู่ระบบ
+                            {t('settings_logout_sub', { name: OWNER_NAME })}
                           </p>
                         </div>
                       </div>
@@ -7556,7 +7623,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                   className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${bgCard}`}
                 >
                   <ChevronLeft className="w-4 h-4" />
-                  <span>กลับไปหมวดหมู่ตั้งค่า</span>
+                  <span>{lang === 'en' ? 'Back to Settings' : 'กลับไปหมวดหมู่ตั้งค่า'}</span>
                 </button>
 
                 {isLoggedInAdmin && settingsSection === 'line' && (
@@ -7729,7 +7796,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                   </section>
                 )}
 
-                {settingsSection === 'api' && (
+                {isLoggedInAdmin && settingsSection === 'api' && (
                   <section className={`rounded-[26px] border p-5 sm:p-6 space-y-4 max-w-2xl ${bgCard}`}>
                     <div className="flex items-center gap-2.5">
                       <div
@@ -8028,6 +8095,136 @@ slipApiProvider === p.id ? pillActive : textMuted
                           className="hidden"
                         />
                       </label>
+                    </div>
+                  </section>
+                )}
+
+                {settingsSection === 'appearance' && (
+                  <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 max-w-2xl ${bgCard}`}>
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${bgSubtle}`}>
+                          {darkMode ? <Moon className="w-5 h-5 text-amber-400" /> : <Sun className="w-5 h-5 text-amber-500" />}
+                        </div>
+                        <div>
+                          <h2 className="text-sm font-semibold">{t('settings_appearance_title')}</h2>
+                          <p className={`text-xs ${textMuted}`}>{t('settings_appearance_sub')}</p>
+                        </div>
+                      </div>
+                      <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${bgSubtle}`}>
+                        {darkMode ? t('theme_mode_dark') : t('theme_mode_light')}
+                      </span>
+                    </div>
+
+                    {/* Live Celestial Astronomy Banner: Today's Moon Phase & Thailand Sun Times */}
+                    <div
+                      className={`rounded-2xl border p-4 flex items-center justify-between gap-4 ${
+                        darkMode
+                          ? 'bg-gradient-to-br from-slate-900 via-[#0F172A] to-indigo-950/80 border-slate-800'
+                          : 'bg-gradient-to-br from-amber-50/90 via-orange-50/60 to-sky-50/70 border-amber-200/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="shrink-0 flex items-center justify-center">
+                          <MoonPhaseSvg phase={todayLunar.phase} size={56} />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <p className="text-xs font-bold">
+                            {lang === 'en'
+                              ? `Tonight's Moon: ${todayLunar.nameEn} (${todayLunar.illumination}%)`
+                              : todayLunar.isFullMoon
+                              ? `คืนนี้พระจันทร์เต็มดวง (${todayLunar.illumination}%)`
+                              : `ดวงจันทร์วันนี้: ${todayLunar.nameTh} (${todayLunar.illumination}%)`}
+                          </p>
+                          <p className={`text-[11px] ${textMuted}`}>
+                            {lang === 'en'
+                              ? `Thailand Sun: Sunrise ${sunTimes.sunriseText} · Sunset ${sunTimes.sunsetText}`
+                              : `เวลาไทย: พระอาทิตย์ขึ้น ${sunTimes.sunriseText} น. · ตก ${sunTimes.sunsetText} น.`}
+                          </p>
+                          <p className={`text-[10px] ${textMuted}`}>
+                            {lang === 'en'
+                              ? 'Switching modes triggers a sunrise or live moon-phase rise animation'
+                              : 'สลับโหมดมืด/สว่างจะเล่นอนิเมชันพระอาทิตย์ขึ้น หรือพระจันทร์ตามดวงจริงวันนี้'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 4 Theme Mode Choices */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {[
+                        {
+                          id: 'system',
+                          icon: Monitor,
+                          title: t('theme_mode_system'),
+                          desc: `${t('theme_system_desc')} (${
+                            lang === 'en'
+                              ? systemPrefersDark
+                                ? 'Device: Dark'
+                                : 'Device: Light'
+                              : systemPrefersDark
+                              ? 'เครื่องตอนนี้: มืด'
+                              : 'เครื่องตอนนี้: สว่าง'
+                          })`,
+                        },
+                        {
+                          id: 'light',
+                          icon: Sun,
+                          title: t('theme_mode_light'),
+                          desc: t('theme_light_desc'),
+                        },
+                        {
+                          id: 'dark',
+                          icon: Moon,
+                          title: t('theme_mode_dark'),
+                          desc: t('theme_dark_desc'),
+                        },
+                        {
+                          id: 'sunset',
+                          icon: Sunset,
+                          title: t('theme_mode_sunset'),
+                          desc: t('theme_sunset_desc', {
+                            sunrise: sunTimes.sunriseText,
+                            sunset: sunTimes.sunsetText,
+                          }),
+                        },
+                      ].map((opt) => {
+                        const OptIcon = opt.icon;
+                        const active = themeMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => selectThemeMode(opt.id)}
+                            className={`rounded-2xl border p-4 text-left transition-all cursor-pointer flex items-start gap-3 ${
+                              active
+                                ? darkMode
+                                  ? 'border-blue-500 bg-blue-500/15 ring-1 ring-blue-500/40'
+                                  : 'border-blue-600 bg-blue-50/80 ring-1 ring-blue-600/25'
+                                : `${bgSubtle} hover:opacity-90`
+                            }`}
+                          >
+                            <div
+                              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                                active
+                                  ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
+                                  : darkMode
+                                  ? 'bg-slate-800 border-slate-700 text-slate-300'
+                                  : 'bg-white border-slate-200 text-slate-700'
+                              }`}
+                            >
+                              <OptIcon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <p className="text-xs font-bold">{opt.title}</p>
+                                {active && <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                              </div>
+                              <p className={`text-[11px] mt-1 leading-relaxed ${textMuted}`}>{opt.desc}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   </section>
                 )}
@@ -8398,7 +8595,11 @@ slipApiProvider === p.id ? pillActive : textMuted
               <div className="min-w-0">
                 <p className="text-sm font-semibold tracking-tight truncate">{OWNER_NAME}</p>
                 <p className={`text-[10px] font-medium truncate ${textMuted}`}>
-                  {isLoggedInAdmin ? 'โหมดผู้ดูแลระบบ (Admin)' : 'เลือกเมนูใช้งาน'}
+                  {isLoggedInAdmin
+                    ? lang === 'en'
+                      ? 'Admin Mode'
+                      : 'โหมดผู้ดูแลระบบ (Admin)'
+                    : t('menu_title')}
                 </p>
               </div>
             </div>
@@ -8406,7 +8607,7 @@ slipApiProvider === p.id ? pillActive : textMuted
               type="button"
               onClick={() => setMobileDrawerOpen(false)}
               className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer ${bgSubtle}`}
-              aria-label="ปิดแถบเมนู"
+              aria-label={t('close_nav_aria')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -8422,6 +8623,8 @@ slipApiProvider === p.id ? pillActive : textMuted
                   ? ledgerSummary.peopleList.length
                   : item.id === 'history'
                   ? transactions.length
+                  : item.id === 'trash'
+                  ? trashItems.length
                   : 0;
               return (
                 <button
@@ -8448,6 +8651,8 @@ slipApiProvider === p.id ? pillActive : textMuted
                       className={`text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
                         isActive
                           ? 'bg-white/20 text-white'
+                          : item.id === 'trash'
+                          ? 'bg-rose-500 text-white'
                           : darkMode
                           ? 'bg-slate-800 text-slate-300'
                           : 'bg-slate-100 text-slate-600'
@@ -8480,7 +8685,7 @@ slipApiProvider === p.id ? pillActive : textMuted
               }`}
             >
               <LogOut className="w-4 h-4" />
-              <span>ออกจากระบบ</span>
+              <span>{t('btn_logout')}</span>
             </button>
           </div>
         </aside>
@@ -8930,7 +9135,7 @@ slipApiProvider === p.id ? pillActive : textMuted
                       const next =
                         offsetModalPerson.netBalance +
                         (offsetForm.mode === 'offset_repay' ? -amt : amt);
-                      return `${next > 0 ? '+' : next < 0 ? '-' : ''}฿${formatMoney(next)}`;
+                      return `${next < 0 ? '-' : ''}฿${formatMoney(next)}`;
                     })()}
                   </span>
                 </div>
@@ -9970,7 +10175,7 @@ slipApiProvider === p.id ? pillActive : textMuted
                                   : textMuted
                               }`}
                             >
-                              {net > 0 ? '+' : net < 0 ? '-' : ''}฿{formatMoney(Math.abs(net))}
+                              {net < 0 ? '-' : ''}฿{formatMoney(Math.abs(net))}
                             </p>
                             <span
                               className={`inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md border ${
