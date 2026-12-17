@@ -68,8 +68,9 @@ import {
   Mail,
   Phone,
   Banknote,
-  MoreHorizontal,
+  LogOut,
   Wine,
+  Menu,
 } from 'lucide-react';
 import {
   THAI_FESTIVAL_THEMES,
@@ -82,26 +83,64 @@ import {
   FESTIVAL_DECOR_STYLES,
 } from './FestivalDecor';
 import BarSplitTab, { compressImageToDataUrl } from './BarSplitTab';
+import DashboardChart from './DashboardChart';
+import AdminPanel from './AdminPanel';
 
 const DEFAULT_OWNER_NAME = 'กฤตยะ ปั๋นแก้ว';
 const DEFAULT_OWNER_ID = 'krittaya';
+const DEFAULT_ADMIN_ID = 'admin';
 const DEFAULT_PIN = '000000';
+const DEFAULT_ADMIN = {
+  id: DEFAULT_ADMIN_ID,
+  name: 'ผู้ดูแลระบบ (Admin)',
+  username: 'admin',
+  email: 'admin@ledger.local',
+  phone: '0000000000',
+  number: '0000000000',
+  password: 'admin1234',
+  pin: 'admin1234',
+  role: 'admin',
+  isDefault: true,
+};
 const DEFAULT_OWNER = {
   id: DEFAULT_OWNER_ID,
   name: DEFAULT_OWNER_NAME,
   username: 'krittaya',
   email: '',
   phone: '',
+  number: '',
   password: DEFAULT_PIN,
   pin: DEFAULT_PIN,
+  role: 'user',
   isDefault: true,
 };
+
+function ensureBuiltInOwners(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const normalized = arr.map((o) => {
+    const phoneVal = String(o?.phone ?? o?.number ?? '');
+    return {
+      ...o,
+      phone: phoneVal,
+      number: phoneVal,
+      role: o?.role === 'admin' || o?.id === DEFAULT_ADMIN_ID ? 'admin' : 'user',
+    };
+  });
+  const hasAdmin = normalized.some((o) => o.id === DEFAULT_ADMIN_ID);
+  const hasDefaultOwner = normalized.some((o) => o.id === DEFAULT_OWNER_ID);
+  const out = [...normalized];
+  if (!hasDefaultOwner) out.unshift({ ...DEFAULT_OWNER });
+  if (!hasAdmin) out.unshift({ ...DEFAULT_ADMIN });
+  return out;
+}
+
 const STORAGE_KEY = 'krittaya_private_ledger_v1';
 const OWNERS_STORAGE_KEY = 'krittaya_owners_registry_v1';
 const FESTIVAL_THEME_STORAGE_KEY = 'krittaya_festival_theme_v1';
 const FESTIVAL_PARTICLES_KEY = 'krittaya_festival_particles_v1';
 const UNLOCK_SESSION_KEY = 'krittaya_unlocked_session_v1';
 const REMEMBER_LOGIN_KEY = 'krittaya_remember_login_v1';
+const ADMIN_SESSION_PASS_KEY = 'krittaya_admin_session_pass_v1';
 const TRASH_RETENTION_DAYS = 15;
 const TRASH_RETENTION_MS = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
@@ -934,17 +973,16 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const hasDefault = parsed.some((o) => o.id === DEFAULT_OWNER_ID);
-          return hasDefault ? parsed : [DEFAULT_OWNER, ...parsed];
+          return ensureBuiltInOwners(parsed);
         }
       }
     } catch {
       // ignore storage errors
     }
-    return [DEFAULT_OWNER];
+    return ensureBuiltInOwners([]);
   });
 
-  const [activeOwnerId, setActiveOwnerId] = useState(() => {
+  const [loggedInOwnerId, setLoggedInOwnerId] = useState(() => {
     try {
       const remembered = window.localStorage.getItem(REMEMBER_LOGIN_KEY);
       if (remembered && remembered !== '1') return remembered;
@@ -956,11 +994,36 @@ export default function App() {
     return DEFAULT_OWNER_ID;
   });
 
+  const [adminManagingOwnerId, setAdminManagingOwnerId] = useState(null);
+  const [loggedInPassword, setLoggedInPassword] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(ADMIN_SESSION_PASS_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const loggedInOwnerObj = useMemo(
+    () => owners.find((o) => o.id === loggedInOwnerId) || owners[0] || DEFAULT_OWNER,
+    [owners, loggedInOwnerId]
+  );
+  const isLoggedInAdmin =
+    loggedInOwnerObj?.role === 'admin' || loggedInOwnerObj?.id === DEFAULT_ADMIN_ID;
+  const activeOwnerId =
+    isLoggedInAdmin && adminManagingOwnerId ? adminManagingOwnerId : loggedInOwnerId;
   const activeOwnerObj = useMemo(
-    () => owners.find((o) => o.id === activeOwnerId) || owners[0] || DEFAULT_OWNER,
-    [owners, activeOwnerId]
+    () => owners.find((o) => o.id === activeOwnerId) || loggedInOwnerObj || DEFAULT_OWNER,
+    [owners, activeOwnerId, loggedInOwnerObj]
+  );
+  const isAdminManagingOther = Boolean(
+    isLoggedInAdmin && adminManagingOwnerId && adminManagingOwnerId !== loggedInOwnerId
   );
   const OWNER_NAME = activeOwnerObj.name;
+
+  const activeOwnerIdRef = useRef(activeOwnerId);
+  useEffect(() => {
+    activeOwnerIdRef.current = activeOwnerId;
+  }, [activeOwnerId]);
 
   const [darkMode, setDarkMode] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(() => {
@@ -1009,8 +1072,54 @@ export default function App() {
   const [pinError, setPinError] = useState('');
   const [personPickerContext, setPersonPickerContext] = useState(null); // 'debt' | 'slip' | null
   const [personPickerSearch, setPersonPickerSearch] = useState('');
-  const [showMobileMoreMenu, setShowMobileMoreMenu] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [showDebtAdvanced, setShowDebtAdvanced] = useState(false);
+
+  // Lock vertical scrolling on mobile login screen (< 1024px)
+  useEffect(() => {
+    const updateLock = () => {
+      const isMobile = window.innerWidth < 1024;
+      const shouldLock = !isUnlocked && isMobile;
+      document.documentElement.classList.toggle('mobile-auth-locked', shouldLock);
+      document.body.classList.toggle('mobile-auth-locked', shouldLock);
+      if (shouldLock) {
+        window.scrollTo(0, 0);
+      }
+    };
+    updateLock();
+    window.addEventListener('resize', updateLock);
+
+    const onTouchMove = (e) => {
+      if (isUnlocked || window.innerWidth >= 1024) return;
+      if (authView === 'login') {
+        e.preventDefault();
+        return;
+      }
+      const scrollable = e.target?.closest?.('[data-auth-scrollable="true"]');
+      if (!scrollable || scrollable.scrollHeight <= scrollable.clientHeight) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      window.removeEventListener('resize', updateLock);
+      document.removeEventListener('touchmove', onTouchMove);
+      document.documentElement.classList.remove('mobile-auth-locked');
+      document.body.classList.remove('mobile-auth-locked');
+    };
+  }, [isUnlocked, authView]);
+
+  // Lock background page scroll while mobile slide-out drawer is open
+  useEffect(() => {
+    if (!mobileDrawerOpen || window.innerWidth >= 1024) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [mobileDrawerOpen]);
+
   const [festivalOverride, setFestivalOverride] = useState(() => {
     try {
       return localStorage.getItem(FESTIVAL_THEME_STORAGE_KEY) || 'auto';
@@ -1062,7 +1171,9 @@ export default function App() {
   const pullStartYRef = useRef(null);
   const pullDistanceRef = useRef(0);
 
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() =>
+    isLoggedInAdmin && !adminManagingOwnerId ? 'admin' : 'dashboard'
+  );
   const [dashboardSubTab, setDashboardSubTab] = useState('exposure');
   const [settingsSection, setSettingsSection] = useState(null);
   const [transactions, setTransactions] = useState(INITIAL_TRANSACTIONS);
@@ -1164,28 +1275,12 @@ export default function App() {
   const [syncCodeInput, setSyncCodeInput] = useState('');
   const [newPinForm, setNewPinForm] = useState({ current: '', next: '', confirm: '' });
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
-  const [isStandalonePwa, setIsStandalonePwa] = useState(false);
 
   // Built-in Automatic Cloud Sync (Phone <-> PC via Vercel Blob /api/sync)
   const [autoSyncState, setAutoSyncState] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'offline'
   const cloudHydratedRef = useRef(false);
   const suppressNextAutoPushRef = useRef(false);
   const lastSyncedAtRef = useRef(0);
-
-  useEffect(() => {
-    const standalone =
-      window.matchMedia?.('(display-mode: standalone)').matches ||
-      window.navigator?.standalone === true;
-    setIsStandalonePwa(Boolean(standalone));
-
-    const handleBeforeInstall = (e) => {
-      e.preventDefault();
-      setDeferredInstallPrompt(e);
-    };
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-  }, []);
 
   // Auto-initialize LINE MINI App (LIFF SDK) when LIFF ID is configured
   useEffect(() => {
@@ -1231,23 +1326,6 @@ export default function App() {
     };
   }, [lineLiffId]);
 
-  const handleInstallPwa = async () => {
-    if (!deferredInstallPrompt) {
-      showToastMessage('บน iPhone/iPad กดปุ่ม แชร์ ใน Safari แล้วเลือก "เพิ่มไปยังหน้าจอโฮม"', 'neutral');
-      return;
-    }
-    try {
-      deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
-      if (choice && choice.outcome === 'accepted') {
-        showToastMessage('กำลังติดตั้งไอคอนลงบนหน้าจอโฮม...', 'success');
-      }
-      setDeferredInstallPrompt(null);
-    } catch {
-      showToastMessage('ไม่สามารถเปิดหน้าต่างติดตั้งอัตโนมัติได้ กรุณาเพิ่มผ่านเมนูเบราว์เซอร์', 'error');
-    }
-  };
-
   // Close bank dropdown on outside click
   useEffect(() => {
     if (!bankDropdownOpen) return;
@@ -1269,11 +1347,12 @@ export default function App() {
     });
   }, [activeOwnerObj.id, activeOwnerObj.username, activeOwnerObj.email, activeOwnerObj.phone]);
 
-  // Escape key closes active modal or dropdown
+  // Escape key closes active modal, drawer, or dropdown
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
-      if (personPickerContext) setPersonPickerContext(null);
+      if (mobileDrawerOpen) setMobileDrawerOpen(false);
+      else if (personPickerContext) setPersonPickerContext(null);
       else if (deletePersonTarget) setDeletePersonTarget(null);
       else if (deleteTarget) setDeleteTarget(null);
       else if (showTrashModal) setShowTrashModal(false);
@@ -1286,27 +1365,19 @@ export default function App() {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [personPickerContext, deletePersonTarget, deleteTarget, showTrashModal, showAccountsModal, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
+  }, [mobileDrawerOpen, personPickerContext, deletePersonTarget, deleteTarget, showTrashModal, showAccountsModal, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
 
   const saveOwnersList = async (nextOwners) => {
-    setOwners(nextOwners);
+    const normalized = ensureBuiltInOwners(nextOwners);
+    setOwners(normalized);
     try {
-      window.localStorage.setItem(OWNERS_STORAGE_KEY, JSON.stringify(nextOwners));
+      window.localStorage.setItem(OWNERS_STORAGE_KEY, JSON.stringify(normalized));
     } catch {
       // ignore storage errors
     }
-    try {
-      await fetch('/api/owners', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ owners: nextOwners, updatedAt: Date.now() }),
-      });
-    } catch {
-      // offline fallback uses localStorage
-    }
   };
 
-  // Sync owners registry from Vercel Cloud (/api/owners) on mount
+  // Sync owners metadata from Cloud (/api/owners) on mount without wiping cached offline passwords
   useEffect(() => {
     (async () => {
       try {
@@ -1315,14 +1386,30 @@ export default function App() {
         const json = await res.json();
         const serverOwners = json?.data?.owners;
         if (Array.isArray(serverOwners) && serverOwners.length > 0) {
-          const hasDefault = serverOwners.some((o) => o.id === DEFAULT_OWNER_ID);
-          const merged = hasDefault ? serverOwners : [DEFAULT_OWNER, ...serverOwners];
-          setOwners(merged);
-          try {
-            window.localStorage.setItem(OWNERS_STORAGE_KEY, JSON.stringify(merged));
-          } catch {
-            // ignore
-          }
+          setOwners((prev) => {
+            const prevById = {};
+            prev.forEach((o) => {
+              prevById[o.id] = o;
+            });
+            const merged = ensureBuiltInOwners(
+              serverOwners.map((so) => {
+                const old = prevById[so.id];
+                const pass = so.password || old?.password || old?.pin || '';
+                return {
+                  ...so,
+                  phone: so.phone ?? so.number ?? old?.phone ?? '',
+                  number: so.number ?? so.phone ?? old?.number ?? '',
+                  ...(pass ? { password: pass, pin: pass } : {}),
+                };
+              })
+            );
+            try {
+              window.localStorage.setItem(OWNERS_STORAGE_KEY, JSON.stringify(merged));
+            } catch {
+              // ignore
+            }
+            return merged;
+          });
         }
       } catch {
         // ignore offline
@@ -1437,11 +1524,14 @@ export default function App() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       if (!json.ok) throw new Error(json.error || 'Sync failed');
+      if (targetOwnerId !== activeOwnerIdRef.current) return null;
       const serverData = json.data;
       if (serverData) {
         const serverUpdatedAt = Number(serverData.updatedAt) || 0;
+        const targetOwnerName =
+          owners.find((o) => o.id === targetOwnerId)?.name || OWNER_NAME;
         if (showFeedback || serverUpdatedAt > lastSyncedAtRef.current) {
-          applyCloudPayload(serverData, OWNER_NAME);
+          applyCloudPayload(serverData, targetOwnerName);
         }
       }
       setAutoSyncState('synced');
@@ -1498,7 +1588,7 @@ export default function App() {
     let localTrash = [];
     let localBarSplits = [];
     let localOwnerQr = '';
-    let localPin = ownerRecord.pin || DEFAULT_PIN;
+    let localPin = ownerRecord.password || ownerRecord.pin || DEFAULT_PIN;
 
     try {
       const raw = window.localStorage.getItem(ownerStorageKey);
@@ -1716,7 +1806,7 @@ export default function App() {
     const THRESHOLD = 68;
 
     const onTouchStart = (e) => {
-      if (window.innerWidth >= 1024 || isPullRefreshing) return;
+      if (window.innerWidth >= 1024 || isPullRefreshing || mobileDrawerOpen) return;
       if (window.scrollY <= 2 && e.touches && e.touches.length === 1) {
         pullStartYRef.current = e.touches[0].clientY;
       } else {
@@ -1725,7 +1815,7 @@ export default function App() {
     };
 
     const onTouchMove = (e) => {
-      if (pullStartYRef.current === null || isPullRefreshing) return;
+      if (pullStartYRef.current === null || isPullRefreshing || mobileDrawerOpen) return;
       if (window.scrollY > 2) {
         pullStartYRef.current = null;
         pullDistanceRef.current = 0;
@@ -1751,7 +1841,7 @@ export default function App() {
         setIsPullRefreshing(true);
         setPullDistance(54);
         try {
-          await pullFromBuiltInCloud(false);
+          await pullFromBuiltInCloud(false, activeOwnerId);
         } finally {
           setTimeout(() => {
             window.location.reload();
@@ -1771,21 +1861,21 @@ export default function App() {
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onTouchEnd);
     };
-  }, [isUnlocked, isPullRefreshing]);
+  }, [isUnlocked, isPullRefreshing, mobileDrawerOpen, activeOwnerId]);
 
   // Auto-pull latest data when returning to tab or every 12s while unlocked
   useEffect(() => {
     if (!isUnlocked) return;
     const handleFocusOrVisible = () => {
       if (document.visibilityState === 'visible') {
-        pullFromBuiltInCloud(false);
+        pullFromBuiltInCloud(false, activeOwnerId);
       }
     };
     window.addEventListener('focus', handleFocusOrVisible);
     document.addEventListener('visibilitychange', handleFocusOrVisible);
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        pullFromBuiltInCloud(false);
+        pullFromBuiltInCloud(false, activeOwnerId);
       }
     }, 12000);
 
@@ -1794,7 +1884,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleFocusOrVisible);
       clearInterval(interval);
     };
-  }, [isUnlocked]);
+  }, [isUnlocked, activeOwnerId, OWNER_NAME]);
 
   // Send slip/test notification via LINE Messaging API (/api/line-notify) or LIFF sendMessages
   const sendLineNotification = async ({ mode = 'slip', payload = {}, silent = false }) => {
@@ -2121,17 +2211,66 @@ export default function App() {
   const lockVault = () => {
     try {
       window.sessionStorage.removeItem(UNLOCK_SESSION_KEY);
+      window.sessionStorage.removeItem(ADMIN_SESSION_PASS_KEY);
       window.localStorage.removeItem(REMEMBER_LOGIN_KEY);
     } catch {
       // ignore storage errors
     }
+    setAdminManagingOwnerId(null);
+    setLoggedInPassword('');
+    setMobileDrawerOpen(false);
     setIsUnlocked(false);
     setAuthView('login');
     setLoginForm((prev) => ({ ...prev, password: '' }));
     setPinError('');
   };
 
-  const handleLoginSubmit = (e) => {
+  const completeLogin = async (matchedOwner, rawPass) => {
+    const cleanUser = {
+      ...matchedOwner,
+      phone: matchedOwner.phone ?? matchedOwner.number ?? '',
+      number: matchedOwner.phone ?? matchedOwner.number ?? '',
+      role:
+        matchedOwner.role === 'admin' || matchedOwner.id === DEFAULT_ADMIN_ID ? 'admin' : 'user',
+    };
+    const mergedOwners = ensureBuiltInOwners(
+      owners.some((o) => o.id === cleanUser.id)
+        ? owners.map((o) => (o.id === cleanUser.id ? { ...o, ...cleanUser } : o))
+        : [...owners, cleanUser]
+    );
+    await saveOwnersList(mergedOwners);
+
+    setLoggedInOwnerId(cleanUser.id);
+    setAdminManagingOwnerId(null);
+    setLoggedInPassword(rawPass);
+    setAdminPin(cleanUser.password || cleanUser.pin || rawPass);
+
+    try {
+      if (loginForm.remember) {
+        window.localStorage.setItem(REMEMBER_LOGIN_KEY, cleanUser.id);
+        window.sessionStorage.setItem(UNLOCK_SESSION_KEY, cleanUser.id);
+      } else {
+        window.localStorage.removeItem(REMEMBER_LOGIN_KEY);
+        window.sessionStorage.setItem(UNLOCK_SESSION_KEY, cleanUser.id);
+      }
+      if (cleanUser.role === 'admin') {
+        window.sessionStorage.setItem(ADMIN_SESSION_PASS_KEY, rawPass);
+      } else {
+        window.sessionStorage.removeItem(ADMIN_SESSION_PASS_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    setSelectedPerson(null);
+    setSettingsSection(null);
+    setActiveTab(cleanUser.role === 'admin' ? 'admin' : 'dashboard');
+    setIsUnlocked(true);
+    setPinError('');
+    setLoginForm((prev) => ({ ...prev, password: '' }));
+  };
+
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     const rawId = loginForm.identifier.trim();
     const rawPass = loginForm.password;
@@ -2144,12 +2283,37 @@ export default function App() {
       return;
     }
 
+    try {
+      const res = await fetch('/api/owners', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'login',
+          identifier: rawId,
+          password: rawPass,
+        }),
+      });
+      const isJsonApi = (res.headers.get('content-type') || '').includes('application/json');
+      const json = isJsonApi ? await res.json().catch(() => ({})) : {};
+      if (res.ok && isJsonApi && json.ok && json.user) {
+        await completeLogin(json.user, rawPass);
+        return;
+      }
+      if (isJsonApi && (res.status === 400 || res.status === 401)) {
+        setPinError(json.error || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+        return;
+      }
+    } catch {
+      // offline fallback below
+    }
+
     const idLower = rawId.toLowerCase();
     const idDigits = rawId.replace(/\D/g, '');
-    const matchedOwner = owners.find((o) => {
+    const candidateOwners = ensureBuiltInOwners(owners);
+    const matchedOwner = candidateOwners.find((o) => {
       const u = (o.username || '').trim().toLowerCase();
       const em = (o.email || '').trim().toLowerCase();
-      const ph = (o.phone || '').replace(/\D/g, '');
+      const ph = (o.phone || o.number || '').replace(/\D/g, '');
       const nm = (o.name || '').trim().toLowerCase();
       if (u && u === idLower) return true;
       if (em && em === idLower) return true;
@@ -2169,22 +2333,7 @@ export default function App() {
       return;
     }
 
-    setActiveOwnerId(matchedOwner.id);
-    setAdminPin(expectedPass);
-    try {
-      if (loginForm.remember) {
-        window.localStorage.setItem(REMEMBER_LOGIN_KEY, matchedOwner.id);
-        window.sessionStorage.setItem(UNLOCK_SESSION_KEY, matchedOwner.id);
-      } else {
-        window.localStorage.removeItem(REMEMBER_LOGIN_KEY);
-        window.sessionStorage.setItem(UNLOCK_SESSION_KEY, matchedOwner.id);
-      }
-    } catch {
-      // ignore storage errors
-    }
-    setIsUnlocked(true);
-    setPinError('');
-    setLoginForm((prev) => ({ ...prev, password: '' }));
+    await completeLogin(matchedOwner, rawPass);
   };
 
   const handleRegisterOwner = async (e) => {
@@ -2229,25 +2378,56 @@ export default function App() {
       return;
     }
 
-    const newId = `owner-${Date.now().toString(36)}`;
-    const newOwner = {
-      id: newId,
+    let createdUser = null;
+    try {
+      const res = await fetch('/api/owners', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'register',
+          name: cleanName,
+          username: cleanUsername,
+          email: cleanEmail,
+          phone: cleanPhone,
+          number: cleanPhone,
+          password,
+        }),
+      });
+      const isJsonApi = (res.headers.get('content-type') || '').includes('application/json');
+      const json = isJsonApi ? await res.json().catch(() => ({})) : {};
+      if (res.ok && isJsonApi && json.ok && json.user) {
+        createdUser = json.user;
+      } else if (!res.ok && isJsonApi && res.status !== 404 && res.status !== 503) {
+        setPinError(json.error || 'สมัครสมาชิกไม่สำเร็จ');
+        return;
+      }
+    } catch {
+      // offline fallback below
+    }
+
+    const newOwner = createdUser || {
+      id: `owner-${Date.now().toString(36)}`,
       name: cleanName,
       username: cleanUsername,
       email: cleanEmail,
       phone: cleanPhone,
+      number: cleanPhone,
       password,
       pin: password,
+      role: 'user',
       createdAt: Date.now(),
     };
 
-    const nextOwners = [...owners, newOwner];
+    const nextOwners = ensureBuiltInOwners([...owners, newOwner]);
     await saveOwnersList(nextOwners);
-    setActiveOwnerId(newId);
+    setLoggedInOwnerId(newOwner.id);
+    setAdminManagingOwnerId(null);
+    setLoggedInPassword(password);
     setAdminPin(password);
     try {
-      window.localStorage.setItem(REMEMBER_LOGIN_KEY, newId);
-      window.sessionStorage.setItem(UNLOCK_SESSION_KEY, newId);
+      window.localStorage.setItem(REMEMBER_LOGIN_KEY, newOwner.id);
+      window.sessionStorage.setItem(UNLOCK_SESSION_KEY, newOwner.id);
+      window.sessionStorage.removeItem(ADMIN_SESSION_PASS_KEY);
     } catch {
       // ignore
     }
@@ -2261,6 +2441,7 @@ export default function App() {
     });
     setPinError('');
     setAuthView('login');
+    setActiveTab('dashboard');
     setIsUnlocked(true);
     showToastMessage(`สร้างบัญชี "${cleanName}" และเข้าสู่ระบบเรียบร้อยแล้ว`, 'success');
   };
@@ -2339,13 +2520,35 @@ export default function App() {
       return;
     }
 
+    try {
+      const res = await fetch('/api/owners', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'reset_password',
+          userId: targetOwner.id,
+          email: targetOwner.email || forgotForm.email.trim().toLowerCase(),
+          newPassword: forgotForm.newPassword,
+        }),
+      });
+      const isJsonApi = (res.headers.get('content-type') || '').includes('application/json');
+      const json = isJsonApi ? await res.json().catch(() => ({})) : {};
+      if (!res.ok && isJsonApi && res.status !== 404 && res.status !== 503) {
+        setPinError(json.error || 'รีเซ็ตรหัสผ่านไม่สำเร็จ');
+        return;
+      }
+    } catch {
+      // offline fallback continues
+    }
+
     const nextOwners = owners.map((o) =>
       o.id === targetOwner.id
         ? { ...o, password: forgotForm.newPassword, pin: forgotForm.newPassword }
         : o
     );
     await saveOwnersList(nextOwners);
-    setActiveOwnerId(targetOwner.id);
+    setLoggedInOwnerId(targetOwner.id);
+    setAdminManagingOwnerId(null);
     setAdminPin(forgotForm.newPassword);
     setLoginForm((prev) => ({
       ...prev,
@@ -2402,9 +2605,59 @@ export default function App() {
       return;
     }
 
+    try {
+      if (isAdminManagingOther) {
+        const res = await fetch('/api/admin', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-admin-id': loggedInOwnerObj?.id || '',
+            'x-admin-password': loggedInPassword || loggedInOwnerObj?.password || '',
+          },
+          body: JSON.stringify({
+            userId: activeOwnerId,
+            username: cleanUsername,
+            email: cleanEmail,
+            phone: cleanPhone,
+            number: cleanPhone,
+          }),
+        });
+        const isJsonApi = (res.headers.get('content-type') || '').includes('application/json');
+        const json = isJsonApi ? await res.json().catch(() => ({})) : {};
+        if (!res.ok && isJsonApi && res.status !== 404 && res.status !== 503) {
+          showToastMessage(json.error || 'บันทึกข้อมูลบัญชีไม่สำเร็จ', 'error');
+          return;
+        }
+      } else {
+        const res = await fetch('/api/owners', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'update_self',
+            userId: activeOwnerId,
+            currentPassword: loggedInPassword || effectiveAdminPin,
+            updates: {
+              username: cleanUsername,
+              email: cleanEmail,
+              phone: cleanPhone,
+              number: cleanPhone,
+            },
+          }),
+        });
+        const isJsonApi = (res.headers.get('content-type') || '').includes('application/json');
+        const json = isJsonApi ? await res.json().catch(() => ({})) : {};
+        if (!res.ok && isJsonApi && res.status !== 404 && res.status !== 503) {
+          showToastMessage(json.error || 'บันทึกข้อมูลบัญชีไม่สำเร็จ', 'error');
+          return;
+        }
+      }
+    } catch {
+      // offline fallback continues
+    }
+
     const nextOwners = owners.map((o) =>
       o.id === activeOwnerId
-        ? { ...o, username: cleanUsername, email: cleanEmail, phone: cleanPhone }
+        ? { ...o, username: cleanUsername, email: cleanEmail, phone: cleanPhone, number: cleanPhone }
         : o
     );
     await saveOwnersList(nextOwners);
@@ -3579,7 +3832,7 @@ export default function App() {
 
   const handleChangePin = async (e) => {
     e.preventDefault();
-    if (newPinForm.current !== effectiveAdminPin) {
+    if (!isAdminManagingOther && newPinForm.current !== effectiveAdminPin) {
       showToastMessage('รหัสผ่านเดิมไม่ถูกต้อง', 'error');
       return;
     }
@@ -3591,7 +3844,60 @@ export default function App() {
       showToastMessage('ยืนยันรหัสผ่านใหม่ไม่ตรงกัน', 'error');
       return;
     }
+
+    try {
+      if (isAdminManagingOther) {
+        const res = await fetch('/api/admin', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-admin-id': loggedInOwnerObj?.id || '',
+            'x-admin-password': loggedInPassword || loggedInOwnerObj?.password || '',
+          },
+          body: JSON.stringify({
+            userId: activeOwnerId,
+            password: newPinForm.next,
+          }),
+        });
+        const isJsonApi = (res.headers.get('content-type') || '').includes('application/json');
+        const json = isJsonApi ? await res.json().catch(() => ({})) : {};
+        if (!res.ok && isJsonApi && res.status !== 404 && res.status !== 503) {
+          showToastMessage(json.error || 'บันทึกรหัสผ่านใหม่ไม่สำเร็จ', 'error');
+          return;
+        }
+      } else {
+        const res = await fetch('/api/owners', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'update_self',
+            userId: activeOwnerId,
+            currentPassword: newPinForm.current,
+            updates: { newPassword: newPinForm.next },
+          }),
+        });
+        const isJsonApi = (res.headers.get('content-type') || '').includes('application/json');
+        const json = isJsonApi ? await res.json().catch(() => ({})) : {};
+        if (!res.ok && isJsonApi && res.status !== 404 && res.status !== 503) {
+          showToastMessage(json.error || 'บันทึกรหัสผ่านใหม่ไม่สำเร็จ', 'error');
+          return;
+        }
+      }
+    } catch {
+      // offline fallback continues below
+    }
+
     setAdminPin(newPinForm.next);
+    if (!isAdminManagingOther) {
+      setLoggedInPassword(newPinForm.next);
+      if (isLoggedInAdmin) {
+        try {
+          window.sessionStorage.setItem(ADMIN_SESSION_PASS_KEY, newPinForm.next);
+        } catch {
+          // ignore
+        }
+      }
+    }
     const nextOwners = owners.map((o) =>
       o.id === activeOwnerId ? { ...o, password: newPinForm.next, pin: newPinForm.next } : o
     );
@@ -3699,6 +4005,9 @@ export default function App() {
   };
 
   const navItems = [
+    ...(isLoggedInAdmin
+      ? [{ id: 'admin', label: 'ผู้ดูแลระบบ', mobileLabel: 'แอดมิน', icon: ShieldCheck, shortcut: '0' }]
+      : []),
     { id: 'dashboard', label: 'ภาพรวม', icon: LayoutDashboard, shortcut: '1' },
     { id: 'people', label: 'รายชื่อหนี้', icon: Users, shortcut: '2' },
     { id: 'scan', label: 'สแกนสลิป', icon: QrCode, shortcut: '3' },
@@ -3715,7 +4024,7 @@ export default function App() {
   if (!isUnlocked) {
     return (
       <div
-        className={`min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 transition-colors duration-200 relative overflow-hidden ${bgPage}`}
+        className={`fixed inset-0 h-[100dvh] overflow-hidden overscroll-none lg:static lg:h-auto lg:min-h-screen lg:overflow-auto flex flex-col items-center justify-center p-4 sm:p-6 transition-colors duration-200 ${bgPage}`}
         style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
       >
         <style>{MOTION_STYLES}</style>
@@ -3723,13 +4032,18 @@ export default function App() {
         <FestivalParticles themeId={activeFestivalTheme.id} enabled={festivalParticlesEnabled} />
 
         <div
-          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 overflow-hidden ${
+          data-auth-scrollable={authView !== 'login' ? 'true' : undefined}
+          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 ${
+            authView !== 'login'
+              ? 'max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain lg:max-h-none lg:overflow-visible'
+              : 'overflow-hidden'
+          } ${
             darkMode
               ? 'bg-[#111827] border-slate-800'
               : 'bg-white border-slate-200'
           }`}
         >
-          <div className="p-6 sm:p-7">
+          <div className="p-5 sm:p-7">
             {/* Header */}
             <div className="flex items-center justify-between mb-5">
               <div className="flex items-center gap-3">
@@ -4216,7 +4530,7 @@ export default function App() {
   // ==========================
   return (
     <div
-      className={`min-h-screen pb-32 lg:pb-10 transition-colors duration-200 ${bgPage}`}
+      className={`min-h-screen pb-8 lg:pb-10 transition-colors duration-200 ${bgPage}`}
       style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
     >
       <style>{MOTION_STYLES}</style>
@@ -4364,11 +4678,15 @@ export default function App() {
               <button
                 type="button"
                 onClick={lockVault}
-                className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
-                title="ล็อกระบบ (คีย์ลัด L)"
+                className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  darkMode
+                    ? 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                    : 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
+                }`}
+                title="ออกจากระบบ (คีย์ลัด L)"
               >
-                <Lock className="w-3.5 h-3.5" />
-                <span>ล็อก</span>
+                <LogOut className="w-3.5 h-3.5" />
+                <span>ออกจากระบบ</span>
               </button>
             </div>
           </div>
@@ -4413,6 +4731,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isLoggedInAdmin && (
             <button
               type="button"
               onClick={() => pullFromBuiltInCloud(true)}
@@ -4443,6 +4762,7 @@ export default function App() {
                 </>
               )}
             </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -4497,54 +4817,67 @@ export default function App() {
           }`}
         >
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2 relative">
-            <button
-              type="button"
-              onClick={() => handleNavClick('dashboard')}
-              className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
-            >
-              <div
-                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95 ${activeFestivalTheme.brandIcon}`}
-              >
-                <Wallet className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-sm font-semibold tracking-tight truncate leading-tight">
-                  {OWNER_NAME}
-                </h1>
-                {isFestivalStyled && (
-                  <p className={`text-[10px] font-medium truncate leading-tight ${textMuted}`}>
-                    {activeFestivalTheme.emoji} {activeFestivalTheme.shortName}
-                  </p>
-                )}
-              </div>
-            </button>
-
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
                 type="button"
-                onClick={() => pullFromBuiltInCloud(true)}
-                disabled={autoSyncState === 'syncing'}
-                className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
-                  autoSyncState === 'synced'
-                    ? darkMode
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                    : bgSubtle
-                }`}
-                aria-label="ซิงค์ข้อมูล"
-                title="ซิงค์ข้อมูล"
+                onClick={() => setMobileDrawerOpen(true)}
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${bgSubtle}`}
+                aria-label="เปิดเมนูนำทาง"
+                title="เปิดเมนูนำทาง"
               >
-                {autoSyncState === 'syncing' ? (
-                  <RefreshCw className="w-4 h-4 animate-spin text-blue-500" />
-                ) : (
-                  <>
-                    <Cloud className="w-4 h-4" />
-                    {autoSyncState === 'synced' && (
-                      <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    )}
-                  </>
-                )}
+                <Menu className="w-5 h-5" />
               </button>
+              <button
+                type="button"
+                onClick={() => handleNavClick(isLoggedInAdmin && !isAdminManagingOther ? 'admin' : 'dashboard')}
+                className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer group"
+              >
+                <div
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-active:scale-95 ${activeFestivalTheme.brandIcon}`}
+                >
+                  <Wallet className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h1 className="text-sm font-semibold tracking-tight truncate leading-tight">
+                    {OWNER_NAME}
+                  </h1>
+                  {isFestivalStyled && (
+                    <p className={`text-[10px] font-medium truncate leading-tight ${textMuted}`}>
+                      {activeFestivalTheme.emoji} {activeFestivalTheme.shortName}
+                    </p>
+                  )}
+                </div>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isLoggedInAdmin && (
+                <button
+                  type="button"
+                  onClick={() => pullFromBuiltInCloud(true)}
+                  disabled={autoSyncState === 'syncing'}
+                  className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                    autoSyncState === 'synced'
+                      ? darkMode
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : bgSubtle
+                  }`}
+                  aria-label="ซิงค์ข้อมูล"
+                  title="ซิงค์ข้อมูล"
+                >
+                  {autoSyncState === 'syncing' ? (
+                    <RefreshCw className="w-4 h-4 animate-spin text-blue-500" />
+                  ) : (
+                    <>
+                      <Cloud className="w-4 h-4" />
+                      {autoSyncState === 'synced' && (
+                        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      )}
+                    </>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowDebtModal(true)}
@@ -4553,109 +4886,6 @@ export default function App() {
                 <Plus className="w-3.5 h-3.5" />
                 <span>บันทึกหนี้</span>
               </button>
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowMobileMoreMenu((v) => !v)}
-                  className={`relative w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                  aria-label="เมนูเพิ่มเติม"
-                >
-                  <MoreHorizontal className="w-4 h-4" />
-                  {trashItems.length > 0 && (
-                    <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-rose-500" />
-                  )}
-                </button>
-                {showMobileMoreMenu && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setShowMobileMoreMenu(false)}
-                    />
-                    <div
-                      className={`absolute right-0 mt-2 w-48 rounded-2xl border shadow-xl p-1.5 z-50 space-y-0.5 anim-dropdown ${bgCard}`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMobileMoreMenu(false);
-                          setShowOwnerQrModal(true);
-                        }}
-                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer ${
-                          darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                        }`}
-                      >
-                        <QrCode className="w-4 h-4 text-slate-500" />
-                        <span>{ownerQrImage ? 'QR รับเงินของฉัน' : 'ใส่ QR เจ้าของระบบ'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMobileMoreMenu(false);
-                          setShowAccountsModal(true);
-                        }}
-                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer ${
-                          darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                        }`}
-                      >
-                        <CreditCard className="w-4 h-4 text-slate-500" />
-                        <span>สมุดเลขบัญชี</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMobileMoreMenu(false);
-                          setTrashItems((prev) => pruneExpiredTrash(prev));
-                          setShowTrashModal(true);
-                        }}
-                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2 cursor-pointer ${
-                          darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Trash2 className="w-4 h-4 text-slate-500" />
-                          <span>ถังขยะ</span>
-                        </span>
-                        {trashItems.length > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold leading-none tabular-nums">
-                            {trashItems.length}
-                          </span>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMobileMoreMenu(false);
-                          setDarkMode((d) => !d);
-                        }}
-                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2.5 cursor-pointer ${
-                          darkMode ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                        }`}
-                      >
-                        {darkMode ? (
-                          <Sun className="w-4 h-4 text-slate-400" />
-                        ) : (
-                          <Moon className="w-4 h-4 text-slate-500" />
-                        )}
-                        <span>{darkMode ? 'โหมดสว่าง' : 'โหมดมืด'}</span>
-                      </button>
-                      <div className={`my-1 border-t ${darkMode ? 'border-slate-800' : 'border-slate-200'}`} />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowMobileMoreMenu(false);
-                          lockVault();
-                        }}
-                        className={`w-full px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 dark:text-rose-400 flex items-center gap-2.5 cursor-pointer ${
-                          darkMode ? 'hover:bg-rose-500/10' : 'hover:bg-rose-50'
-                        }`}
-                      >
-                        <Lock className="w-4 h-4" />
-                        <span>ล็อก / ออกจากระบบ</span>
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
             </div>
           </div>
         </header>
@@ -4692,6 +4922,34 @@ export default function App() {
                   ? 'ปล่อยเพื่อรีเฟรชหน้าทั้งหมด'
                   : 'ดึงลงอีกนิดเพื่อรีเฟรช'}
               </span>
+            </div>
+          </div>
+        )}
+
+        {/* Admin Impersonation Banner */}
+        {isAdminManagingOther && (
+          <div className="w-full max-w-5xl lg:max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-3">
+            <div className="rounded-2xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-300 shrink-0" />
+                <p className="text-xs sm:text-sm font-semibold truncate">
+                  โหมดแอดมิน: กำลังดูและแก้ไขข้อมูลของ &ldquo;{OWNER_NAME}&rdquo; (@
+                  {activeOwnerObj.username || activeOwnerId})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPerson(null);
+                  setSettingsSection(null);
+                  setAdminManagingOwnerId(null);
+                  setActiveTab('admin');
+                }}
+                className="min-h-[32px] px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>กลับหน้าภาพรวมแอดมิน</span>
+              </button>
             </div>
           </div>
         )}
@@ -4883,6 +5141,20 @@ export default function App() {
                   </section>
                 )}
               </div>
+
+              {/* Overview Summary Chart with Person/Total Dropdown */}
+              <DashboardChart
+                transactions={transactions}
+                peopleList={ledgerSummary.peopleList}
+                darkMode={darkMode}
+                bgCard={bgCard}
+                bgSubtle={bgSubtle}
+                textMuted={textMuted}
+                inputCls={inputCls}
+                formatMoney={formatMoney}
+                receivableText={receivableText}
+                payableText={payableText}
+              />
 
               {/* Full-Width People Balance Table (PC) & Immediate List (Mobile) + Recent Activity */}
               <section className={`rounded-[22px] border p-4 sm:p-5 anim-stagger-1 ${bgCard}`}>
@@ -5186,7 +5458,109 @@ export default function App() {
             {activePersonObj ? (
               /* Person Detail View */
               <div className="space-y-4 anim-view">
-                <div className="flex items-center justify-between gap-3">
+                {/* Mobile-only Organized Person Detail Top Toolbar (< 1024px) */}
+                <div className="lg:hidden space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPerson(null)}
+                      className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${bgCard}`}
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span>กลับไปรายชื่อ</span>
+                    </button>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePinPerson(activePersonObj)}
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                          activePersonObj.pinned
+                            ? darkMode
+                              ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                              : 'bg-amber-50 border-amber-300 text-amber-700'
+                            : bgCard
+                        }`}
+                        aria-label={activePersonObj.pinned ? 'เลิกปักหมุด' : 'ปักหมุด'}
+                        title={activePersonObj.pinned ? 'เลิกปักหมุด' : 'ปักหมุดรายชื่อไว้บนสุด'}
+                      >
+                        <Pin className={`w-4 h-4 ${activePersonObj.pinned ? 'fill-current' : ''}`} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditPersonModal(activePersonObj, false)}
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${bgCard}`}
+                        aria-label="แก้ไขรายชื่อ"
+                        title="แก้ไขรายชื่อ"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletePersonTarget(activePersonObj)}
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                          darkMode
+                            ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                            : 'bg-rose-50 border-rose-200 text-rose-600'
+                        }`}
+                        aria-label="ลบรายชื่อ"
+                        title="ลบรายชื่อและประวัติหนี้ทั้งหมดของคนนี้"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openEditPersonModal(activePersonObj, true)}
+                    className={`w-full min-h-[38px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      activePersonObj.earliestDue
+                        ? activePersonObj.earliestDue < todayIso
+                          ? darkMode
+                            ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                            : 'bg-rose-50 border-rose-200 text-rose-700'
+                          : darkMode
+                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                          : 'bg-amber-50 border-amber-200 text-amber-700'
+                        : bgCard
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {activePersonObj.earliestDue
+                        ? `ครบกำหนด ${formatThaiDateLabel(activePersonObj.earliestDue)}`
+                        : 'เพิ่มวันครบชำระ'}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={personSheetMonth}
+                      onChange={(e) => setPersonSheetMonth(e.target.value)}
+                      aria-label="เลือกเดือนย้อนหลังสูงสุด 1 ปี"
+                      className={`flex-1 min-w-0 min-h-[38px] px-3 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${bgCard}`}
+                    >
+                      <option value="all">ทุกเดือน (1 ปีล่าสุด)</option>
+                      {last12MonthOptions.map((m) => (
+                        <option key={m.key} value={m.key}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleExportPersonSheet(activePersonObj, personSheetMonth)}
+                      className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${btnPrimary}`}
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>สร้างชีต</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Desktop Single-Row Person Detail Top Toolbar (>= 1024px) */}
+                <div className="hidden lg:flex items-center justify-between gap-3">
                   <button
                     type="button"
                     onClick={() => setSelectedPerson(null)}
@@ -6707,6 +7081,38 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
         )}
 
         {/* ========================== */}
+        {/* TAB: ADMIN CONSOLE         */}
+        {/* ========================== */}
+        {activeTab === 'admin' && isLoggedInAdmin && (
+          <AdminPanel
+            adminUser={loggedInOwnerObj}
+            adminPassword={loggedInPassword || loggedInOwnerObj.password || loggedInOwnerObj.pin || ''}
+            owners={owners}
+            onRefreshOwners={(nextList) => saveOwnersList(ensureBuiltInOwners(nextList))}
+            onManageUserLedger={(user) => {
+              setSelectedPerson(null);
+              setSettingsSection(null);
+              setAdminManagingOwnerId(user.id === loggedInOwnerId ? null : user.id);
+              setActiveTab('dashboard');
+              showToastMessage(`กำลังดูข้อมูลของ "${user.name}"`, 'success');
+            }}
+            darkMode={darkMode}
+            bgCard={bgCard}
+            bgSubtle={bgSubtle}
+            textMuted={textMuted}
+            inputCls={inputCls}
+            btnPrimary={btnPrimary}
+            pillActive={pillActive}
+            formatMoney={formatMoney}
+            formatThaiDateLabel={formatThaiDateLabel}
+            showToastMessage={showToastMessage}
+            receivableText={receivableText}
+            payableText={payableText}
+            getStorageKeyForOwner={getStorageKeyForOwner}
+          />
+        )}
+
+        {/* ========================== */}
         {/* TAB 4: GROUPED HISTORY     */}
         {/* ========================== */}
         {activeTab === 'history' && (
@@ -6893,98 +7299,214 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
         {activeTab === 'sync' && (
           <div key={`tab-sync-${settingsSection || 'root'}`} className="space-y-4 max-w-4xl anim-view">
             {!settingsSection ? (
-              /* Main Settings Grouped List (iOS / Linear style) */
-              <div
-                className={`rounded-[22px] border overflow-hidden divide-y ${bgCard} ${
-                  darkMode ? 'divide-slate-800/80' : 'divide-slate-200/80'
-                }`}
-              >
+              /* Categorized Settings Menu (Personal -> Account -> Admin-Only -> Logout) */
+              <div className="space-y-5">
                 {[
                   {
-                    id: 'security',
-                    icon: KeyRound,
-                    title: 'บัญชีและความปลอดภัย',
-                    subtitle: 'Username, อีเมล, เปลี่ยนรหัสผ่าน และล้างข้อมูล',
-                    badge: OWNER_NAME,
+                    groupTitle: 'ข้อมูลบุคคล',
+                    items: [
+                      {
+                        id: 'security',
+                        icon: KeyRound,
+                        title: 'บัญชีและความปลอดภัย',
+                        subtitle: 'Username, อีเมล, เบอร์โทร, เปลี่ยนรหัสผ่าน และล้างข้อมูล',
+                        badge: OWNER_NAME,
+                        onClick: () => setSettingsSection('security'),
+                      },
+                      {
+                        id: 'darkmode',
+                        icon: darkMode ? Sun : Moon,
+                        title: 'โหมดการแสดงผล',
+                        subtitle: 'สลับธีมสีหน้าจอระหว่างโหมดสว่างและโหมดมืด',
+                        badge: darkMode ? 'โหมดมืด' : 'โหมดสว่าง',
+                        onClick: () => setDarkMode((d) => !d),
+                      },
+                      {
+                        id: 'theme',
+                        icon: Sparkles,
+                        title: 'ธีมเทศกาลปฏิทินไทย',
+                        subtitle: 'เปลี่ยนธีมอัตโนมัติตามวันเทศกาล (±3 วัน)',
+                        badge:
+                          festivalOverride === 'auto'
+                            ? `อัตโนมัติ · ${activeFestivalTheme.shortName}`
+                            : activeFestivalTheme.shortName,
+                        onClick: () => setSettingsSection('theme'),
+                      },
+                    ],
                   },
                   {
-                    id: 'theme',
-                    icon: Sparkles,
-                    title: 'ธีมเทศกาลปฏิทินไทย',
-                    subtitle: 'เปลี่ยนธีมอัตโนมัติตามวันเทศกาล (±3 วัน)',
-                    badge:
-                      festivalOverride === 'auto'
-                        ? `อัตโนมัติ · ${activeFestivalTheme.shortName}`
-                        : activeFestivalTheme.shortName,
+                    groupTitle: 'ข้อมูลบัญชีและการรับเงิน',
+                    items: [
+                      {
+                        id: 'owner_qr',
+                        icon: QrCode,
+                        title: 'QR รับเงินของฉัน',
+                        subtitle: 'อัปโหลดหรือดู QR Code สำหรับรับโอนเงิน',
+                        badge: ownerQrImage ? 'บันทึกแล้ว' : 'ยังไม่ใส่',
+                        onClick: () => setShowOwnerQrModal(true),
+                      },
+                      {
+                        id: 'accounts',
+                        icon: CreditCard,
+                        title: 'สมุดเลขบัญชีธนาคาร',
+                        subtitle: 'จัดการและคัดลอกเลขบัญชีธนาคารที่ใช้ประจำ',
+                        badge: `${savedAccounts.length} บัญชี`,
+                        onClick: () => setShowAccountsModal(true),
+                      },
+                      {
+                        id: 'trash',
+                        icon: Trash2,
+                        title: 'ถังขยะ',
+                        subtitle: 'กู้คืนรายการหรือรายชื่อที่ลบ (เก็บไว้ 15 วัน)',
+                        badge: `${trashItems.length} รายการ`,
+                        alertBadge: trashItems.length > 0,
+                        onClick: () => {
+                          setTrashItems((prev) => pruneExpiredTrash(prev));
+                          setShowTrashModal(true);
+                        },
+                      },
+                      {
+                        id: 'api',
+                        icon: ScanLine,
+                        title: 'ตรวจสลิปกับธนาคาร',
+                        subtitle: 'เชื่อมต่อ SlipOK หรือ EasySlip',
+                        badge: slipApiKey || slipApiUrl ? 'ตั้งค่าแล้ว' : 'ยังไม่ตั้งค่า',
+                        onClick: () => setSettingsSection('api'),
+                      },
+                    ],
                   },
-                  {
-                    id: 'api',
-                    icon: QrCode,
-                    title: 'ตรวจสลิปกับธนาคาร',
-                    subtitle: 'เชื่อมต่อ SlipOK หรือ EasySlip',
-                    badge: slipApiKey || slipApiUrl ? 'ตั้งค่าแล้ว' : 'ยังไม่ตั้งค่า',
-                  },
-                  {
-                    id: 'sync',
-                    icon: Cloud,
-                    title: 'ซิงค์และสำรองข้อมูล',
-                    subtitle: 'ซิงค์มือถือ ↔ คอม และไฟล์สำรอง JSON',
-                    badge: autoSyncState === 'synced' || cloudUrl ? 'ซิงค์อัตโนมัติ' : 'พร้อมซิงค์',
-                  },
-                  {
-                    id: 'line',
-                    icon: MessageCircle,
-                    title: 'LINE MINI App & แจ้งเตือน',
-                    subtitle: 'สแกนสลิปใน LINE และแจ้งเตือนเข้าแชท',
-                    badge:
-                      lineChannelToken && lineTargetId
-                        ? 'พร้อมแจ้งเตือน'
-                        : lineLiffId
-                        ? 'ตั้งค่า LIFF แล้ว'
-                        : 'ยังไม่ตั้งค่า',
-                  },
-                  {
-                    id: 'pwa',
-                    icon: Smartphone,
-                    title: 'ติดตั้งบนหน้าจอโฮม',
-                    subtitle: 'เพิ่มไอคอนแอปบนมือถือและคอม',
-                    badge: isStandalonePwa ? 'โหมดแอป' : 'พร้อมติดตั้ง',
-                  },
-                ].map((cat) => {
-                  const Icon = cat.icon;
-                  return (
+                  ...(isLoggedInAdmin
+                    ? [
+                        {
+                          groupTitle: 'ระบบและการเชื่อมต่อ (สำหรับแอดมิน)',
+                          items: [
+                            {
+                              id: 'admin_console',
+                              icon: ShieldCheck,
+                              title: 'จัดการผู้ใช้ทั้งหมด (Admin)',
+                              subtitle: 'ดูภาพรวมและแก้ไขข้อมูลทุก User ในระบบ',
+                              badge: `${owners.length} บัญชี`,
+                              onClick: () => setActiveTab('admin'),
+                            },
+                            {
+                              id: 'sync',
+                              icon: Cloud,
+                              title: 'ซิงค์และสำรองข้อมูล',
+                              subtitle: 'ซิงค์มือถือ ↔ คอม และไฟล์สำรอง JSON',
+                              badge:
+                                autoSyncState === 'synced' || cloudUrl
+                                  ? 'ซิงค์อัตโนมัติ'
+                                  : 'พร้อมซิงค์',
+                              onClick: () => setSettingsSection('sync'),
+                            },
+                            {
+                              id: 'line',
+                              icon: MessageCircle,
+                              title: 'LINE MINI App & แจ้งเตือน',
+                              subtitle: 'สแกนสลิปใน LINE และแจ้งเตือนเข้าแชท',
+                              badge:
+                                lineChannelToken && lineTargetId
+                                  ? 'พร้อมแจ้งเตือน'
+                                  : lineLiffId
+                                  ? 'ตั้งค่า LIFF แล้ว'
+                                  : 'ยังไม่ตั้งค่า',
+                              onClick: () => setSettingsSection('line'),
+                            },
+                          ],
+                        },
+                      ]
+                    : []),
+                ].map((group) => (
+                  <div key={group.groupTitle} className="space-y-2">
+                    <h2 className={`px-1 text-xs font-semibold tracking-wide ${textMuted}`}>
+                      {group.groupTitle}
+                    </h2>
+                    <div
+                      className={`rounded-[22px] border overflow-hidden divide-y ${bgCard} ${
+                        darkMode ? 'divide-slate-800/80' : 'divide-slate-200/80'
+                      }`}
+                    >
+                      {group.items.map((cat) => {
+                        const Icon = cat.icon;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={cat.onClick}
+                            className={`w-full px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group ${
+                              darkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50/90'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3.5 min-w-0">
+                              <div
+                                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${bgSubtle}`}
+                              >
+                                <Icon className="w-4 h-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold truncate">{cat.title}</p>
+                                <p className={`text-xs mt-0.5 truncate ${textMuted}`}>
+                                  {cat.subtitle}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span
+                                className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border max-w-[130px] truncate ${
+                                  cat.alertBadge
+                                    ? 'bg-rose-500/15 border-rose-500/35 text-rose-600 dark:text-rose-300 font-semibold'
+                                    : bgSubtle
+                                }`}
+                              >
+                                {cat.badge}
+                              </span>
+                              <ChevronRight
+                                className={`w-4 h-4 transition-transform group-hover:translate-x-0.5 ${textMuted}`}
+                              />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+
+                {/* Final Section at Bottom: ออกจากระบบ */}
+                <div className="space-y-2 pt-1">
+                  <h2 className={`px-1 text-xs font-semibold tracking-wide ${textMuted}`}>
+                    การเข้าใช้งาน
+                  </h2>
+                  <div className={`rounded-[22px] border overflow-hidden ${bgCard}`}>
                     <button
-                      key={cat.id}
                       type="button"
-                      onClick={() => setSettingsSection(cat.id)}
-                      className={`w-full px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group ${
-                        darkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50/90'
+                      onClick={lockVault}
+                      className={`w-full px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                        darkMode ? 'hover:bg-rose-500/10' : 'hover:bg-rose-50/80'
                       }`}
                     >
                       <div className="flex items-center gap-3.5 min-w-0">
                         <div
-                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${bgSubtle}`}
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                            darkMode
+                              ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                              : 'bg-rose-50 border-rose-200 text-rose-600'
+                          }`}
                         >
-                          <Icon className="w-4 h-4" />
+                          <LogOut className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold truncate">{cat.title}</p>
-                          <p className={`text-xs mt-0.5 truncate ${textMuted}`}>{cat.subtitle}</p>
+                          <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">
+                            ออกจากระบบ
+                          </p>
+                          <p className={`text-xs mt-0.5 truncate ${textMuted}`}>
+                            ออกจากบัญชี {OWNER_NAME} และกลับไปหน้าเข้าสู่ระบบ
+                          </p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span
-                          className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border max-w-[130px] truncate ${bgSubtle}`}
-                        >
-                          {cat.badge}
-                        </span>
-                        <ChevronRight
-                          className={`w-4 h-4 transition-transform group-hover:translate-x-0.5 ${textMuted}`}
-                        />
-                      </div>
+                      <ChevronRight className="w-4 h-4 text-rose-500 shrink-0" />
                     </button>
-                  );
-                })}
+                  </div>
+                </div>
               </div>
             ) : (
               /* Sub-Setting Detail View */
@@ -6998,7 +7520,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                   <span>กลับไปหมวดหมู่ตั้งค่า</span>
                 </button>
 
-                {settingsSection === 'line' && (
+                {isLoggedInAdmin && settingsSection === 'line' && (
                   <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 max-w-2xl ${bgCard}`}>
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
@@ -7316,7 +7838,7 @@ slipApiProvider === p.id ? pillActive : textMuted
                   </section>
                 )}
 
-                {settingsSection === 'sync' && (
+                {isLoggedInAdmin && settingsSection === 'sync' && (
                   <section className={`rounded-[26px] border p-5 sm:p-6 space-y-4 ${bgCard}`}>
                     <div className="flex items-center gap-2.5">
                       <div
@@ -7471,51 +7993,6 @@ slipApiProvider === p.id ? pillActive : textMuted
                   </section>
                 )}
 
-                {settingsSection === 'pwa' && (
-                  <section className={`rounded-[26px] border p-5 sm:p-6 space-y-4 ${bgCard}`}>
-                    <div className="flex items-start gap-3">
-                      <div
-                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${bgSubtle}`}
-                      >
-                        <Smartphone className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h2 className="text-sm font-semibold">เพิ่มเป็นไอคอนบนหน้าจอโฮม (PWA)</h2>
-                          {isStandalonePwa && (
-                            <span
-                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${bgSubtle}`}
-                            >
-                              เปิดในโหมดแอปแล้ว
-                            </span>
-                          )}
-                        </div>
-                        <p className={`text-xs mt-1 leading-relaxed ${textMuted}`}>
-                          เปิดใช้งานเต็มจอเหมือนแอปจริงโดยไม่มีแถบ URL และอัปเดตอัตโนมัติทุกครั้งที่มีเวอร์ชันใหม่
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className={`rounded-2xl border p-4 space-y-2 text-xs ${bgSubtle}`}>
-                      <p className="font-semibold">วิธีเพิ่มบน iPhone / iPad (Safari)</p>
-                      <p className={textMuted}>
-                        1. เปิดลิงก์เว็บด้วย Safari -&gt; 2. แตะปุ่ม แชร์ ด้านล่าง -&gt; 3. เลือก เพิ่มไปยังหน้าจอโฮม
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleInstallPwa}
-                      className={`w-full min-h-[44px] px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${btnPrimary}`}
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>
-                        {deferredInstallPrompt ? 'ติดตั้งลงหน้าจอโฮมทันที' : 'ตรวจสอบวิธีเพิ่มลงหน้าจอโฮม'}
-                      </span>
-                    </button>
-                  </section>
-                )}
-
                 {settingsSection === 'theme' && (
                   <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 ${bgCard}`}>
                     <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -7649,53 +8126,30 @@ slipApiProvider === p.id ? pillActive : textMuted
 
                 {settingsSection === 'security' && (
                   <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 ${bgCard}`}>
-                    {/* Multi-Owner Switcher & Add New Owner */}
-                    <div className={`rounded-2xl border p-4 space-y-3 ${bgSubtle}`}>
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                    {isLoggedInAdmin && (
+                      <div className={`rounded-2xl border p-4 flex items-center justify-between gap-3 flex-wrap ${bgSubtle}`}>
                         <div>
-                          <p className="text-xs font-semibold">
-                            เจ้าของระบบทั้งหมด ({owners.length} บัญชี — แยกข้อมูลอิสระ)
+                          <p className="text-xs font-semibold flex items-center gap-1.5">
+                            <ShieldCheck className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
+                            <span>จัดการผู้ใช้ทั้งหมด ({owners.length} บัญชี — แยกข้อมูลอิสระ)</span>
                           </p>
                           <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                            กำลังใช้งานในชื่อ <span className="font-semibold">{OWNER_NAME}</span> · กดชื่ออื่นเพื่อสลับและล็อกอิน
+                            กำลังดูบัญชี <span className="font-semibold">{OWNER_NAME}</span> · เพิ่ม แก้ไข หรือดูข้อมูลทุก User ได้ที่หน้าผู้ดูแลระบบ
                           </p>
                         </div>
                         <button
                           type="button"
                           onClick={() => {
-                            lockVault();
-                            setAuthView('register');
+                            setSettingsSection(null);
+                            setActiveTab('admin');
                           }}
-                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                          className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>เพิ่มเจ้าของใหม่</span>
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>เปิดหน้าจัดการผู้ใช้ทั้งหมด (Admin)</span>
                         </button>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {owners.map((ow) => {
-                          const isCurrent = ow.id === activeOwnerId;
-                          return (
-                            <button
-                              key={ow.id}
-                              type="button"
-                              onClick={() => {
-                                if (isCurrent) return;
-                                setActiveOwnerId(ow.id);
-                                lockVault();
-                              }}
-                              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                                isCurrent ? pillActive : bgCard
-                              }`}
-                            >
-                              <User className="w-3.5 h-3.5" />
-                              <span>{ow.name}</span>
-                              {isCurrent && <span className="text-[10px] opacity-80">(ใช้งานอยู่)</span>}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    )}
 
                     {/* Owner Account Profile (Username / Email / Phone) */}
                     <div
@@ -7861,50 +8315,137 @@ slipApiProvider === p.id ? pillActive : textMuted
       </div>
 
       {/* ========================================= */}
-      {/* MOBILE FLOATING NOTCH NAV (< 1024px ONLY) */}
+      {/* MOBILE SLIDE-OUT DRAWER (< 1024px ONLY)   */}
       {/* ========================================= */}
-      <nav
-        aria-label="แถบนำทางหลัก"
-        className="lg:hidden fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,470px)]"
+      <div
+        aria-hidden={!mobileDrawerOpen}
+        className={`lg:hidden fixed inset-0 z-50 transition-opacity duration-250 ${
+          mobileDrawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
       >
+        {/* Outside Backdrop: tapping outside drawer slides it back out to the current page */}
         <div
-          className={`relative p-1.5 rounded-[28px] border shadow-[0_18px_40px_-12px_rgba(15,23,42,0.55)] backdrop-blur-2xl ${
+          onClick={() => setMobileDrawerOpen(false)}
+          className="absolute inset-0 bg-slate-950/60 backdrop-blur-[2px]"
+        />
+
+        {/* Slide-Out Left Panel */}
+        <aside
+          aria-label="เมนูนำทางมือถือ"
+          style={{
+            paddingTop: 'env(safe-area-inset-top, 0px)',
+            paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          }}
+          className={`relative h-full w-[280px] max-w-[82vw] flex flex-col border-r shadow-2xl transition-transform duration-300 ease-out ${
+            mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'
+          } ${
             darkMode
-              ? 'bg-[#0F172A]/95 border-slate-700/60 ring-1 ring-inset ring-white/10'
-              : 'bg-[#0F172A]/95 border-slate-700/40 ring-1 ring-inset ring-white/10'
+              ? 'bg-[#0F172A] border-slate-800 text-slate-100'
+              : 'bg-white border-slate-200 text-slate-900'
           }`}
         >
-          <div className="relative grid grid-cols-6 items-center">
-            {/* Gliding Notch Pill */}
-            <div
-              className="absolute top-0 bottom-0 left-0 w-1/6 p-0.5 pointer-events-none notch-pill"
-              style={{ transform: `translateX(${Math.max(0, activeNavIndex) * 100}%)` }}
-            >
-              <div className={`w-full h-full rounded-[22px] ${activeFestivalTheme.notchPill}`} />
+          {/* Drawer Header */}
+          <div
+            className={`h-16 px-4 border-b flex items-center justify-between gap-2 shrink-0 ${
+              darkMode ? 'border-slate-800/90' : 'border-slate-200/80'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${activeFestivalTheme.brandIcon}`}
+              >
+                <Wallet className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold tracking-tight truncate">{OWNER_NAME}</p>
+                <p className={`text-[10px] font-medium truncate ${textMuted}`}>
+                  {isLoggedInAdmin ? 'โหมดผู้ดูแลระบบ (Admin)' : 'เลือกเมนูใช้งาน'}
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(false)}
+              className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer ${bgSubtle}`}
+              aria-label="ปิดแถบเมนู"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
+          {/* Drawer Navigation Items */}
+          <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const badgeCount =
+                item.id === 'people'
+                  ? ledgerSummary.peopleList.length
+                  : item.id === 'history'
+                  ? transactions.length
+                  : 0;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => handleNavClick(item.id)}
-                  className={`relative z-10 min-h-[52px] rounded-[22px] flex flex-col items-center justify-center gap-1 transition-colors duration-150 cursor-pointer ${
-                    isActive ? 'text-white' : 'text-slate-400 hover:text-white'
+                  onClick={() => {
+                    handleNavClick(item.id);
+                    setMobileDrawerOpen(false);
+                  }}
+                  className={`w-full min-h-[44px] px-3.5 rounded-xl text-sm font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    isActive
+                      ? activeFestivalTheme.sidebarActive
+                      : darkMode
+                      ? 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+                      : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100/80'
                   }`}
                 >
-                  <Icon className="w-[17px] h-[17px]" strokeWidth={isActive ? 2.25 : 1.85} />
-                  <span className="text-[9.5px] font-semibold leading-none tracking-tight truncate max-w-full px-0.5">
-                    {item.mobileLabel || item.label}
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" strokeWidth={isActive ? 2.25 : 1.9} />
+                    <span className="truncate">{item.label}</span>
                   </span>
+                  {badgeCount > 0 && (
+                    <span
+                      className={`text-[10px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : darkMode
+                          ? 'bg-slate-800 text-slate-300'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {badgeCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
+          </nav>
+
+          {/* Drawer Footer */}
+          <div
+            className={`p-3.5 border-t shrink-0 ${
+              darkMode ? 'border-slate-800/90' : 'border-slate-200/80'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setMobileDrawerOpen(false);
+                lockVault();
+              }}
+              className={`w-full min-h-[42px] px-3 rounded-xl border text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center justify-center gap-2 cursor-pointer ${
+                darkMode
+                  ? 'bg-rose-500/10 border-rose-500/25 hover:bg-rose-500/20'
+                  : 'bg-rose-50/80 border-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              <LogOut className="w-4 h-4" />
+              <span>ออกจากระบบ</span>
+            </button>
           </div>
-        </div>
-      </nav>
+        </aside>
+      </div>
 
       {/* ========================== */}
       {/* MODAL: MANUAL DEBT         */}

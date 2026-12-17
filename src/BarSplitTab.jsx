@@ -16,14 +16,75 @@ import {
   Receipt,
   Check,
   UserPlus,
+  Download,
+  Share2,
+  FileText,
+  Loader2,
+  Gift,
 } from 'lucide-react';
+import { generatePaymentQrCardPng, exportBarSplitPdf } from './barSplitExport';
 
 export const BAR_CATEGORIES = [
-  { id: 'liquor', label: 'ค่าเหล้า', dot: 'bg-amber-500', badgeLight: 'bg-amber-50 text-amber-800 border-amber-200', badgeDark: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
-  { id: 'mixer', label: 'มิกเซอร์', dot: 'bg-sky-500', badgeLight: 'bg-sky-50 text-sky-800 border-sky-200', badgeDark: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
-  { id: 'beer', label: 'เบียร์', dot: 'bg-yellow-500', badgeLight: 'bg-yellow-50 text-yellow-800 border-yellow-200', badgeDark: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30' },
-  { id: 'cocktail', label: 'ค็อกเทล', dot: 'bg-rose-500', badgeLight: 'bg-rose-50 text-rose-800 border-rose-200', badgeDark: 'bg-rose-500/15 text-rose-300 border-rose-500/30' },
+  {
+    id: 'liquor',
+    label: 'ค่าเหล้า',
+    unit: 'ขวด',
+    dot: 'bg-amber-500',
+    badgeLight: 'bg-amber-50 text-amber-800 border-amber-200',
+    badgeDark: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  },
+  {
+    id: 'mixer',
+    label: 'มิกเซอร์',
+    unit: 'ขวด',
+    dot: 'bg-sky-500',
+    badgeLight: 'bg-sky-50 text-sky-800 border-sky-200',
+    badgeDark: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+  },
+  {
+    id: 'beer',
+    label: 'เบียร์',
+    unit: 'ขวด',
+    dot: 'bg-yellow-500',
+    badgeLight: 'bg-yellow-50 text-yellow-800 border-yellow-200',
+    badgeDark: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30',
+  },
+  {
+    id: 'cocktail',
+    label: 'ค็อกเทล',
+    unit: 'แก้ว',
+    dot: 'bg-rose-500',
+    badgeLight: 'bg-rose-50 text-rose-800 border-rose-200',
+    badgeDark: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+  },
+  {
+    id: 'bucket',
+    label: 'บัคเก็ต',
+    unit: 'บัคเก็ต',
+    dot: 'bg-purple-500',
+    badgeLight: 'bg-purple-50 text-purple-800 border-purple-200',
+    badgeDark: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
+  },
+  {
+    id: 'other',
+    label: 'อื่นๆ (ระบุ)',
+    unit: 'รายการ',
+    dot: 'bg-teal-500',
+    badgeLight: 'bg-teal-50 text-teal-800 border-teal-200',
+    badgeDark: 'bg-teal-500/15 text-teal-300 border-teal-500/30',
+  },
 ];
+
+export function getCategoryMeta(catId) {
+  return BAR_CATEGORIES.find((c) => c.id === catId) || BAR_CATEGORIES[0];
+}
+
+export function getItemCategoryDisplay(item) {
+  if (item?.category === 'other') {
+    return String(item.customCategory || '').trim() || 'อื่นๆ';
+  }
+  return getCategoryMeta(item?.category).label;
+}
 
 export function compressImageToDataUrl(file, maxSize = 900, quality = 0.72) {
   return new Promise((resolve, reject) => {
@@ -77,18 +138,43 @@ function getItemTotal(item) {
   return getItemUnitPrice(item) * getItemQty(item);
 }
 
+function wouldCreateTreatCycle(members, targetId, sponsorId) {
+  if (!sponsorId || !targetId) return false;
+  if (sponsorId === targetId) return true;
+  const byId = {};
+  (members || []).forEach((m) => {
+    byId[m.id] = m;
+  });
+  let curr = sponsorId;
+  const visited = new Set([targetId]);
+  while (curr && byId[curr]) {
+    if (visited.has(curr)) return true;
+    visited.add(curr);
+    curr = byId[curr].treatedBy || '';
+  }
+  return false;
+}
+
 function getGroupCalculations(group) {
   const members = Array.isArray(group.members) ? group.members : [];
   const memberIds = members.map((m) => m.id);
-  const byCat = { liquor: 0, mixer: 0, beer: 0, cocktail: 0 };
+  const byCat = { liquor: 0, mixer: 0, beer: 0, cocktail: 0, bucket: 0, other: 0 };
+  const otherSubTotals = {};
 
   const perMemberMap = {};
   members.forEach((m) => {
     perMemberMap[m.id] = {
       id: m.id,
       name: m.name,
+      paid: Boolean(m.paid),
+      treatedBy: m.treatedBy || '',
+      ownTotal: 0,
+      treatingList: [], // { memberId, memberName, amount, drinks }
+      treatingTotal: 0,
+      treatedById: '',
+      treatedByName: '',
       total: 0,
-      drinks: [], // { label, category, qty, share }
+      drinks: [], // { id, category, customCategory, label, qty, share, sharedBy }
     };
   });
 
@@ -101,18 +187,25 @@ function getGroupCalculations(group) {
       byCat.liquor += total;
     }
 
+    if (it.category === 'other' && total > 0) {
+      const customLabel = String(it.customCategory || '').trim() || 'อื่นๆ';
+      otherSubTotals[customLabel] = (otherSubTotals[customLabel] || 0) + total;
+    }
+
     if (members.length > 0) {
       const validConsumers =
         Array.isArray(it.consumers) && it.consumers.length > 0
           ? it.consumers.filter((cid) => perMemberMap[cid])
           : memberIds;
       const targets = validConsumers.length > 0 ? validConsumers : memberIds;
+      // Headcount division stays unchanged even if someone treats another member
       const share = total / targets.length;
       targets.forEach((cid) => {
-        perMemberMap[cid].total += share;
+        perMemberMap[cid].ownTotal += share;
         perMemberMap[cid].drinks.push({
           id: it.id,
           category: it.category,
+          customCategory: it.customCategory || '',
           label: it.label,
           qty,
           share,
@@ -122,16 +215,99 @@ function getGroupCalculations(group) {
     }
   });
 
-  const total = byCat.liquor + byCat.mixer + byCat.beer + byCat.cocktail;
-  const people = members.length > 0 ? members.length : Math.max(1, Number(group.peopleCount) || 1);
+  // Resolve treat-friend sponsorships (handles chains & guards cycles cleanly)
+  const resolveRootSponsorId = (startMemberId) => {
+    const visited = new Set([startMemberId]);
+    let curr = perMemberMap[startMemberId]?.treatedBy || '';
+    let resolved = '';
+    while (curr && perMemberMap[curr] && !visited.has(curr)) {
+      visited.add(curr);
+      resolved = curr;
+      curr = perMemberMap[curr].treatedBy || '';
+    }
+    return resolved;
+  };
+
+  members.forEach((m) => {
+    const entry = perMemberMap[m.id];
+    const sponsorId = resolveRootSponsorId(m.id);
+    if (sponsorId && perMemberMap[sponsorId]) {
+      entry.treatedById = sponsorId;
+      entry.treatedByName = perMemberMap[sponsorId].name;
+      perMemberMap[sponsorId].treatingList.push({
+        memberId: entry.id,
+        memberName: entry.name,
+        amount: entry.ownTotal,
+        drinks: entry.drinks,
+      });
+      perMemberMap[sponsorId].treatingTotal += entry.ownTotal;
+    }
+  });
+
+  members.forEach((m) => {
+    const entry = perMemberMap[m.id];
+    entry.total = entry.treatedById ? 0 : entry.ownTotal + entry.treatingTotal;
+  });
+
+  const total =
+    byCat.liquor + byCat.mixer + byCat.beer + byCat.cocktail + byCat.bucket + byCat.other;
+  const people =
+    members.length > 0 ? members.length : Math.max(1, Number(group.peopleCount) || 1);
+
+  const activeCategoryBreakdown = [];
+  BAR_CATEGORIES.filter((c) => c.id !== 'other').forEach((cat) => {
+    const amt = byCat[cat.id] || 0;
+    if (amt > 0) {
+      activeCategoryBreakdown.push({
+        key: cat.id,
+        id: cat.id,
+        label: cat.label,
+        dot: cat.dot,
+        total: amt,
+        perPerson: amt / people,
+      });
+    }
+  });
+
+  const otherMeta = getCategoryMeta('other');
+  Object.entries(otherSubTotals).forEach(([customLabel, amt]) => {
+    if (amt > 0) {
+      activeCategoryBreakdown.push({
+        key: `other-${customLabel}`,
+        id: 'other',
+        label: customLabel,
+        dot: otherMeta.dot,
+        total: amt,
+        perPerson: amt / people,
+      });
+    }
+  });
+
+  const perMemberList = members.map((m) => perMemberMap[m.id]);
+  const treatedMembers = perMemberList.filter((m) => Boolean(m.treatedById));
+  const unpaidMembers = perMemberList.filter((m) => !m.treatedById && !m.paid);
+  const paidMembers = perMemberList.filter((m) => !m.treatedById && m.paid);
+  const payingMembersCount = perMemberList.length - treatedMembers.length;
+  const paidCount = paidMembers.length;
+  const paidTotal = paidMembers.reduce((sum, m) => sum + m.total, 0);
+  const unpaidTotal =
+    members.length > 0 ? unpaidMembers.reduce((sum, m) => sum + m.total, 0) : total;
 
   return {
     byCat,
+    activeCategoryBreakdown,
     total,
     people,
     perPerson: total / people,
     members,
-    perMemberList: members.map((m) => perMemberMap[m.id]),
+    perMemberList,
+    treatedMembers,
+    unpaidMembers,
+    paidMembers,
+    payingMembersCount,
+    paidCount,
+    paidTotal,
+    unpaidTotal,
   };
 }
 
@@ -164,21 +340,26 @@ export default function BarSplitTab({
     useOwnerQr: Boolean(ownerQrImage),
   });
 
-  // Member input inside group detail
+  // Member input & treat-friend controls inside group detail
   const [newMemberName, setNewMemberName] = useState('');
+  const [showTreatBar, setShowTreatBar] = useState(false);
+  const [treatForm, setTreatForm] = useState({ sponsorId: '', targetId: '' });
 
   // Add item form inside group detail
   const [itemForm, setItemForm] = useState({
     category: 'liquor',
+    customCategory: '',
     label: '',
     qty: '1',
     unitPrice: '',
     consumers: [], // empty array = everyone in the group
   });
 
-  // QR Viewer ({ group, amountOverride?, memberLabel? }) & Slip Lightbox
+  // QR Viewer ({ group, amountOverride?, memberLabel?, drinks? }) & Slip Lightbox
   const [qrViewerData, setQrViewerData] = useState(null);
   const [viewingSlipImg, setViewingSlipImg] = useState(null);
+  const [isSavingQrCard, setIsSavingQrCard] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const slipUploadRef = useRef(null);
   const payerQrUploadRef = useRef(null);
@@ -210,7 +391,9 @@ export default function BarSplitTab({
 
   const updateGroup = (groupId, updater) => {
     setBarSplits((prev) =>
-      prev.map((g) => (g.id === groupId ? (typeof updater === 'function' ? updater(g) : { ...g, ...updater }) : g))
+      prev.map((g) =>
+        g.id === groupId ? (typeof updater === 'function' ? updater(g) : { ...g, ...updater }) : g
+      )
     );
   };
 
@@ -224,8 +407,11 @@ export default function BarSplitTab({
     const members = rawNames.map((name, idx) => ({
       id: `mem-${Date.now().toString(36)}-${idx}`,
       name,
+      paid: false,
+      treatedBy: '',
     }));
-    const people = members.length > 0 ? members.length : Math.max(1, parseInt(createForm.peopleCount, 10) || 1);
+    const people =
+      members.length > 0 ? members.length : Math.max(1, parseInt(createForm.peopleCount, 10) || 1);
 
     const newGroup = {
       id: `bar-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -276,6 +462,8 @@ export default function BarSplitTab({
         toAdd.push({
           id: `mem-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 4)}`,
           name: n,
+          paid: false,
+          treatedBy: '',
         });
       }
     });
@@ -295,10 +483,61 @@ export default function BarSplitTab({
     setNewMemberName('');
   };
 
+  const handleToggleMemberPaid = (memberId) => {
+    if (!selectedGroup) return;
+    updateGroup(selectedGroup.id, (g) => ({
+      ...g,
+      members: (g.members || []).map((m) =>
+        m.id === memberId ? { ...m, paid: !m.paid } : m
+      ),
+    }));
+  };
+
+  const handleSetMemberTreatedBy = (targetMemberId, sponsorMemberId) => {
+    if (!selectedGroup || !targetMemberId) return;
+    const members = selectedGroup.members || [];
+    const target = members.find((m) => m.id === targetMemberId);
+    if (!target) return;
+
+    const cleanSponsorId = sponsorMemberId || '';
+    if (cleanSponsorId) {
+      if (cleanSponsorId === targetMemberId) return;
+      if (wouldCreateTreatCycle(members, targetMemberId, cleanSponsorId)) {
+        showToastMessage('ไม่สามารถเลี้ยงวนกลับหากันได้', 'error');
+        return;
+      }
+    }
+
+    const sponsor = cleanSponsorId ? members.find((m) => m.id === cleanSponsorId) : null;
+    updateGroup(selectedGroup.id, (g) => ({
+      ...g,
+      members: (g.members || []).map((m) => {
+        if (m.id === targetMemberId) {
+          return { ...m, treatedBy: cleanSponsorId, paid: false };
+        }
+        if (cleanSponsorId && m.id === cleanSponsorId && m.paid) {
+          return { ...m, paid: false };
+        }
+        return m;
+      }),
+    }));
+
+    if (sponsor) {
+      showToastMessage(
+        `${sponsor.name} เลี้ยง ${target.name} แล้ว (ย้ายยอดไปรวมที่ ${sponsor.name} โดยหารจำนวนคนเท่าเดิม)`,
+        'success'
+      );
+    } else {
+      showToastMessage(`ยกเลิกการเลี้ยง ${target.name} แล้ว`, 'neutral');
+    }
+  };
+
   const handleRemoveMember = (memberId) => {
     if (!selectedGroup) return;
     updateGroup(selectedGroup.id, (g) => {
-      const nextMembers = (g.members || []).filter((m) => m.id !== memberId);
+      const nextMembers = (g.members || [])
+        .filter((m) => m.id !== memberId)
+        .map((m) => (m.treatedBy === memberId ? { ...m, treatedBy: '' } : m));
       const nextItems = (g.items || []).map((it) => ({
         ...it,
         consumers: Array.isArray(it.consumers)
@@ -344,7 +583,6 @@ export default function BarSplitTab({
         } else {
           next = [...current, memberId];
         }
-        // If everyone is selected, normalize to [] (everyone)
         const isAll = allIds.length > 0 && allIds.every((id) => next.includes(id));
         return { ...it, consumers: isAll ? [] : next };
       }),
@@ -373,7 +611,17 @@ export default function BarSplitTab({
       showToastMessage('กรุณาระบุราคาที่มากกว่า 0', 'error');
       return;
     }
-    const catMeta = BAR_CATEGORIES.find((c) => c.id === itemForm.category) || BAR_CATEGORIES[0];
+
+    const catMeta = getCategoryMeta(itemForm.category);
+    const customCat =
+      catMeta.id === 'other'
+        ? itemForm.customCategory.trim() || itemForm.label.trim()
+        : '';
+    if (catMeta.id === 'other' && !customCat) {
+      showToastMessage('กรุณาระบุประเภทอื่นๆ (เช่น กับแกล้ม, น้ำแข็ง)', 'error');
+      return;
+    }
+
     const allMemberIds = (selectedGroup.members || []).map((m) => m.id);
     const isAllSelected =
       itemForm.consumers.length === 0 ||
@@ -382,7 +630,8 @@ export default function BarSplitTab({
     const newItem = {
       id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
       category: catMeta.id,
-      label: itemForm.label.trim() || catMeta.label,
+      customCategory: customCat,
+      label: itemForm.label.trim() || (catMeta.id === 'other' ? customCat : catMeta.label),
       qty,
       unitPrice,
       amount: unitPrice * qty,
@@ -393,7 +642,13 @@ export default function BarSplitTab({
       ...g,
       items: [newItem, ...(g.items || [])],
     }));
-    setItemForm((prev) => ({ ...prev, label: '', qty: '1', unitPrice: '' }));
+    setItemForm((prev) => ({
+      ...prev,
+      customCategory: prev.category === 'other' ? '' : prev.customCategory,
+      label: '',
+      qty: '1',
+      unitPrice: '',
+    }));
     showToastMessage(`เพิ่ม ${newItem.label} × ${qty} (฿${formatMoney(newItem.amount)}) แล้ว`, 'success');
   };
 
@@ -450,23 +705,47 @@ export default function BarSplitTab({
       `วันที่: ${formatThaiDateLabel(group.date)}`,
       `จำนวนคน: ${t.people} คน`,
       `------------------------`,
-      `• ค่าเหล้า: ฿${formatMoney(t.byCat.liquor)}`,
-      `• มิกเซอร์: ฿${formatMoney(t.byCat.mixer)}`,
-      `• เบียร์: ฿${formatMoney(t.byCat.beer)}`,
-      `• ค็อกเทล: ฿${formatMoney(t.byCat.cocktail)}`,
-      `รวมทั้งหมด: ฿${formatMoney(t.total)}`,
     ];
 
-    if (t.perMemberList.length > 0) {
-      lines.push(`------------------------`);
-      lines.push(`สรุปยอดแยกรายคน:`);
-      t.perMemberList.forEach((m) => {
-        const drinkText =
-          m.drinks.length > 0
-            ? m.drinks.map((d) => `${d.label}${d.qty > 1 ? `×${d.qty}` : ''}`).join(', ')
-            : 'ไม่มีรายการ';
-        lines.push(`• ${m.name}: ฿${formatMoney(m.total)} (${drinkText})`);
+    if (t.activeCategoryBreakdown.length > 0) {
+      t.activeCategoryBreakdown.forEach((cat) => {
+        lines.push(`• ${cat.label}: ฿${formatMoney(cat.total)}`);
       });
+    }
+    lines.push(`รวมทั้งหมด: ฿${formatMoney(t.total)}`);
+
+    if (t.perMemberList.length > 0) {
+      if (t.unpaidMembers.length > 0) {
+        lines.push(`------------------------`);
+        lines.push(`ยังไม่โอน (${t.unpaidMembers.length} คน · ค้าง ฿${formatMoney(t.unpaidTotal)}):`);
+        t.unpaidMembers.forEach((m) => {
+          const drinkText =
+            m.drinks.length > 0
+              ? m.drinks.map((d) => `${d.label}${d.qty > 1 ? `×${d.qty}` : ''}`).join(', ')
+              : 'ไม่มีรายการ';
+          const treatText =
+            m.treatingList && m.treatingList.length > 0
+              ? ` + เลี้ยง ${m.treatingList.map((tr) => tr.memberName).join(', ')}`
+              : '';
+          lines.push(`• ${m.name}: ฿${formatMoney(m.total)} (${drinkText}${treatText})`);
+        });
+      }
+      if (t.treatedMembers.length > 0) {
+        lines.push(`------------------------`);
+        lines.push(`มีคนเลี้ยงแล้ว (${t.treatedMembers.length} คน):`);
+        t.treatedMembers.forEach((m) => {
+          lines.push(
+            `• ${m.name}: ฿0.00 (${m.treatedByName} เลี้ยงให้ ฿${formatMoney(m.ownTotal)})`
+          );
+        });
+      }
+      if (t.paidMembers.length > 0) {
+        lines.push(`------------------------`);
+        lines.push(`โอนแล้ว (${t.paidMembers.length} คน · ฿${formatMoney(t.paidTotal)}):`);
+        t.paidMembers.forEach((m) => {
+          lines.push(`✓ ${m.name} (จ่ายแล้ว ฿${formatMoney(m.total)})`);
+        });
+      }
     } else {
       lines.push(`ยอดโอนคนละ: ฿${formatMoney(t.perPerson)}`);
     }
@@ -480,12 +759,91 @@ export default function BarSplitTab({
     );
   };
 
+  const handleExportPdf = async (group) => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    try {
+      const calc = getGroupCalculations(group);
+      const { filename } = await exportBarSplitPdf({
+        group,
+        calc,
+        ownerName,
+        ownerQrImage,
+        formatMoney,
+        formatThaiDateLabel,
+      });
+      showToastMessage(`สร้างไฟล์ PDF "${filename}" เรียบร้อยแล้ว`, 'success');
+    } catch (err) {
+      showToastMessage(err?.message || 'สร้างไฟล์ PDF ไม่สำเร็จ', 'error');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleSaveQrCardImage = async (share = false) => {
+    if (!qrViewerData || isSavingQrCard) return;
+    const t = getGroupCalculations(qrViewerData.group);
+    const displayAmt =
+      typeof qrViewerData.amountOverride === 'number'
+        ? qrViewerData.amountOverride
+        : t.perPerson;
+    const qrSrc = qrViewerData.group.payerQrImage || ownerQrImage;
+    if (!qrSrc) return;
+
+    setIsSavingQrCard(true);
+    try {
+      const { file, filename } = await generatePaymentQrCardPng({
+        venueName: qrViewerData.group.venueName,
+        dateLabel: formatThaiDateLabel(qrViewerData.group.date),
+        payerName: qrViewerData.group.payerName || ownerName,
+        memberLabel: qrViewerData.memberLabel || '',
+        amountText: formatMoney(displayAmt),
+        drinks: qrViewerData.drinks || [],
+        qrImageSrc: qrSrc,
+        download: !share,
+      });
+
+      if (share && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: `QR รับเงิน ${qrViewerData.memberLabel || qrViewerData.group.venueName}`,
+              text: `ยอดโอน ฿${formatMoney(displayAmt)} · โอนให้ ${qrViewerData.group.payerName || ownerName}`,
+            });
+            showToastMessage('แชร์รูป QR พร้อมยอดเงินแล้ว', 'success');
+            return;
+          }
+        } catch (shareErr) {
+          if (shareErr?.name === 'AbortError') return;
+        }
+        // Fallback to direct download if sharing files isn't supported
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+      }
+
+      showToastMessage(`บันทึกรูป "${filename}" เรียบร้อยแล้ว`, 'success');
+    } catch (err) {
+      showToastMessage(err?.message || 'บันทึกรูป QR ไม่สำเร็จ', 'error');
+    } finally {
+      setIsSavingQrCard(false);
+    }
+  };
+
   const preventEnterSubmit = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       e.currentTarget.blur();
     }
   };
+
+  const activeFormCat = getCategoryMeta(itemForm.category);
 
   return (
     <div className="space-y-4 anim-view">
@@ -505,7 +863,7 @@ export default function BarSplitTab({
                   <ChevronLeft className="w-4 h-4" />
                   <span>กลับไปรายการกลุ่ม</span>
                 </button>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
                     onClick={() => handleCopySummary(selectedGroup)}
@@ -513,6 +871,19 @@ export default function BarSplitTab({
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>คัดลอกสรุป</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isExportingPdf}
+                    onClick={() => handleExportPdf(selectedGroup)}
+                    className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgCard}`}
+                  >
+                    {isExportingPdf ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-rose-500" />
+                    )}
+                    <span>{isExportingPdf ? 'กำลังสร้าง PDF...' : 'สรุปเป็น PDF'}</span>
                   </button>
                   <button
                     type="button"
@@ -525,7 +896,7 @@ export default function BarSplitTab({
                 </div>
               </div>
 
-              {/* Hero Summary & 4-Category Split Card */}
+              {/* Hero Summary & Non-Zero Category Breakdown Card */}
               <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div>
@@ -533,23 +904,30 @@ export default function BarSplitTab({
                       <h2 className="text-lg font-semibold tracking-tight">
                         {selectedGroup.venueName}
                       </h2>
-                      <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${bgSubtle}`}>
+                      <span
+                        className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${bgSubtle}`}
+                      >
                         {formatThaiDateLabel(selectedGroup.date)}
                       </span>
                     </div>
                     <p className={`text-xs mt-1 ${textMuted}`}>
-                      คนออกเงินก่อน: <span className="font-semibold">{selectedGroup.payerName || ownerName}</span>
+                      คนออกเงินก่อน:{' '}
+                      <span className="font-semibold">{selectedGroup.payerName || ownerName}</span>
                     </p>
                   </div>
 
-                  {/* People Count (auto from members if members exist, else manual stepper) */}
+                  {/* People Count */}
                   {hasMembers ? (
-                    <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border self-start text-xs font-semibold ${bgSubtle}`}>
+                    <div
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border self-start text-xs font-semibold ${bgSubtle}`}
+                    >
                       <Users className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
                       <span>สมาชิก {calc.members.length} คน (หารตามรายการที่กิน)</span>
                     </div>
                   ) : (
-                    <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border self-start ${bgSubtle}`}>
+                    <div
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border self-start ${bgSubtle}`}
+                    >
                       <Users className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
                       <span className="text-xs font-medium">จำนวนคน</span>
                       <button
@@ -595,76 +973,238 @@ export default function BarSplitTab({
                   )}
                 </div>
 
-                {/* Total vs Average Per Person */}
+                {/* Total vs Remaining Unpaid / Per Person */}
                 <div className="grid grid-cols-2 gap-3">
                   <div className={`rounded-2xl border p-4 ${bgSubtle}`}>
                     <p className={`text-xs font-medium ${textMuted}`}>ยอดรวมทั้งโต๊ะ</p>
                     <p className="text-2xl sm:text-3xl font-bold tabular-nums mt-1">
                       ฿{formatMoney(calc.total)}
                     </p>
+                    {hasMembers && calc.paidCount > 0 && (
+                      <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
+                        โอนแล้ว ฿{formatMoney(calc.paidTotal)} ({calc.paidCount}/{calc.payingMembersCount}{' '}
+                        คน)
+                      </p>
+                    )}
+                    {hasMembers && calc.treatedMembers.length > 0 && (
+                      <p className="text-[11px] font-medium text-purple-600 dark:text-purple-400 mt-0.5 tabular-nums">
+                        มีคนเลี้ยง {calc.treatedMembers.length} คน (หาร {calc.people} คนเท่าเดิม)
+                      </p>
+                    )}
                   </div>
                   <div className="rounded-2xl bg-[#0F172A] text-white border border-slate-800 p-4">
-                    <p className="text-xs font-medium text-slate-300">
-                      {hasMembers ? `เฉลี่ยต่อคน (${calc.people} คน)` : `ตกคนละ (${calc.people} คน)`}
-                    </p>
-                    <p className="text-2xl sm:text-3xl font-bold tabular-nums mt-1 text-emerald-400">
-                      ฿{formatMoney(calc.perPerson)}
-                    </p>
+                    {hasMembers ? (
+                      <>
+                        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                          <p className="text-xs font-medium text-slate-300">
+                            ยอดที่ยังไม่ได้จ่าย ({calc.unpaidMembers.length} คน)
+                          </p>
+                          {calc.unpaidMembers.length === 0 && calc.total > 0 && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                              ครบทุกคนแล้ว ✓
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-2xl sm:text-3xl font-bold tabular-nums mt-1 text-emerald-400">
+                          ฿{formatMoney(calc.unpaidTotal)}
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                          เฉลี่ยทั้งโต๊ะ ฿{formatMoney(calc.perPerson)}/คน
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="text-xs font-medium text-slate-300">
+                          ตกคนละ ({calc.people} คน)
+                        </p>
+                        <p className="text-2xl sm:text-3xl font-bold tabular-nums mt-1 text-emerald-400">
+                          ฿{formatMoney(calc.perPerson)}
+                        </p>
+                      </>
+                    )}
                   </div>
                 </div>
 
-                {/* 4-Category Breakdown Grid */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  {BAR_CATEGORIES.map((cat) => {
-                    const sum = calc.byCat[cat.id] || 0;
-                    const each = sum / calc.people;
-                    return (
-                      <div key={cat.id} className={`rounded-xl border p-3 ${bgSubtle}`}>
+                {/* Non-Zero Category Breakdown Grid (omits 0-baht categories automatically) */}
+                {calc.activeCategoryBreakdown.length > 0 && (
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {calc.activeCategoryBreakdown.map((cat) => (
+                      <div key={cat.key} className={`rounded-xl border p-3 ${bgSubtle}`}>
                         <div className="flex items-center gap-1.5">
-                          <span className={`w-2 h-2 rounded-full ${cat.dot}`} />
-                          <span className="text-xs font-semibold">{cat.label}</span>
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${cat.dot}`} />
+                          <span className="text-xs font-semibold truncate">{cat.label}</span>
                         </div>
                         <p className="text-base sm:text-lg font-bold tabular-nums mt-1">
-                          ฿{formatMoney(sum)}
+                          ฿{formatMoney(cat.total)}
                         </p>
                         <p className={`text-[11px] tabular-nums mt-0.5 ${textMuted}`}>
-                          เฉลี่ย ฿{formatMoney(each)}/คน
+                          เฉลี่ย ฿{formatMoney(cat.perPerson)}/คน
                         </p>
                       </div>
-                    );
-                  })}
-                </div>
+                    ))}
+                  </div>
+                )}
               </section>
 
-              {/* Members Section + Per-Person Bill Breakdown */}
+              {/* Members Section + Treat-Friend + Paid Checkboxes + Collapsed Rows */}
               <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div>
-                    <h3 className="text-sm font-semibold flex items-center gap-1.5">
+                    <h3 className="text-sm font-semibold flex items-center gap-1.5 flex-wrap">
                       <Users className="w-4 h-4" />
                       <span>รายชื่อคนในวง &amp; ยอดที่ต้องจ่ายแยกคน ({calc.members.length} คน)</span>
                     </h3>
-                    <p className={`text-xs mt-0.5 ${textMuted}`}>
-                      ใส่ชื่อคนที่มา แล้วติ๊กเลือกว่าใครกินรายการไหน ระบบจะหารเฉพาะรายการที่คนนั้นกิน
-                    </p>
+                    {hasMembers ? (
+                      <p className={`text-xs mt-0.5 tabular-nums ${textMuted}`}>
+                        ยังไม่จ่าย {calc.unpaidMembers.length} คน (฿{formatMoney(calc.unpaidTotal)}) ·
+                        โอนแล้ว {calc.paidCount} คน
+                        {calc.treatedMembers.length > 0
+                          ? ` · เลี้ยง ${calc.treatedMembers.length} คน`
+                          : ''}{' '}
+                        — ติ๊ก ✓ เพื่อย่อรายชื่อที่โอนแล้ว
+                      </p>
+                    ) : (
+                      <p className={`text-xs mt-0.5 ${textMuted}`}>
+                        ใส่ชื่อคนที่มา แล้วติ๊กเลือกว่าใครกินรายการไหน ระบบจะหารเฉพาะรายการที่คนนั้นกิน
+                      </p>
+                    )}
                   </div>
-                  <form onSubmit={handleAddMember} className="flex items-center gap-2 w-full sm:w-auto">
-                    <input
-                      type="text"
-                      value={newMemberName}
-                      onChange={(e) => setNewMemberName(e.target.value)}
-                      placeholder="ใส่ชื่อเพื่อน (คั่นด้วย , ได้)"
-                      className={`flex-1 sm:w-52 px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
-                    />
-                    <button
-                      type="submit"
-                      className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${btnPrimary}`}
-                    >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>เพิ่มชื่อ</span>
-                    </button>
-                  </form>
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                    {calc.members.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTreatBar((v) => !v);
+                          if (!treatForm.sponsorId && calc.members[0]) {
+                            setTreatForm({
+                              sponsorId: calc.members[0].id,
+                              targetId: calc.members[1]?.id || '',
+                            });
+                          }
+                        }}
+                        className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                          showTreatBar
+                            ? 'bg-purple-600 border-purple-600 text-white'
+                            : darkMode
+                            ? 'bg-purple-500/15 border-purple-500/35 text-purple-300 hover:bg-purple-500/25'
+                            : 'bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100'
+                        }`}
+                      >
+                        <Gift className="w-3.5 h-3.5" />
+                        <span>เลี้ยงเหล้า</span>
+                      </button>
+                    )}
+                    <form onSubmit={handleAddMember} className="flex items-center gap-2 flex-1 sm:flex-initial">
+                      <input
+                        type="text"
+                        value={newMemberName}
+                        onChange={(e) => setNewMemberName(e.target.value)}
+                        placeholder="ใส่ชื่อเพื่อน (คั่นด้วย , ได้)"
+                        className={`flex-1 sm:w-48 px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                      />
+                      <button
+                        type="submit"
+                        className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${btnPrimary}`}
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>เพิ่มชื่อ</span>
+                      </button>
+                    </form>
+                  </div>
                 </div>
+
+                {/* Treat-Friend Quick Assignment Bar */}
+                {showTreatBar && calc.members.length >= 2 && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!treatForm.sponsorId || !treatForm.targetId) {
+                        showToastMessage('กรุณาเลือกทั้งคนเลี้ยงและคนที่ถูกเลี้ยง', 'error');
+                        return;
+                      }
+                      handleSetMemberTreatedBy(treatForm.targetId, treatForm.sponsorId);
+                    }}
+                    className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                      darkMode
+                        ? 'bg-purple-500/10 border-purple-500/30'
+                        : 'bg-purple-50/70 border-purple-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold flex items-center gap-1.5 text-purple-700 dark:text-purple-300">
+                        <Gift className="w-4 h-4 shrink-0" />
+                        <span>เลี้ยงเหล้า (ย้ายยอดไปเพิ่มที่คนเลี้ยง โดยหารจำนวนคนเท่าเดิม)</span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowTreatBar(false)}
+                        className={`w-6 h-6 rounded-lg border flex items-center justify-center cursor-pointer ${bgCard}`}
+                        aria-label="ปิดแถบเลี้ยงเหล้า"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                      <div className="sm:col-span-4">
+                        <label className={`block text-[10px] font-medium mb-1 ${textMuted}`}>
+                          คนเลี้ยง
+                        </label>
+                        <select
+                          value={treatForm.sponsorId}
+                          onChange={(e) => {
+                            const nextSponsor = e.target.value;
+                            setTreatForm((p) => ({
+                              sponsorId: nextSponsor,
+                              targetId:
+                                p.targetId === nextSponsor
+                                  ? calc.members.find((m) => m.id !== nextSponsor)?.id || ''
+                                  : p.targetId,
+                            }));
+                          }}
+                          aria-label="เลือกคนเลี้ยง"
+                          className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold outline-none cursor-pointer ${inputCls}`}
+                        >
+                          {calc.members.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-1 text-center text-xs font-semibold text-purple-600 dark:text-purple-300 sm:pt-4">
+                        เลี้ยงให้
+                      </div>
+                      <div className="sm:col-span-4">
+                        <label className={`block text-[10px] font-medium mb-1 ${textMuted}`}>
+                          คนที่ถูกเลี้ยง
+                        </label>
+                        <select
+                          value={treatForm.targetId}
+                          onChange={(e) => setTreatForm((p) => ({ ...p, targetId: e.target.value }))}
+                          aria-label="เลือกคนที่ถูกเลี้ยง"
+                          className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold outline-none cursor-pointer ${inputCls}`}
+                        >
+                          {calc.members
+                            .filter((m) => m.id !== treatForm.sponsorId)
+                            .map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.name} (฿{formatMoney(m.ownTotal)})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-3 sm:pt-4">
+                        <button
+                          type="submit"
+                          className="w-full min-h-[38px] px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Gift className="w-3.5 h-3.5" />
+                          <span>ยืนยันเลี้ยง</span>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                )}
 
                 {calc.members.length === 0 ? (
                   <div className={`rounded-xl border p-4 text-center ${bgSubtle}`}>
@@ -673,77 +1213,287 @@ export default function BarSplitTab({
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {calc.perMemberList.map((m) => (
-                      <div
-                        key={m.id}
-                        className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 ${bgSubtle}`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold truncate">{m.name}</span>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                                ฿{formatMoney(m.total)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveMember(m.id)}
-                                className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
-                                title="ลบชื่อนี้ออกจากวง"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {m.drinks.length === 0 ? (
-                            <p className={`text-[11px] mt-1.5 ${textMuted}`}>ยังไม่มีรายการที่กิน</p>
-                          ) : (
-                            <div className="mt-2 space-y-1">
-                              {m.drinks.map((d, i) => {
-                                const cat =
-                                  BAR_CATEGORIES.find((c) => c.id === d.category) || BAR_CATEGORIES[0];
-                                return (
-                                  <div
-                                    key={`${d.id}-${i}`}
-                                    className="flex items-center justify-between gap-2 text-[11px]"
-                                  >
-                                    <span className="flex items-center gap-1.5 min-w-0">
-                                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`} />
-                                      <span className="truncate">
-                                        {d.label}
-                                        {d.qty > 1 ? ` ×${d.qty}` : ''}
-                                      </span>
-                                    </span>
-                                    <span className={`tabular-nums shrink-0 ${textMuted}`}>
-                                      ฿{formatMoney(d.share)}
-                                    </span>
+                  <div className="space-y-3">
+                    {/* Unpaid Members (Expanded Cards) */}
+                    {calc.unpaidMembers.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {calc.unpaidMembers.map((m) => {
+                          const combinedDrinksForQr = [
+                            ...m.drinks,
+                            ...(m.treatingList || []).map((tr) => ({
+                              id: `treat-${tr.memberId}`,
+                              label: `เลี้ยง ${tr.memberName}`,
+                              qty: 1,
+                              share: tr.amount,
+                            })),
+                          ];
+                          const eligibleSponsors = calc.members.filter(
+                            (cand) =>
+                              cand.id !== m.id &&
+                              !wouldCreateTreatCycle(selectedGroup.members || [], m.id, cand.id)
+                          );
+                          return (
+                            <div
+                              key={m.id}
+                              className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 ${bgSubtle}`}
+                            >
+                              <div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleMemberPaid(m.id)}
+                                      className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${bgCard} hover:border-emerald-500`}
+                                      title="ติ๊กว่าโอนแล้ว"
+                                      aria-label={`ติ๊กว่า ${m.name} โอนแล้ว`}
+                                    >
+                                      <span className="w-2.5 h-2.5 rounded-sm border border-slate-400/60" />
+                                    </button>
+                                    <span className="text-sm font-semibold truncate">{m.name}</span>
                                   </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span className="text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                      ฿{formatMoney(m.total)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveMember(m.id)}
+                                      className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
+                                      title="ลบชื่อนี้ออกจากวง"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
 
-                        {m.total > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setQrViewerData({
-                                group: selectedGroup,
-                                amountOverride: m.total,
-                                memberLabel: m.name,
-                              })
-                            }
-                            className={`w-full min-h-[32px] rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${bgCard}`}
-                          >
-                            <QrCode className="w-3.5 h-3.5" />
-                            <span>QR ยอดของ {m.name}</span>
-                          </button>
-                        )}
+                                {m.drinks.length === 0 ? (
+                                  <p className={`text-[11px] mt-1.5 ${textMuted}`}>ยังไม่มีรายการที่กิน</p>
+                                ) : (
+                                  <div className="mt-2 space-y-1">
+                                    {m.drinks.map((d, i) => {
+                                      const cat = getCategoryMeta(d.category);
+                                      return (
+                                        <div
+                                          key={`${d.id}-${i}`}
+                                          className="flex items-center justify-between gap-2 text-[11px]"
+                                        >
+                                          <span className="flex items-center gap-1.5 min-w-0">
+                                            <span
+                                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`}
+                                            />
+                                            <span className="truncate">
+                                              {d.label}
+                                              {d.qty > 1 ? ` ×${d.qty}` : ''}
+                                            </span>
+                                          </span>
+                                          <span className={`tabular-nums shrink-0 ${textMuted}`}>
+                                            ฿{formatMoney(d.share)}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {m.treatingList && m.treatingList.length > 0 && (
+                                  <div className="mt-2 pt-2 border-t border-purple-200/70 dark:border-purple-500/20 space-y-1">
+                                    {m.treatingList.map((tr) => (
+                                      <div
+                                        key={tr.memberId}
+                                        className="flex items-center justify-between gap-2 text-[11px]"
+                                      >
+                                        <span className="inline-flex items-center gap-1 min-w-0 text-purple-700 dark:text-purple-300 font-semibold">
+                                          <Gift className="w-3 h-3 shrink-0" />
+                                          <span className="truncate">เลี้ยง {tr.memberName}</span>
+                                        </span>
+                                        <span className="inline-flex items-center gap-1 shrink-0">
+                                          <span className="tabular-nums font-semibold text-purple-700 dark:text-purple-300">
+                                            +฿{formatMoney(tr.amount)}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleSetMemberTreatedBy(tr.memberId, '')}
+                                            className="w-4 h-4 rounded flex items-center justify-center text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                                            title={`ยกเลิกเลี้ยง ${tr.memberName}`}
+                                            aria-label={`ยกเลิกเลี้ยง ${tr.memberName}`}
+                                          >
+                                            <X className="w-3 h-3" />
+                                          </button>
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="space-y-1.5">
+                                {eligibleSponsors.length > 0 && (
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className={`shrink-0 ${textMuted}`}>มีคนเลี้ยงให้?</span>
+                                    <select
+                                      value=""
+                                      onChange={(e) => {
+                                        if (e.target.value) {
+                                          handleSetMemberTreatedBy(m.id, e.target.value);
+                                        }
+                                      }}
+                                      aria-label={`เลือกคนเลี้ยงให้ ${m.name}`}
+                                      className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-medium outline-none cursor-pointer ${bgCard}`}
+                                    >
+                                      <option value="">จ่ายเอง</option>
+                                      {eligibleSponsors.map((cand) => (
+                                        <option key={cand.id} value={cand.id}>
+                                          {cand.name} เลี้ยง
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
+
+                                {m.total > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setQrViewerData({
+                                        group: selectedGroup,
+                                        amountOverride: m.total,
+                                        memberLabel: m.name,
+                                        drinks: combinedDrinksForQr,
+                                      })
+                                    }
+                                    className={`w-full min-h-[34px] rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${bgCard}`}
+                                  >
+                                    <QrCode className="w-3.5 h-3.5" />
+                                    <span>QR ยอดของ {m.name}</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                    ))}
+                    )}
+
+                    {/* Treated Members (Compact Purple Rows) */}
+                    {calc.treatedMembers.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between px-1">
+                          <span className="text-[11px] font-semibold text-purple-600 dark:text-purple-400">
+                            มีคนเลี้ยงแล้ว ({calc.treatedMembers.length} คน)
+                          </span>
+                          <span className={`text-[11px] ${textMuted}`}>
+                            ย้ายยอดไปรวมที่คนเลี้ยงแล้ว
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {calc.treatedMembers.map((m) => (
+                            <div
+                              key={m.id}
+                              className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                                darkMode
+                                  ? 'bg-purple-500/10 border-purple-500/25'
+                                  : 'bg-purple-50/70 border-purple-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <Gift className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
+                                <span className="text-xs sm:text-sm font-semibold truncate">
+                                  {m.name}
+                                </span>
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-600/15 text-purple-700 dark:text-purple-300 shrink-0 truncate max-w-[140px]">
+                                  {m.treatedByName} เลี้ยงให้
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className={`hidden sm:inline text-[11px] tabular-nums ${textMuted}`}>
+                                  (เดิม ฿{formatMoney(m.ownTotal)})
+                                </span>
+                                <span className="text-xs font-bold tabular-nums text-purple-700 dark:text-purple-300">
+                                  ฿0.00
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetMemberTreatedBy(m.id, '')}
+                                  className={`px-2 py-0.5 rounded-lg border text-[10px] font-semibold cursor-pointer ${bgCard}`}
+                                >
+                                  ยกเลิก
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMember(m.id)}
+                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
+                                  title="ลบชื่อนี้ออกจากวง"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Paid Members (Collapsed Compact Rows) */}
+                    {calc.paidMembers.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between px-1">
+                          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            โอนแล้ว ({calc.paidMembers.length} คน · รวม ฿{formatMoney(calc.paidTotal)})
+                          </span>
+                          <span className={`text-[11px] tabular-nums ${textMuted}`}>
+                            คงเหลือที่ยังไม่ได้จ่าย ฿{formatMoney(calc.unpaidTotal)}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {calc.paidMembers.map((m) => (
+                            <div
+                              key={m.id}
+                              className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                                darkMode
+                                  ? 'bg-emerald-500/10 border-emerald-500/25'
+                                  : 'bg-emerald-50/70 border-emerald-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleMemberPaid(m.id)}
+                                  className="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                                  title="กดเพื่อยกเลิกติ๊กโอนแล้ว"
+                                  aria-label={`ยกเลิกสถานะโอนแล้วของ ${m.name}`}
+                                >
+                                  <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                </button>
+                                <span className="text-xs sm:text-sm font-semibold truncate">
+                                  {m.name}
+                                </span>
+                                <span className="hidden sm:inline-flex text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 shrink-0">
+                                  โอนแล้ว
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                                <span className="text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                                  <span className="sm:hidden">โอนแล้ว </span>
+                                  <span className="hidden sm:inline">(จ่ายแล้ว </span>฿{formatMoney(m.total)}
+                                  <span className="hidden sm:inline">)</span>
+                                </span>
+                                <span className="hidden sm:inline text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                  ฿0.00
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMember(m.id)}
+                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
+                                  title="ลบชื่อนี้ออกจากวง"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </section>
@@ -755,7 +1505,7 @@ export default function BarSplitTab({
                   <h3 className="text-sm font-semibold">แยกรายการค่าใช้จ่าย</h3>
 
                   <form onSubmit={handleAddItem} className="space-y-3">
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                       {BAR_CATEGORIES.map((cat) => {
                         const active = itemForm.category === cat.id;
                         return (
@@ -763,20 +1513,35 @@ export default function BarSplitTab({
                             key={cat.id}
                             type="button"
                             onClick={() => setItemForm((p) => ({ ...p, category: cat.id }))}
-                            className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                            className={`min-h-[36px] px-2 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                               active ? pillActive : bgSubtle
                             }`}
                           >
                             <span
-                              className={`w-2 h-2 rounded-full ${
+                              className={`w-2 h-2 rounded-full shrink-0 ${
                                 active ? 'bg-white' : cat.dot
                               }`}
                             />
-                            <span>{cat.label}</span>
+                            <span className="truncate">{cat.label}</span>
                           </button>
                         );
                       })}
                     </div>
+
+                    {itemForm.category === 'other' && (
+                      <div>
+                        <input
+                          type="text"
+                          value={itemForm.customCategory}
+                          onKeyDown={preventEnterSubmit}
+                          onChange={(e) =>
+                            setItemForm((p) => ({ ...p, customCategory: e.target.value }))
+                          }
+                          placeholder="ระบุประเภทอื่นๆ (เช่น กับแกล้ม, น้ำแข็ง, ไวน์, โชจู)"
+                          className={`w-full px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                       <div className="sm:col-span-4">
@@ -798,11 +1563,15 @@ export default function BarSplitTab({
                           min="0"
                           value={itemForm.unitPrice}
                           onKeyDown={preventEnterSubmit}
-                          onChange={(e) => setItemForm((p) => ({ ...p, unitPrice: e.target.value }))}
-                          placeholder="ราคา/ขวด"
+                          onChange={(e) =>
+                            setItemForm((p) => ({ ...p, unitPrice: e.target.value }))
+                          }
+                          placeholder={`ราคา/${activeFormCat.unit}`}
                           className={`w-full px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
                         />
-                        <div className={`flex items-center justify-between rounded-xl border px-1.5 ${inputCls}`}>
+                        <div
+                          className={`flex items-center justify-between rounded-xl border px-1.5 ${inputCls}`}
+                        >
                           <button
                             type="button"
                             onClick={() =>
@@ -812,12 +1581,12 @@ export default function BarSplitTab({
                               }))
                             }
                             className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer"
-                            aria-label="ลดจำนวนขวด"
+                            aria-label="ลดจำนวน"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </button>
                           <span className="text-xs font-semibold tabular-nums whitespace-nowrap">
-                            {Math.max(1, parseInt(itemForm.qty, 10) || 1)} ขวด
+                            {Math.max(1, parseInt(itemForm.qty, 10) || 1)} {activeFormCat.unit}
                           </span>
                           <button
                             type="button"
@@ -828,7 +1597,7 @@ export default function BarSplitTab({
                               }))
                             }
                             className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer"
-                            aria-label="เพิ่มจำนวนขวด"
+                            aria-label="เพิ่มจำนวน"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
@@ -895,14 +1664,14 @@ export default function BarSplitTab({
                     <div className={`rounded-xl border p-6 text-center ${bgSubtle}`}>
                       <p className="text-xs font-medium">ยังไม่มีรายการในวงนี้</p>
                       <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                        เลือกหมวด ใส่ราคาและจำนวนขวด แล้วกด "+ เพิ่มรายการ"
+                        เลือกหมวด ใส่ราคาและจำนวน แล้วกด "+ เพิ่มรายการ"
                       </p>
                     </div>
                   ) : (
                     <div className="space-y-2.5">
                       {(selectedGroup.items || []).map((item) => {
-                        const cat =
-                          BAR_CATEGORIES.find((c) => c.id === item.category) || BAR_CATEGORIES[0];
+                        const cat = getCategoryMeta(item.category);
+                        const catDisplay = getItemCategoryDisplay(item);
                         const qty = getItemQty(item);
                         const unit = getItemUnitPrice(item);
                         const rowTotal = unit * qty;
@@ -924,35 +1693,36 @@ export default function BarSplitTab({
                                     darkMode ? cat.badgeDark : cat.badgeLight
                                   }`}
                                 >
-                                  {cat.label}
+                                  {catDisplay}
                                 </span>
                                 <span className="text-xs sm:text-sm font-semibold truncate">
                                   {item.label}
                                 </span>
                                 <span className={`text-[11px] tabular-nums ${textMuted}`}>
-                                  (฿{formatMoney(unit)}/ขวด)
+                                  (฿{formatMoney(unit)}/{cat.unit})
                                 </span>
                               </div>
 
                               <div className="flex items-center gap-2 shrink-0">
-                                {/* Bottle Qty Stepper */}
-                                <div className={`inline-flex items-center gap-1 rounded-lg border px-1 py-0.5 ${bgCard}`}>
+                                <div
+                                  className={`inline-flex items-center gap-1 rounded-lg border px-1 py-0.5 ${bgCard}`}
+                                >
                                   <button
                                     type="button"
                                     onClick={() => handleChangeItemQty(item.id, -1)}
                                     className="w-6 h-6 rounded flex items-center justify-center cursor-pointer"
-                                    aria-label="ลดจำนวนขวด"
+                                    aria-label="ลดจำนวน"
                                   >
                                     <Minus className="w-3 h-3" />
                                   </button>
                                   <span className="text-xs font-semibold tabular-nums px-1">
-                                    {qty} ขวด
+                                    {qty} {cat.unit}
                                   </span>
                                   <button
                                     type="button"
                                     onClick={() => handleChangeItemQty(item.id, 1)}
                                     className="w-6 h-6 rounded flex items-center justify-center cursor-pointer"
-                                    aria-label="เพิ่มจำนวนขวด"
+                                    aria-label="เพิ่มจำนวน"
                                   >
                                     <Plus className="w-3 h-3" />
                                   </button>
@@ -978,12 +1748,14 @@ export default function BarSplitTab({
                               </div>
                             </div>
 
-                            {/* Interactive per-item consumer chips */}
                             {hasMembers && (
                               <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-slate-200/70 dark:border-slate-800/80">
-                                <span className={`text-[10px] font-medium ${textMuted}`}>คนกิน:</span>
+                                <span className={`text-[10px] font-medium ${textMuted}`}>
+                                  คนกิน:
+                                </span>
                                 {calc.members.map((m) => {
-                                  const drinksThis = isEveryone || activeConsumerIds.includes(m.id);
+                                  const drinksThis =
+                                    isEveryone || activeConsumerIds.includes(m.id);
                                   return (
                                     <button
                                       key={m.id}
@@ -1190,11 +1962,13 @@ export default function BarSplitTab({
       ) : (
         /* Group List View (Grouped by Date) */
         <>
-          <div className={`rounded-[22px] border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${bgCard}`}>
+          <div
+            className={`rounded-[22px] border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${bgCard}`}
+          >
             <div>
               <h2 className="text-base font-semibold tracking-tight">หารร้านเหล้า (แยกตามวัน)</h2>
               <p className={`text-xs mt-0.5 ${textMuted}`}>
-                โยนสลิป ใส่ชื่อคนในวง ระบุจำนวนขวด และหารเฉพาะรายการที่แต่ละคนกิน
+                โยนสลิป ใส่ชื่อคนในวง ระบุจำนวน และหารเฉพาะรายการที่แต่ละคนกิน
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -1240,7 +2014,9 @@ export default function BarSplitTab({
               {groupedByDate.map((dateGroup) => (
                 <div key={dateGroup.date} className="space-y-2.5">
                   <div className="flex items-center justify-between px-1">
-                    <span className={`text-xs font-semibold inline-flex items-center gap-1.5 ${textMuted}`}>
+                    <span
+                      className={`text-xs font-semibold inline-flex items-center gap-1.5 ${textMuted}`}
+                    >
                       <Calendar className="w-3.5 h-3.5" />
                       {dateGroup.label}
                     </span>
@@ -1252,6 +2028,7 @@ export default function BarSplitTab({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {dateGroup.groups.map((group) => {
                       const t = getGroupCalculations(group);
+                      const hasMembers = t.members.length > 0;
                       return (
                         <div
                           key={group.id}
@@ -1265,7 +2042,9 @@ export default function BarSplitTab({
                               <h3 className="text-sm sm:text-base font-semibold truncate">
                                 {group.venueName}
                               </h3>
-                              <p className={`text-xs mt-0.5 flex items-center gap-2 flex-wrap ${textMuted}`}>
+                              <p
+                                className={`text-xs mt-0.5 flex items-center gap-2 flex-wrap ${textMuted}`}
+                              >
                                 <span className="inline-flex items-center gap-1">
                                   <Users className="w-3.5 h-3.5" />
                                   {t.people} คน
@@ -1275,28 +2054,60 @@ export default function BarSplitTab({
                                   <ImageIcon className="w-3.5 h-3.5" />
                                   สลิป {(group.slips || []).length} ใบ
                                 </span>
+                                {hasMembers && t.paidCount > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                      {t.unpaidMembers.length === 0
+                                        ? 'จ่ายครบแล้ว ✓'
+                                        : `โอนแล้ว ${t.paidCount}/${t.payingMembersCount}`}
+                                    </span>
+                                  </>
+                                )}
+                                {hasMembers && t.treatedMembers.length > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="text-purple-600 dark:text-purple-400 font-semibold">
+                                      เลี้ยง {t.treatedMembers.length} คน
+                                    </span>
+                                  </>
+                                )}
                               </p>
                             </div>
                             <div className="text-right shrink-0">
                               <p className="text-base font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                                ฿{formatMoney(t.perPerson)}
+                                ฿{formatMoney(hasMembers && t.paidCount > 0 ? t.unpaidTotal : t.perPerson)}
                               </p>
                               <p className={`text-[10px] ${textMuted}`}>
-                                {t.members.length > 0 ? 'เฉลี่ย/คน' : 'ต่อคน'}
+                                {hasMembers && t.paidCount > 0
+                                  ? 'ค้างจ่าย'
+                                  : hasMembers
+                                  ? 'เฉลี่ย/คน'
+                                  : 'ต่อคน'}
                               </p>
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-4 gap-1.5 text-[11px] tabular-nums">
-                            {BAR_CATEGORIES.map((cat) => (
-                              <div key={cat.id} className={`rounded-lg border px-2 py-1.5 ${bgSubtle}`}>
-                                <p className={`text-[10px] truncate ${textMuted}`}>{cat.label}</p>
-                                <p className="font-semibold truncate">
-                                  ฿{formatMoney(t.byCat[cat.id])}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
+                          {t.activeCategoryBreakdown.length > 0 ? (
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px] tabular-nums">
+                              {t.activeCategoryBreakdown.map((cat) => (
+                                <div
+                                  key={cat.key}
+                                  className={`rounded-lg border px-2 py-1.5 ${bgSubtle}`}
+                                >
+                                  <p className={`text-[10px] truncate flex items-center gap-1 ${textMuted}`}>
+                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`} />
+                                    <span className="truncate">{cat.label}</span>
+                                  </p>
+                                  <p className="font-semibold truncate">฿{formatMoney(cat.total)}</p>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className={`rounded-lg border px-3 py-2 text-[11px] ${bgSubtle} ${textMuted}`}>
+                              ยังไม่มีรายการค่าใช้จ่าย
+                            </div>
+                          )}
 
                           <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
                             <span className={`text-xs tabular-nums truncate ${textMuted}`}>
@@ -1376,7 +2187,9 @@ export default function BarSplitTab({
                   />
                 </div>
                 <div>
-                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>จำนวนคนหาร</label>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    จำนวนคนหาร
+                  </label>
                   <input
                     type="number"
                     inputMode="numeric"
@@ -1399,7 +2212,9 @@ export default function BarSplitTab({
                   type="text"
                   value={createForm.memberNamesInput}
                   onKeyDown={preventEnterSubmit}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, memberNamesInput: e.target.value }))}
+                  onChange={(e) =>
+                    setCreateForm((p) => ({ ...p, memberNamesInput: e.target.value }))
+                  }
                   placeholder="กฤต, บอส, มาร์ค, เจ"
                   className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                 />
@@ -1444,7 +2259,7 @@ export default function BarSplitTab({
         </div>
       )}
 
-      {/* Modal: Payer QR Code Viewer */}
+      {/* Modal: Payer QR Code Viewer + Save Image Card Button */}
       {qrViewerData && (
         <div
           onClick={() => setQrViewerData(null)}
@@ -1481,6 +2296,8 @@ export default function BarSplitTab({
                   ? qrViewerData.amountOverride
                   : t.perPerson;
               const qrSrc = qrViewerData.group.payerQrImage || ownerQrImage;
+              const canShare =
+                typeof navigator !== 'undefined' && typeof navigator.share === 'function';
               return (
                 <>
                   <div className={`rounded-2xl border p-3.5 ${bgSubtle}`}>
@@ -1495,13 +2312,44 @@ export default function BarSplitTab({
                   </div>
 
                   {qrSrc ? (
-                    <div className="bg-white p-3 rounded-2xl border border-slate-200 inline-block mx-auto">
-                      <img
-                        src={qrSrc}
-                        alt="QR รับเงิน"
-                        className="max-h-72 w-auto object-contain rounded-lg"
-                      />
-                    </div>
+                    <>
+                      <div className="bg-white p-3 rounded-2xl border border-slate-200 inline-block mx-auto">
+                        <img
+                          src={qrSrc}
+                          alt="QR รับเงิน"
+                          className="max-h-72 w-auto object-contain rounded-lg"
+                        />
+                      </div>
+
+                      <div className={canShare ? 'grid grid-cols-3 gap-2' : ''}>
+                        <button
+                          type="button"
+                          disabled={isSavingQrCard}
+                          onClick={() => handleSaveQrCardImage(false)}
+                          className={`${
+                            canShare ? 'col-span-2' : 'w-full'
+                          } min-h-[42px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${btnPrimary}`}
+                        >
+                          {isSavingQrCard ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Download className="w-4 h-4" />
+                          )}
+                          <span>บันทึกรูป QR พร้อมยอดเงิน</span>
+                        </button>
+                        {canShare && (
+                          <button
+                            type="button"
+                            disabled={isSavingQrCard}
+                            onClick={() => handleSaveQrCardImage(true)}
+                            className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
+                          >
+                            <Share2 className="w-4 h-4" />
+                            <span>แชร์</span>
+                          </button>
+                        )}
+                      </div>
+                    </>
                   ) : (
                     <div className={`rounded-2xl border p-6 ${bgSubtle}`}>
                       <QrCode className={`w-8 h-8 mx-auto mb-2 opacity-50 ${textMuted}`} />

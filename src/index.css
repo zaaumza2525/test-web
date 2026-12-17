@@ -15,6 +15,17 @@ body {
 }
 
 @media (max-width: 1023px) {
+  html.mobile-auth-locked,
+  body.mobile-auth-locked {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+    touch-action: none;
+  }
+
   input,
   select,
   textarea {
