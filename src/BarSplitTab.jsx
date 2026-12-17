@@ -1,4 +1,5 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Wine,
   Plus,
@@ -91,9 +92,16 @@ export function compressImageToDataUrl(file, maxSize = 900, quality = 0.72) {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
-      img.onload = () => {
-        let w = img.width;
-        let h = img.height;
+      img.onload = async () => {
+        if (typeof img.decode === 'function') {
+          try {
+            await img.decode();
+          } catch {
+            // Proceed cleanly if decode rejects
+          }
+        }
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
         if (w > maxSize || h > maxSize) {
           if (w >= h) {
             h = Math.round((h * maxSize) / w);
@@ -107,6 +115,8 @@ export function compressImageToDataUrl(file, maxSize = 900, quality = 0.72) {
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
         try {
           resolve(canvas.toDataURL('image/jpeg', quality));
@@ -363,6 +373,45 @@ export default function BarSplitTab({
 
   const slipUploadRef = useRef(null);
   const payerQrUploadRef = useRef(null);
+
+  const isOverlayOpen = Boolean(qrViewerData || viewingSlipImg);
+  useEffect(() => {
+    if (!isOverlayOpen || typeof document === 'undefined' || typeof window === 'undefined') {
+      return undefined;
+    }
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyTouchAction = body.style.touchAction;
+
+    html.style.overflow = 'hidden';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+    body.style.touchAction = 'none';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+      body.style.overflow = prevBodyOverflow;
+      body.style.touchAction = prevBodyTouchAction;
+      window.scrollTo(0, scrollY);
+    };
+  }, [isOverlayOpen]);
 
   const selectedGroup = useMemo(
     () => barSplits.find((g) => g.id === selectedGroupId) || null,
@@ -690,7 +739,7 @@ export default function BarSplitTab({
     if (!file) return;
     e.target.value = '';
     try {
-      const dataUrl = await compressImageToDataUrl(file, 720, 0.8);
+      const dataUrl = await compressImageToDataUrl(file, 900, 0.85);
       updateGroup(selectedGroup.id, { payerQrImage: dataUrl });
       showToastMessage('อัปโหลด QR Code คนออกเงินก่อนเรียบร้อยแล้ว', 'success');
     } catch {
@@ -1891,12 +1940,12 @@ export default function BarSplitTab({
                       <div className="space-y-2.5">
                         <div
                           onClick={() => setQrViewerData({ group: selectedGroup })}
-                          className={`rounded-xl border p-3 flex items-center justify-center cursor-pointer ${bgSubtle}`}
+                          className="rounded-xl border border-slate-200 bg-white p-3 flex items-center justify-center overflow-hidden cursor-pointer"
                         >
                           <img
                             src={selectedGroup.payerQrImage}
                             alt="QR คนออกเงินก่อน"
-                            className="max-h-44 rounded-lg object-contain"
+                            className="block max-h-64 max-w-full w-auto h-auto object-contain mx-auto rounded-lg"
                           />
                         </div>
                         <div className="grid grid-cols-2 gap-2">
@@ -2140,262 +2189,275 @@ export default function BarSplitTab({
       )}
 
       {/* Modal: Create Bar Split Group */}
-      {showCreateModal && (
-        <div
-          onClick={() => setShowCreateModal(false)}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
-        >
+      {typeof document !== 'undefined' &&
+        showCreateModal &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-md rounded-t-[24px] sm:rounded-[24px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+            onClick={() => setShowCreateModal(false)}
+            className="fixed inset-0 h-[100dvh] w-screen z-[75] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
           >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-semibold">สร้างวงหารร้านเหล้า</h3>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateGroup} className="space-y-3.5">
-              <div>
-                <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                  ชื่อร้าน / ชื่อกลุ่ม
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={createForm.venueName}
-                  onKeyDown={preventEnterSubmit}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, venueName: e.target.value }))}
-                  placeholder="เช่น ท่าช้าง / วงวันศุกร์"
-                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                />
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+            >
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-base font-semibold">สร้างวงหารร้านเหล้า</h3>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>วันที่</label>
-                  <input
-                    type="date"
-                    value={createForm.date}
-                    onChange={(e) => setCreateForm((p) => ({ ...p, date: e.target.value }))}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
-                  />
-                </div>
+              <form onSubmit={handleCreateGroup} className="space-y-3.5">
                 <div>
                   <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                    จำนวนคนหาร
+                    ชื่อร้าน / ชื่อกลุ่ม
                   </label>
                   <input
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    max="99"
+                    type="text"
                     required
-                    value={createForm.peopleCount}
+                    value={createForm.venueName}
                     onKeyDown={preventEnterSubmit}
-                    onChange={(e) => setCreateForm((p) => ({ ...p, peopleCount: e.target.value }))}
-                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
+                    onChange={(e) => setCreateForm((p) => ({ ...p, venueName: e.target.value }))}
+                    placeholder="เช่น ท่าช้าง / วงวันศุกร์"
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                   />
                 </div>
-              </div>
 
-              <div>
-                <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                  รายชื่อคนในวง (คั่นด้วย , เช่น กฤต, บอส, มาร์ค)
-                </label>
-                <input
-                  type="text"
-                  value={createForm.memberNamesInput}
-                  onKeyDown={preventEnterSubmit}
-                  onChange={(e) =>
-                    setCreateForm((p) => ({ ...p, memberNamesInput: e.target.value }))
-                  }
-                  placeholder="กฤต, บอส, มาร์ค, เจ"
-                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                />
-              </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>วันที่</label>
+                    <input
+                      type="date"
+                      value={createForm.date}
+                      onChange={(e) => setCreateForm((p) => ({ ...p, date: e.target.value }))}
+                      className={`w-full px-3 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                    />
+                  </div>
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      จำนวนคนหาร
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      max="99"
+                      required
+                      value={createForm.peopleCount}
+                      onKeyDown={preventEnterSubmit}
+                      onChange={(e) => setCreateForm((p) => ({ ...p, peopleCount: e.target.value }))}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
+                    />
+                  </div>
+                </div>
 
-              <div>
-                <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                  ชื่อคนที่ออกค่าเหล้าก่อน
-                </label>
-                <input
-                  type="text"
-                  value={createForm.payerName}
-                  onKeyDown={preventEnterSubmit}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, payerName: e.target.value }))}
-                  placeholder={ownerName}
-                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                />
-              </div>
-
-              {ownerQrImage && (
-                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    รายชื่อคนในวง (คั่นด้วย , เช่น กฤต, บอส, มาร์ค)
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={createForm.useOwnerQr}
+                    type="text"
+                    value={createForm.memberNamesInput}
+                    onKeyDown={preventEnterSubmit}
                     onChange={(e) =>
-                      setCreateForm((p) => ({ ...p, useOwnerQr: e.target.checked }))
+                      setCreateForm((p) => ({ ...p, memberNamesInput: e.target.value }))
                     }
-                    className="w-4 h-4 accent-[#1D4ED8]"
+                    placeholder="กฤต, บอส, มาร์ค, เจ"
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                   />
-                  <span>ใช้ QR Code เจ้าของระบบเป็น QR รับเงินของวงนี้</span>
-                </label>
-              )}
+                </div>
 
-              <button
-                type="submit"
-                className={`w-full min-h-[44px] rounded-xl text-sm font-semibold cursor-pointer ${btnPrimary}`}
-              >
-                สร้างกลุ่ม
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    ชื่อคนที่ออกค่าเหล้าก่อน
+                  </label>
+                  <input
+                    type="text"
+                    value={createForm.payerName}
+                    onKeyDown={preventEnterSubmit}
+                    onChange={(e) => setCreateForm((p) => ({ ...p, payerName: e.target.value }))}
+                    placeholder={ownerName}
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
+                </div>
+
+                {ownerQrImage && (
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={createForm.useOwnerQr}
+                      onChange={(e) =>
+                        setCreateForm((p) => ({ ...p, useOwnerQr: e.target.checked }))
+                      }
+                      className="w-4 h-4 accent-[#1D4ED8]"
+                    />
+                    <span>ใช้ QR Code เจ้าของระบบเป็น QR รับเงินของวงนี้</span>
+                  </label>
+                )}
+
+                <button
+                  type="submit"
+                  className={`w-full min-h-[44px] rounded-xl text-sm font-semibold cursor-pointer ${btnPrimary}`}
+                >
+                  สร้างกลุ่ม
+                </button>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Modal: Payer QR Code Viewer + Save Image Card Button */}
-      {qrViewerData && (
-        <div
-          onClick={() => setQrViewerData(null)}
-          className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 anim-backdrop"
-        >
+      {typeof document !== 'undefined' &&
+        qrViewerData &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[24px] border p-5 shadow-2xl anim-modal text-center space-y-4 ${bgCard}`}
+            onClick={() => setQrViewerData(null)}
+            onTouchMove={(e) => {
+              if (e.target === e.currentTarget) e.preventDefault();
+            }}
+            className="fixed inset-0 h-[100dvh] w-screen z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-hidden overscroll-none touch-none anim-backdrop"
           >
-            <div className="flex items-center justify-between">
-              <div className="text-left min-w-0">
-                <h3 className="text-sm font-semibold truncate">
-                  {qrViewerData.memberLabel
-                    ? `QR รับเงิน (${qrViewerData.memberLabel})`
-                    : 'QR รับเงินค่าเหล้า'}
-                </h3>
-                <p className={`text-xs truncate ${textMuted}`}>
-                  {qrViewerData.group.venueName} · โอนให้ {qrViewerData.group.payerName || ownerName}
-                </p>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-sm max-h-[92dvh] flex flex-col rounded-[24px] border p-4 sm:p-5 shadow-2xl anim-modal text-center gap-3 overflow-hidden ${bgCard}`}
+            >
+              <div className="flex items-center justify-between shrink-0">
+                <div className="text-left min-w-0">
+                  <h3 className="text-sm font-semibold truncate">
+                    {qrViewerData.memberLabel
+                      ? `QR รับเงิน (${qrViewerData.memberLabel})`
+                      : 'QR รับเงินค่าเหล้า'}
+                  </h3>
+                  <p className={`text-xs truncate ${textMuted}`}>
+                    {qrViewerData.group.venueName} · โอนให้ {qrViewerData.group.payerName || ownerName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQrViewerData(null)}
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setQrViewerData(null)}
-                className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            {(() => {
-              const t = getGroupCalculations(qrViewerData.group);
-              const displayAmt =
-                typeof qrViewerData.amountOverride === 'number'
-                  ? qrViewerData.amountOverride
-                  : t.perPerson;
-              const qrSrc = qrViewerData.group.payerQrImage || ownerQrImage;
-              const canShare =
-                typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-              return (
-                <>
-                  <div className={`rounded-2xl border p-3.5 ${bgSubtle}`}>
-                    <p className={`text-xs ${textMuted}`}>
-                      {qrViewerData.memberLabel
-                        ? `ยอดที่ ${qrViewerData.memberLabel} ต้องจ่าย`
-                        : `ยอดโอนเฉลี่ย (${t.people} คน)`}
-                    </p>
-                    <p className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                      ฿{formatMoney(displayAmt)}
-                    </p>
-                  </div>
+              {(() => {
+                const t = getGroupCalculations(qrViewerData.group);
+                const displayAmt =
+                  typeof qrViewerData.amountOverride === 'number'
+                    ? qrViewerData.amountOverride
+                    : t.perPerson;
+                const qrSrc = qrViewerData.group.payerQrImage || ownerQrImage;
+                const canShare =
+                  typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+                return (
+                  <>
+                    <div className={`rounded-2xl border p-3 shrink-0 ${bgSubtle}`}>
+                      <p className={`text-xs ${textMuted}`}>
+                        {qrViewerData.memberLabel
+                          ? `ยอดที่ ${qrViewerData.memberLabel} ต้องจ่าย`
+                          : `ยอดโอนเฉลี่ย (${t.people} คน)`}
+                      </p>
+                      <p className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                        ฿{formatMoney(displayAmt)}
+                      </p>
+                    </div>
 
-                  {qrSrc ? (
-                    <>
-                      <div className="bg-white p-3 rounded-2xl border border-slate-200 inline-block mx-auto">
-                        <img
-                          src={qrSrc}
-                          alt="QR รับเงิน"
-                          className="max-h-72 w-auto object-contain rounded-lg"
-                        />
-                      </div>
+                    {qrSrc ? (
+                      <>
+                        <div className="w-full flex-1 min-h-0 bg-white p-2.5 rounded-2xl border border-slate-200 flex items-center justify-center overflow-hidden select-none">
+                          <img
+                            src={qrSrc}
+                            alt="QR รับเงิน"
+                            draggable={false}
+                            className="block max-h-[48dvh] max-w-full w-auto h-auto object-contain mx-auto rounded-lg select-none pointer-events-none"
+                          />
+                        </div>
 
-                      <div className={canShare ? 'grid grid-cols-3 gap-2' : ''}>
-                        <button
-                          type="button"
-                          disabled={isSavingQrCard}
-                          onClick={() => handleSaveQrCardImage(false)}
-                          className={`${
-                            canShare ? 'col-span-2' : 'w-full'
-                          } min-h-[42px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${btnPrimary}`}
-                        >
-                          {isSavingQrCard ? (
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                          ) : (
-                            <Download className="w-4 h-4" />
-                          )}
-                          <span>บันทึกรูป QR พร้อมยอดเงิน</span>
-                        </button>
-                        {canShare && (
+                        <div className={`${canShare ? 'grid grid-cols-3 gap-2' : ''} shrink-0`}>
                           <button
                             type="button"
                             disabled={isSavingQrCard}
-                            onClick={() => handleSaveQrCardImage(true)}
-                            className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
+                            onClick={() => handleSaveQrCardImage(false)}
+                            className={`${
+                              canShare ? 'col-span-2' : 'w-full'
+                            } min-h-[42px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${btnPrimary}`}
                           >
-                            <Share2 className="w-4 h-4" />
-                            <span>แชร์</span>
+                            {isSavingQrCard ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Download className="w-4 h-4" />
+                            )}
+                            <span>บันทึกรูป QR พร้อมยอดเงิน</span>
                           </button>
-                        )}
+                          {canShare && (
+                            <button
+                              type="button"
+                              disabled={isSavingQrCard}
+                              onClick={() => handleSaveQrCardImage(true)}
+                              className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
+                            >
+                              <Share2 className="w-4 h-4" />
+                              <span>แชร์</span>
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <div className={`rounded-2xl border p-6 shrink-0 ${bgSubtle}`}>
+                        <QrCode className={`w-8 h-8 mx-auto mb-2 opacity-50 ${textMuted}`} />
+                        <p className="text-xs font-semibold">ยังไม่ได้ใส่รูป QR Code</p>
+                        <p className={`text-[11px] mt-1 ${textMuted}`}>
+                          กดใส่ QR เจ้าของระบบ หรืออัปโหลด QR ในหน้ากลุ่มนี้
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQrViewerData(null);
+                            onOpenOwnerQrModal();
+                          }}
+                          className={`mt-3 min-h-[36px] px-4 rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
+                        >
+                          ใส่ QR เจ้าของระบบ
+                        </button>
                       </div>
-                    </>
-                  ) : (
-                    <div className={`rounded-2xl border p-6 ${bgSubtle}`}>
-                      <QrCode className={`w-8 h-8 mx-auto mb-2 opacity-50 ${textMuted}`} />
-                      <p className="text-xs font-semibold">ยังไม่ได้ใส่รูป QR Code</p>
-                      <p className={`text-[11px] mt-1 ${textMuted}`}>
-                        กดใส่ QR เจ้าของระบบ หรืออัปโหลด QR ในหน้ากลุ่มนี้
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQrViewerData(null);
-                          onOpenOwnerQrModal();
-                        }}
-                        className={`mt-3 min-h-[36px] px-4 rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
-                      >
-                        ใส่ QR เจ้าของระบบ
-                      </button>
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-          </div>
-        </div>
-      )}
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Lightbox: Full Slip Image */}
-      {viewingSlipImg && (
-        <div
-          onClick={() => setViewingSlipImg(null)}
-          className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-4"
-        >
-          <button
-            type="button"
+      {typeof document !== 'undefined' &&
+        viewingSlipImg &&
+        createPortal(
+          <div
             onClick={() => setViewingSlipImg(null)}
-            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"
+            className="fixed inset-0 h-[100dvh] w-screen z-[85] bg-black/85 flex items-center justify-center p-4 overflow-hidden overscroll-none touch-none"
           >
-            <X className="w-5 h-5" />
-          </button>
-          <img
-            src={viewingSlipImg}
-            alt="รูปสลิปขยาย"
-            className="max-h-[88vh] max-w-[94vw] rounded-2xl object-contain"
-          />
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => setViewingSlipImg(null)}
+              className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={viewingSlipImg}
+              alt="รูปสลิปขยาย"
+              className="max-h-[88vh] max-w-[94vw] rounded-2xl object-contain"
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

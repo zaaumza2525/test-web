@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Lock,
   Unlock,
@@ -842,7 +843,7 @@ function getTypeMeta(type, isProxy, offsetCategory = '') {
 const MOTION_STYLES = `
   @keyframes ledgerViewEnter {
     from { opacity: 0; transform: translateY(7px); }
-    to { opacity: 1; transform: translateY(0); }
+    to { opacity: 1; transform: none; }
   }
   @keyframes ledgerModalEnter {
     from { opacity: 0; transform: scale(0.965) translateY(8px); }
@@ -873,13 +874,13 @@ const MOTION_STYLES = `
     100% { transform: translateY(100%); opacity: 0.15; }
   }
   .anim-view {
-    animation: ledgerViewEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: ledgerViewEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   }
   .anim-stagger-1 {
-    animation: ledgerViewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms both;
+    animation: ledgerViewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms backwards;
   }
   .anim-stagger-2 {
-    animation: ledgerViewEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) 80ms both;
+    animation: ledgerViewEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) 80ms backwards;
   }
   .anim-modal {
     animation: ledgerModalEnter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -1281,6 +1282,44 @@ export default function App() {
   const cloudHydratedRef = useRef(false);
   const suppressNextAutoPushRef = useRef(false);
   const lastSyncedAtRef = useRef(0);
+
+  useEffect(() => {
+    if (!showOwnerQrModal || typeof document === 'undefined' || typeof window === 'undefined') {
+      return undefined;
+    }
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyTouchAction = body.style.touchAction;
+
+    html.style.overflow = 'hidden';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+    body.style.touchAction = 'none';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+      body.style.overflow = prevBodyOverflow;
+      body.style.touchAction = prevBodyTouchAction;
+      window.scrollTo(0, scrollY);
+    };
+  }, [showOwnerQrModal]);
 
   // Auto-initialize LINE MINI App (LIFF SDK) when LIFF ID is configured
   useEffect(() => {
@@ -3996,7 +4035,7 @@ export default function App() {
     if (!file) return;
     e.target.value = '';
     try {
-      const dataUrl = await compressImageToDataUrl(file, 720, 0.8);
+      const dataUrl = await compressImageToDataUrl(file, 900, 0.85);
       setOwnerQrImage(dataUrl);
       showToastMessage('บันทึก QR Code เจ้าของระบบเรียบร้อยแล้ว', 'success');
     } catch {
@@ -9959,88 +9998,95 @@ slipApiProvider === p.id ? pillActive : textMuted
       {/* ========================== */}
       {/* MODAL: OWNER QR CODE       */}
       {/* ========================== */}
-      {showOwnerQrModal && (
-        <div
-          onClick={() => setShowOwnerQrModal(false)}
-          className="fixed inset-0 z-[60] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4 anim-backdrop"
-        >
+      {typeof document !== 'undefined' &&
+        showOwnerQrModal &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[24px] border p-5 shadow-2xl anim-modal space-y-4 ${bgCard}`}
+            onClick={() => setShowOwnerQrModal(false)}
+            onTouchMove={(e) => {
+              if (e.target === e.currentTarget) e.preventDefault();
+            }}
+            className="fixed inset-0 h-[100dvh] w-screen z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-hidden overscroll-none touch-none anim-backdrop"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h3 className="text-base font-semibold truncate">QR Code เจ้าของระบบ</h3>
-                <p className={`text-xs truncate ${textMuted}`}>{OWNER_NAME}</p>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-sm max-h-[90dvh] flex flex-col rounded-[24px] border p-4 sm:p-5 shadow-2xl anim-modal gap-3 overflow-hidden ${bgCard}`}
+            >
+              <div className="flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold truncate">QR Code เจ้าของระบบ</h3>
+                  <p className={`text-xs truncate ${textMuted}`}>{OWNER_NAME}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOwnerQrModal(false)}
+                  className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowOwnerQrModal(false)}
-                className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
-              >
-                <X className="w-4 h-4" />
-              </button>
+
+              <input
+                ref={ownerQrInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleOwnerQrUpload}
+                className="hidden"
+              />
+
+              {ownerQrImage ? (
+                <div className="flex flex-col gap-3 text-center flex-1 min-h-0">
+                  <div className="w-full flex-1 min-h-0 bg-white p-2.5 rounded-2xl border border-slate-200 flex items-center justify-center overflow-hidden select-none">
+                    <img
+                      src={ownerQrImage}
+                      alt={`QR รับเงิน ${OWNER_NAME}`}
+                      draggable={false}
+                      className="block max-h-[56dvh] max-w-full w-auto h-auto object-contain mx-auto rounded-lg select-none pointer-events-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => ownerQrInputRef.current?.click()}
+                      className={`min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>เปลี่ยนรูป QR</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOwnerQrImage('');
+                        showToastMessage('ลบ QR Code เจ้าของระบบแล้ว', 'neutral');
+                      }}
+                      className={`min-h-[40px] rounded-xl border text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>ลบ QR</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => ownerQrInputRef.current?.click()}
+                  className={`w-full rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer transition-colors ${
+                    darkMode
+                      ? 'border-slate-700 hover:border-slate-500 bg-slate-900/40'
+                      : 'border-slate-300 hover:border-slate-500 bg-slate-50/70'
+                  }`}
+                >
+                  <QrCode className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
+                  <p className="text-sm font-semibold">แตะเพื่อใส่รูป QR Code ของคุณ</p>
+                  <p className={`text-xs mt-1 ${textMuted}`}>
+                    ใช้รับโอนเงินและดึงไปใช้ในวงหารร้านเหล้าได้ทันที
+                  </p>
+                </button>
+              )}
             </div>
-
-            <input
-              ref={ownerQrInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleOwnerQrUpload}
-              className="hidden"
-            />
-
-            {ownerQrImage ? (
-              <div className="space-y-3 text-center">
-                <div className="bg-white p-3 rounded-2xl border border-slate-200 inline-block mx-auto">
-                  <img
-                    src={ownerQrImage}
-                    alt={`QR รับเงิน ${OWNER_NAME}`}
-                    className="max-h-72 w-auto object-contain rounded-lg"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => ownerQrInputRef.current?.click()}
-                    className={`min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>เปลี่ยนรูป QR</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOwnerQrImage('');
-                      showToastMessage('ลบ QR Code เจ้าของระบบแล้ว', 'neutral');
-                    }}
-                    className={`min-h-[40px] rounded-xl border text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 cursor-pointer ${bgSubtle}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>ลบ QR</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => ownerQrInputRef.current?.click()}
-                className={`w-full rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer transition-colors ${
-                  darkMode
-                    ? 'border-slate-700 hover:border-slate-500 bg-slate-900/40'
-                    : 'border-slate-300 hover:border-slate-500 bg-slate-50/70'
-                }`}
-              >
-                <QrCode className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
-                <p className="text-sm font-semibold">แตะเพื่อใส่รูป QR Code ของคุณ</p>
-                <p className={`text-xs mt-1 ${textMuted}`}>
-                  ใช้รับโอนเงินและดึงไปใช้ในวงหารร้านเหล้าได้ทันที
-                </p>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* ========================== */}
       {/* MODAL: CONFIRM RESET       */}

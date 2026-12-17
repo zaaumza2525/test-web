@@ -26,8 +26,19 @@ function loadImage(src) {
       return;
     }
     const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
+    if (!src.startsWith('data:') && !src.startsWith('blob:')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = async () => {
+      if (typeof img.decode === 'function') {
+        try {
+          await img.decode();
+        } catch {
+          // Proceed cleanly even if decode rejects on already-loaded image
+        }
+      }
+      resolve(img);
+    };
     img.onerror = () => reject(new Error('Failed to load image'));
     img.src = src;
   });
@@ -127,7 +138,6 @@ export async function generatePaymentQrCardPng({
   const qrFrameSize = 540;
   const fontStack = "Inter, 'Noto Sans Thai', 'Sarabun', system-ui, -apple-system, sans-serif";
 
-  // Measure drink summary lines first so canvas height fits cleanly
   const measureCanvas = document.createElement('canvas');
   const mCtx = measureCanvas.getContext('2d');
   mCtx.font = `500 22px ${fontStack}`;
@@ -207,7 +217,7 @@ export async function generatePaymentQrCardPng({
   ctx.font = `800 58px ${fontStack}`;
   ctx.fillText(`฿${amountText}`, canvasW / 2, amtBoxY + 114, amtBoxW - 40);
 
-  // QR Image Frame
+  // QR Image Frame (preserve full natural aspect ratio, never cropped)
   const qrFrameX = (canvasW - qrFrameSize) / 2;
   const qrFrameY = amtBoxY + amountBoxH + 28;
   ctx.fillStyle = '#FFFFFF';
@@ -219,9 +229,11 @@ export async function generatePaymentQrCardPng({
 
   const innerPad = 24;
   const maxQrDim = qrFrameSize - innerPad * 2;
-  const scale = Math.min(maxQrDim / (qrImg.width || 1), maxQrDim / (qrImg.height || 1));
-  const drawW = (qrImg.width || maxQrDim) * scale;
-  const drawH = (qrImg.height || maxQrDim) * scale;
+  const natW = qrImg.naturalWidth || qrImg.width || 1;
+  const natH = qrImg.naturalHeight || qrImg.height || 1;
+  const scale = Math.min(maxQrDim / natW, maxQrDim / natH);
+  const drawW = natW * scale;
+  const drawH = natH * scale;
   const drawX = qrFrameX + (qrFrameSize - drawW) / 2;
   const drawY = qrFrameY + (qrFrameSize - drawH) / 2;
   ctx.drawImage(qrImg, drawX, drawY, drawW, drawH);
@@ -276,8 +288,8 @@ export async function generatePaymentQrCardPng({
 async function normalizeImageToJpeg(src) {
   const img = await loadImage(src);
   const maxDim = 1400;
-  let w = img.width || 800;
-  let h = img.height || 1000;
+  let w = img.naturalWidth || img.width || 800;
+  let h = img.naturalHeight || img.height || 1000;
   if (w > maxDim || h > maxDim) {
     const ratio = Math.min(maxDim / w, maxDim / h);
     w = Math.round(w * ratio);
@@ -290,41 +302,27 @@ async function normalizeImageToJpeg(src) {
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, w, h);
   ctx.drawImage(img, 0, 0, w, h);
-  return {
-    dataUrl: canvas.toDataURL('image/jpeg', 0.88),
-    width: w,
-    height: h,
-  };
-}
-
-async function waitForImagesLoaded(container) {
-  const imgs = Array.from(container.querySelectorAll('img'));
-  await Promise.all(
-    imgs.map(
-      (img) =>
-        new Promise((resolve) => {
-          if (img.complete) {
-            resolve();
-            return;
-          }
-          img.onload = () => resolve();
-          img.onerror = () => resolve();
-        })
-    )
-  );
-}
-
-function chunkArray(arr, size) {
-  const out = [];
-  for (let i = 0; i < arr.length; i += size) {
-    out.push(arr.slice(i, i + size));
+  try {
+    return {
+      dataUrl: canvas.toDataURL('image/jpeg', 0.92),
+      format: 'JPEG',
+      width: w,
+      height: h,
+    };
+  } catch (err) {
+    if (typeof src === 'string' && /^data:image\/(jpeg|jpg);/i.test(src)) {
+      return { dataUrl: src, format: 'JPEG', width: w, height: h };
+    }
+    if (typeof src === 'string' && /^data:image\/png;/i.test(src)) {
+      return { dataUrl: src, format: 'PNG', width: w, height: h };
+    }
+    throw err;
   }
-  return out;
 }
 
 /**
- * Export a readable, Thai-safe PDF report with non-zero categories, per-person breakdown,
- * payer QR code, and attached slip images cleanly laid out across A4 pages.
+ * Export a Thai restaurant cash receipt style PDF ("บิลเงินสด") fitted cleanly to the PDF borders.
+ * QR and slip images are rendered directly via jsPDF addImage() so they never appear blank on iOS Safari.
  */
 export async function exportBarSplitPdf({
   group,
@@ -338,6 +336,7 @@ export async function exportBarSplitPdf({
   const dateLabel = formatThaiDateLabel(group.date);
   const qrSrc = group.payerQrImage || ownerQrImage || '';
   const slips = Array.isArray(group.slips) ? group.slips : [];
+  const items = Array.isArray(group.items) ? group.items : [];
   const hasMembers = calc.members.length > 0;
   const activeCats = Array.isArray(calc.activeCategoryBreakdown)
     ? calc.activeCategoryBreakdown
@@ -345,19 +344,18 @@ export async function exportBarSplitPdf({
 
   const offscreen = document.createElement('div');
   offscreen.style.cssText =
-    'position:fixed;left:-10000px;top:0;width:794px;background:#ffffff;color:#0f172a;font-family:Inter,system-ui,-apple-system,sans-serif;z-index:-1;';
+    'position:fixed;left:-10000px;top:0;width:440px;background:#ffffff;color:#0f172a;font-family:Inter,system-ui,-apple-system,sans-serif;z-index:-1;';
   document.body.appendChild(offscreen);
 
-  const renderBlockCanvas = async (html) => {
+  const renderReceiptCanvas = async (html) => {
     const block = document.createElement('div');
     block.style.cssText =
-      'width:794px;padding:18px 24px;background:#ffffff;color:#0f172a;box-sizing:border-box;font-family:Inter,system-ui,-apple-system,sans-serif;';
+      'width:440px;padding:12px 14px;background:#ffffff;color:#0f172a;box-sizing:border-box;font-family:Inter,system-ui,-apple-system,sans-serif;line-height:1.4;';
     block.innerHTML = html;
     offscreen.innerHTML = '';
     offscreen.appendChild(block);
-    await waitForImagesLoaded(block);
     return html2canvas(block, {
-      scale: 2,
+      scale: 3,
       backgroundColor: '#ffffff',
       useCORS: true,
       logging: false,
@@ -365,104 +363,109 @@ export async function exportBarSplitPdf({
   };
 
   try {
-    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    const margin = 10;
-    const usableW = 190;
-    const maxY = 287;
-    let cursorY = margin;
+    const pageW = 110;
+    const pad = 3;
+    const usableW = pageW - pad * 2;
 
-    const placeCanvasBlock = (canvas, forceNewPage = false) => {
-      const imgW = usableW;
-      const imgH = (canvas.height * usableW) / canvas.width;
-      if (forceNewPage || (cursorY > margin && cursorY + imgH > maxY)) {
-        pdf.addPage();
-        cursorY = margin;
-      }
-      const dataUrl = canvas.toDataURL('image/png');
-      pdf.addImage(dataUrl, 'PNG', margin, cursorY, imgW, imgH, undefined, 'FAST');
-      cursorY += imgH + 3.5;
-    };
+    const memberNameMap = {};
+    calc.members.forEach((m) => {
+      memberNameMap[m.id] = m.name;
+    });
 
-    // 1. Header + KPI Summary + Non-Zero Category Breakdown
-    const catHtml =
+    // Itemized Receipt Rows
+    const itemsRowsHtml =
+      items.length > 0
+        ? items
+            .map((it) => {
+              const qty =
+                Number.isFinite(Number(it.qty)) && Number(it.qty) >= 1
+                  ? Math.round(Number(it.qty))
+                  : 1;
+              const unitPrice =
+                Number.isFinite(Number(it.unitPrice)) && Number(it.unitPrice) > 0
+                  ? Number(it.unitPrice)
+                  : Number(it.amount) || 0;
+              const total = unitPrice * qty;
+              const catDisplay =
+                it.category === 'other'
+                  ? (it.customCategory || '').trim() || 'อื่นๆ'
+                  : {
+                      liquor: 'ค่าเหล้า',
+                      mixer: 'มิกเซอร์',
+                      beer: 'เบียร์',
+                      cocktail: 'ค็อกเทล',
+                      bucket: 'บัคเก็ต',
+                    }[it.category] || 'ค่าเหล้า';
+              const consumerNames =
+                Array.isArray(it.consumers) && it.consumers.length > 0
+                  ? it.consumers.map((cid) => memberNameMap[cid]).filter(Boolean)
+                  : [];
+              const whoText =
+                consumerNames.length > 0 ? consumerNames.join(', ') : `ทุกคน (${calc.people} คน)`;
+              return `
+                <div style="padding:5px 0;border-bottom:1px dotted #e2e8f0;">
+                  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                    <div style="flex:1;min-width:0;font-size:13px;font-weight:700;color:#0f172a;word-break:break-word;">
+                      ${escapeHtml(it.label || catDisplay)}
+                    </div>
+                    <div style="width:42px;text-align:right;font-size:12px;font-weight:600;color:#334155;white-space:nowrap;">
+                      ×${qty}
+                    </div>
+                    <div style="width:82px;text-align:right;font-size:13px;font-weight:700;color:#0f172a;white-space:nowrap;">
+                      ฿${escapeHtml(formatMoney(total))}
+                    </div>
+                  </div>
+                  <div style="font-size:10.5px;color:#64748b;margin-top:2px;">
+                    ${escapeHtml(catDisplay)} · ฿${escapeHtml(formatMoney(unitPrice))}/หน่วย · คนหาร: ${escapeHtml(whoText)}
+                  </div>
+                </div>`;
+            })
+            .join('')
+        : `<div style="padding:8px 0;text-align:center;font-size:12px;color:#64748b;">ไม่มีรายการค่าใช้จ่าย</div>`;
+
+    // Non-Zero Category Subtotals
+    const catSubtotalHtml =
       activeCats.length > 0
         ? `
-        <div style="margin-top:14px;">
-          <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:8px;">สรุปเฉพาะหมวดที่มียอดค่าใช้จ่าย</div>
-          <div style="display:grid;grid-template-columns:repeat(${Math.min(3, activeCats.length)},1fr);gap:8px;">
+          <div style="border-top:1.5px dashed #94a3b8;margin:8px 0;padding-top:7px;">
+            <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;">สรุปเฉพาะหมวดที่มียอด</div>
             ${activeCats
               .map(
                 (cat) => `
-              <div style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:10px 12px;">
-                <div style="font-size:11px;font-weight:600;color:#475569;">${escapeHtml(cat.label)}</div>
-                <div style="font-size:16px;font-weight:700;color:#0f172a;margin-top:3px;">฿${escapeHtml(formatMoney(cat.total))}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#334155;padding:1.5px 0;">
+                <span>${escapeHtml(cat.label)}</span>
+                <span style="font-weight:600;color:#0f172a;">฿${escapeHtml(formatMoney(cat.total))}</span>
               </div>`
               )
               .join('')}
-          </div>
-        </div>`
+          </div>`
         : '';
 
-    const kpi2Title = hasMembers
-      ? `โอนแล้ว (${calc.paidCount}/${calc.payingMembersCount ?? calc.members.length} คน)`
-      : `เฉลี่ยต่อคน (${calc.people} คน)`;
-    const kpi2Val = hasMembers ? formatMoney(calc.paidTotal) : formatMoney(calc.perPerson);
-    const kpi3Title = hasMembers
-      ? `ยอดที่ยังไม่ได้จ่าย (${calc.unpaidMembers.length} คน)`
-      : 'สลิป / บิลประกอบ';
-    const kpi3Val = hasMembers
-      ? `฿${formatMoney(calc.unpaidTotal)}`
-      : `${slips.length} ใบ`;
-
-    const headerHtml = `
-      <div style="border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
-        <div style="background:#0f172a;color:#ffffff;padding:18px 20px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
-          <div>
-            <div style="font-size:11px;color:#94a3b8;font-weight:600;letter-spacing:0.4px;">สรุปบิลหารร้านเหล้า</div>
-            <div style="font-size:22px;font-weight:700;margin-top:3px;">${escapeHtml(group.venueName || 'วงร้านเหล้า')}</div>
-            <div style="font-size:12px;color:#cbd5e1;margin-top:5px;">
-              วันที่: ${escapeHtml(dateLabel)} · จำนวนคน: ${calc.people} คน · คนออกเงินก่อน: <strong style="color:#ffffff;">${escapeHtml(payerName)}</strong>
-            </div>
-          </div>
-          <div style="text-align:right;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.15);border-radius:10px;padding:8px 12px;">
-            <div style="font-size:10px;color:#cbd5e1;">ยอดรวมทั้งโต๊ะ</div>
-            <div style="font-size:20px;font-weight:800;color:#34d399;">฿${escapeHtml(formatMoney(calc.total))}</div>
-          </div>
+    // Paid / Unpaid summary lines
+    const payingCount = calc.payingMembersCount ?? calc.members.length;
+    const statusLinesHtml = hasMembers
+      ? `
+        <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#047857;margin-top:4px;">
+          <span>โอนแล้ว (${calc.paidCount}/${payingCount} คน)</span>
+          <span style="font-weight:700;">฿${escapeHtml(formatMoney(calc.paidTotal))}</span>
         </div>
-        <div style="padding:14px 18px;background:#ffffff;">
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;">
-            <div style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:10px 12px;">
-              <div style="font-size:11px;color:#64748b;font-weight:600;">ยอดรวมทั้งโต๊ะ</div>
-              <div style="font-size:18px;font-weight:700;color:#0f172a;margin-top:3px;">฿${escapeHtml(formatMoney(calc.total))}</div>
-            </div>
-            <div style="border:1px solid #a7f3d0;background:#ecfdf5;border-radius:10px;padding:10px 12px;">
-              <div style="font-size:11px;color:#047857;font-weight:600;">${escapeHtml(kpi2Title)}</div>
-              <div style="font-size:18px;font-weight:700;color:#059669;margin-top:3px;">฿${escapeHtml(kpi2Val)}</div>
-            </div>
-            <div style="border:1px solid ${hasMembers ? '#fde68a' : '#e2e8f0'};background:${hasMembers ? '#fffbeb' : '#f8fafc'};border-radius:10px;padding:10px 12px;">
-              <div style="font-size:11px;color:${hasMembers ? '#b45309' : '#64748b'};font-weight:600;">${escapeHtml(kpi3Title)}</div>
-              <div style="font-size:18px;font-weight:700;color:${hasMembers ? '#d97706' : '#0f172a'};margin-top:3px;">${escapeHtml(kpi3Val)}</div>
-            </div>
-          </div>
-          ${catHtml}
-        </div>
-      </div>
-    `;
-    placeCanvasBlock(await renderBlockCanvas(headerHtml), false);
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:#b45309;margin-top:2px;">
+          <span>ยอดค้างจ่าย (${calc.unpaidMembers.length} คน)</span>
+          <span style="font-weight:700;">฿${escapeHtml(formatMoney(calc.unpaidTotal))}</span>
+        </div>`
+      : `
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:#047857;margin-top:4px;">
+          <span>เฉลี่ยต่อคน (${calc.people} คน)</span>
+          <span style="font-weight:700;">฿${escapeHtml(formatMoney(calc.perPerson))}</span>
+        </div>`;
 
-    // 2. Per-Person Transfer Table (chunked cleanly so rows never split mid-line)
-    if (hasMembers) {
-      const memberChunks = chunkArray(calc.perMemberList, 12);
-      for (let cIdx = 0; cIdx < memberChunks.length; cIdx += 1) {
-        const chunk = memberChunks[cIdx];
-        const rowsHtml = chunk
-          .map((m, i) => {
-            const globalNo = cIdx * 12 + i + 1;
+    // Per-Person Transfer Breakdown
+    const memberRowsHtml = hasMembers
+      ? calc.perMemberList
+          .map((m, idx) => {
             const ownDrinks =
               m.drinks.length > 0
-                ? m.drinks
-                    .map((d) => `${d.label}${d.qty > 1 ? `×${d.qty}` : ''}`)
-                    .join(', ')
+                ? m.drinks.map((d) => `${d.label}${d.qty > 1 ? `×${d.qty}` : ''}`).join(', ')
                 : 'ไม่มีรายการ';
             const treatNotes =
               Array.isArray(m.treatingList) && m.treatingList.length > 0
@@ -470,214 +473,274 @@ export async function exportBarSplitPdf({
                     .map((tr) => `+ เลี้ยง ${tr.memberName} (฿${formatMoney(tr.amount)})`)
                     .join(', ')
                 : '';
-            const drinksText = m.treatedByName
+            const detailText = m.treatedByName
               ? `${ownDrinks} (ย้ายยอด ฿${formatMoney(m.ownTotal)} ไปที่ ${m.treatedByName})`
               : [ownDrinks, treatNotes].filter(Boolean).join(' · ');
 
-            const badge = m.treatedByName
-              ? `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#f3e8ff;color:#6b21a8;border:1px solid #d8b4fe;">${escapeHtml(m.treatedByName)} เลี้ยง</span>`
+            const statusBadge = m.treatedByName
+              ? `<span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:700;background:#f3e8ff;color:#6b21a8;border:1px solid #d8b4fe;">${escapeHtml(m.treatedByName)} เลี้ยง</span>`
               : m.paid
-              ? `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#d1fae5;color:#065f46;border:1px solid #a7f3d0;">โอนแล้ว ✓</span>`
-              : `<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">ยังไม่โอน</span>`;
+              ? `<span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:700;background:#d1fae5;color:#065f46;border:1px solid #a7f3d0;">โอนแล้ว ✓</span>`
+              : `<span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">ยังไม่โอน</span>`;
 
-            const amountColor = m.treatedByName
-              ? '#7e22ce'
-              : m.paid
-              ? '#64748b'
-              : '#059669';
+            const amtColor = m.treatedByName ? '#7e22ce' : m.paid ? '#64748b' : '#059669';
 
             return `
-              <tr style="border-top:1px solid #e2e8f0;background:${m.paid || m.treatedByName ? '#f8fafc' : '#ffffff'};">
-                <td style="padding:8px 10px;font-size:11px;color:#64748b;width:30px;">${globalNo}</td>
-                <td style="padding:8px 10px;font-size:12px;font-weight:700;color:#0f172a;white-space:nowrap;">${escapeHtml(m.name)}</td>
-                <td style="padding:8px 10px;font-size:11px;color:#475569;">${escapeHtml(drinksText)}</td>
-                <td style="padding:8px 10px;text-align:center;white-space:nowrap;">${badge}</td>
-                <td style="padding:8px 10px;font-size:13px;font-weight:700;text-align:right;white-space:nowrap;color:${amountColor};">
-                  ฿${escapeHtml(formatMoney(m.total))}
-                </td>
-              </tr>`;
+              <div style="padding:6px 0;border-bottom:1px dotted #e2e8f0;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;">
+                    <span style="font-size:12.5px;font-weight:700;color:#0f172a;">${idx + 1}. ${escapeHtml(m.name)}</span>
+                    ${statusBadge}
+                  </div>
+                  <div style="font-size:13.5px;font-weight:800;color:${amtColor};white-space:nowrap;">
+                    ฿${escapeHtml(formatMoney(m.total))}
+                  </div>
+                </div>
+                <div style="font-size:10.5px;color:#475569;margin-top:2px;word-break:break-word;">
+                  ${escapeHtml(detailText)}
+                </div>
+              </div>`;
           })
-          .join('');
-
-        const membersTableHtml = `
-          <div style="border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
-            <div style="padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:13px;font-weight:700;color:#0f172a;">ยอดที่ต้องโอนแยกรายคน ${memberChunks.length > 1 ? `(${cIdx + 1}/${memberChunks.length})` : ''}</span>
-              <span style="font-size:11px;color:#475569;">โอนให้: <strong>${escapeHtml(payerName)}</strong></span>
-            </div>
-            <table style="width:100%;border-collapse:collapse;text-align:left;">
-              <thead>
-                <tr style="background:#f1f5f9;font-size:11px;color:#475569;">
-                  <th style="padding:7px 10px;">#</th>
-                  <th style="padding:7px 10px;">ชื่อ</th>
-                  <th style="padding:7px 10px;">รายการที่กิน</th>
-                  <th style="padding:7px 10px;text-align:center;">สถานะ</th>
-                  <th style="padding:7px 10px;text-align:right;">ยอดโอน</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-          </div>
-        `;
-        placeCanvasBlock(await renderBlockCanvas(membersTableHtml), false);
-      }
-    } else {
-      const noMembersHtml = `
-        <div style="border:1px solid #a7f3d0;background:#ecfdf5;border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;">
+          .join('')
+      : `
+        <div style="padding:8px 10px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;display:flex;justify-content:space-between;align-items:center;">
           <div>
-            <div style="font-size:12px;font-weight:700;color:#065f46;">ยอดโอนต่อคน (หารเท่ากัน ${calc.people} คน)</div>
-            <div style="font-size:11px;color:#047857;margin-top:2px;">โอนเข้าบัญชี: ${escapeHtml(payerName)}</div>
+            <div style="font-size:12px;font-weight:700;color:#065f46;">ยอดโอนต่อคน (${calc.people} คน)</div>
+            <div style="font-size:10.5px;color:#047857;">โอนเข้าบัญชี: ${escapeHtml(payerName)}</div>
           </div>
-          <div style="font-size:22px;font-weight:800;color:#059669;">฿${escapeHtml(formatMoney(calc.perPerson))}</div>
-        </div>
-      `;
-      placeCanvasBlock(await renderBlockCanvas(noMembersHtml), false);
-    }
+          <div style="font-size:16px;font-weight:800;color:#059669;">฿${escapeHtml(formatMoney(calc.perPerson))}</div>
+        </div>`;
 
-    // 3. Itemized Bill List (chunked cleanly)
-    const items = Array.isArray(group.items) ? group.items : [];
-    if (items.length > 0) {
-      const memberNameMap = {};
-      calc.members.forEach((m) => {
-        memberNameMap[m.id] = m.name;
-      });
-      const itemChunks = chunkArray(items, 14);
-      for (let cIdx = 0; cIdx < itemChunks.length; cIdx += 1) {
-        const chunk = itemChunks[cIdx];
-        const rowsHtml = chunk
-          .map((it) => {
-            const qty = Number.isFinite(Number(it.qty)) && Number(it.qty) >= 1 ? Math.round(Number(it.qty)) : 1;
-            const unitPrice =
-              Number.isFinite(Number(it.unitPrice)) && Number(it.unitPrice) > 0
-                ? Number(it.unitPrice)
-                : Number(it.amount) || 0;
-            const total = unitPrice * qty;
-            const catDisplay =
-              it.category === 'other'
-                ? (it.customCategory || '').trim() || 'อื่นๆ'
-                : {
-                    liquor: 'ค่าเหล้า',
-                    mixer: 'มิกเซอร์',
-                    beer: 'เบียร์',
-                    cocktail: 'ค็อกเทล',
-                    bucket: 'บัคเก็ต',
-                  }[it.category] || 'ค่าเหล้า';
-            const consumerNames =
-              Array.isArray(it.consumers) && it.consumers.length > 0
-                ? it.consumers.map((cid) => memberNameMap[cid]).filter(Boolean)
-                : [];
-            const whoText =
-              consumerNames.length > 0 ? consumerNames.join(', ') : `ทุกคน (${calc.people} คน)`;
-            return `
-              <tr style="border-top:1px solid #e2e8f0;">
-                <td style="padding:7px 10px;font-size:11px;font-weight:600;color:#334155;white-space:nowrap;">${escapeHtml(catDisplay)}</td>
-                <td style="padding:7px 10px;font-size:12px;font-weight:600;color:#0f172a;">${escapeHtml(it.label || catDisplay)}</td>
-                <td style="padding:7px 10px;font-size:11px;color:#475569;text-align:right;white-space:nowrap;">${qty} × ฿${escapeHtml(formatMoney(unitPrice))}</td>
-                <td style="padding:7px 10px;font-size:12px;font-weight:700;color:#0f172a;text-align:right;white-space:nowrap;">฿${escapeHtml(formatMoney(total))}</td>
-                <td style="padding:7px 10px;font-size:11px;color:#475569;">${escapeHtml(whoText)}</td>
-              </tr>`;
-          })
-          .join('');
-
-        const itemsTableHtml = `
-          <div style="border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
-            <div style="padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:700;color:#0f172a;">
-              รายละเอียดรายการค่าใช้จ่าย (${items.length} รายการ) ${itemChunks.length > 1 ? `· ${cIdx + 1}/${itemChunks.length}` : ''}
-            </div>
-            <table style="width:100%;border-collapse:collapse;text-align:left;">
-              <thead>
-                <tr style="background:#f1f5f9;font-size:11px;color:#475569;">
-                  <th style="padding:7px 10px;">หมวด</th>
-                  <th style="padding:7px 10px;">รายการ</th>
-                  <th style="padding:7px 10px;text-align:right;">จำนวน × ราคา</th>
-                  <th style="padding:7px 10px;text-align:right;">รวม</th>
-                  <th style="padding:7px 10px;">คนหาร</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-          </div>
-        `;
-        placeCanvasBlock(await renderBlockCanvas(itemsTableHtml), false);
+    // Pre-normalize QR image BEFORE generating receipt layout (never rendered via html2canvas)
+    let qrNorm = null;
+    if (qrSrc) {
+      try {
+        qrNorm = await normalizeImageToJpeg(qrSrc);
+      } catch {
+        qrNorm = null;
       }
     }
 
-    // 4. Payer QR Code Card
-    if (qrSrc) {
-      const qrHtml = `
-        <div style="border:1px solid #e2e8f0;border-radius:16px;padding:18px;text-align:center;background:#ffffff;">
-          <div style="font-size:14px;font-weight:700;color:#0f172a;">QR Code รับเงิน · โอนให้ ${escapeHtml(payerName)}</div>
-          <div style="font-size:11px;color:#64748b;margin-top:3px;">
-            ${escapeHtml(group.venueName || 'วงร้านเหล้า')} · ยอดรวมทั้งโต๊ะ ฿${escapeHtml(formatMoney(calc.total))}
-            ${hasMembers ? ` · ค้างจ่าย ฿${escapeHtml(formatMoney(calc.unpaidTotal))}` : ` · ตกคนละ ฿${escapeHtml(formatMoney(calc.perPerson))}`}
+    const qrHeadingHtml = qrNorm
+      ? `
+        <div style="border-top:1.5px dashed #94a3b8;margin-top:8px;padding-top:9px;text-align:center;">
+          <div style="font-size:13px;font-weight:800;color:#0f172a;">QR Code รับเงิน · โอนให้ ${escapeHtml(payerName)}</div>
+          <div style="font-size:11px;color:#475569;margin-top:2px;">
+            ${escapeHtml(group.venueName || 'วงร้านเหล้า')} · ยอดรวม ฿${escapeHtml(formatMoney(calc.total))} · ${
+              hasMembers ? `ค้างจ่าย ฿${escapeHtml(formatMoney(calc.unpaidTotal))}` : `คนละ ฿${escapeHtml(formatMoney(calc.perPerson))}`
+            }
           </div>
-          <div style="margin:14px auto 8px;display:inline-block;padding:12px;border:1px solid #cbd5e1;border-radius:14px;background:#ffffff;">
-            <img src="${qrSrc}" alt="QR" style="max-height:260px;max-width:260px;display:block;object-fit:contain;" />
-          </div>
-          <div style="font-size:11px;color:#475569;">สแกน QR นี้เพื่อโอนเงินคืน ${escapeHtml(payerName)}</div>
+        </div>`
+      : '';
+
+    const topHtml = `
+      <div>
+        <div style="text-align:center;padding-bottom:8px;">
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.6px;color:#475569;">บิลเงินสด · สรุปหารร้านเหล้า</div>
+          <div style="font-size:21px;font-weight:800;color:#0f172a;margin-top:2px;">${escapeHtml(group.venueName || 'วงร้านเหล้า')}</div>
         </div>
-      `;
-      placeCanvasBlock(await renderBlockCanvas(qrHtml), false);
+
+        <div style="border-top:1.5px dashed #94a3b8;padding:7px 0;font-size:11.5px;color:#334155;">
+          <div style="display:flex;justify-content:space-between;padding:1.5px 0;">
+            <span style="color:#64748b;">วันที่</span>
+            <span style="font-weight:600;color:#0f172a;">${escapeHtml(dateLabel)}</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;padding:1.5px 0;">
+            <span style="color:#64748b;">จำนวนคน</span>
+            <span style="font-weight:600;color:#0f172a;">${calc.people} คน</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;padding:1.5px 0;">
+            <span style="color:#64748b;">คนออกเงินก่อน</span>
+            <span style="font-weight:700;color:#0f172a;">${escapeHtml(payerName)}</span>
+          </div>
+        </div>
+
+        <div style="border-top:1.5px dashed #94a3b8;padding-top:7px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700;color:#475569;padding-bottom:4px;border-bottom:1px solid #cbd5e1;">
+            <span style="flex:1;">รายการค่าใช้จ่าย (${items.length})</span>
+            <span style="width:42px;text-align:right;">จำนวน</span>
+            <span style="width:82px;text-align:right;">รวม</span>
+          </div>
+          ${itemsRowsHtml}
+        </div>
+
+        ${catSubtotalHtml}
+
+        <div style="border-top:2px solid #0f172a;margin-top:8px;padding-top:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;">
+            <span style="font-size:14px;font-weight:800;color:#0f172a;">ยอดรวมทั้งโต๊ะ</span>
+            <span style="font-size:20px;font-weight:900;color:#0f172a;">฿${escapeHtml(formatMoney(calc.total))}</span>
+          </div>
+          ${statusLinesHtml}
+        </div>
+
+        <div style="border-top:1.5px dashed #94a3b8;margin-top:9px;padding-top:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <span style="font-size:12.5px;font-weight:800;color:#0f172a;">ยอดที่ต้องโอนแยกรายคน</span>
+            <span style="font-size:11px;color:#64748b;">โอนให้ ${escapeHtml(payerName)}</span>
+          </div>
+          ${memberRowsHtml}
+        </div>
+
+        ${qrHeadingHtml}
+      </div>
+    `;
+
+    const footerHtml = `
+      <div style="text-align:center;">
+        ${
+          qrNorm
+            ? `<div style="font-size:11.5px;font-weight:600;color:#334155;margin-bottom:6px;">สแกน QR นี้เพื่อโอนเงินคืน ${escapeHtml(payerName)}</div>`
+            : ''
+        }
+        <div style="border-top:1.5px dashed #94a3b8;padding-top:8px;font-size:11px;color:#64748b;font-weight:600;">
+          ขอบคุณครับ · บิลสรุปหารร้านเหล้า
+        </div>
+      </div>
+    `;
+
+    const topCanvas = await renderReceiptCanvas(topHtml);
+    const footerCanvas = await renderReceiptCanvas(footerHtml);
+
+    const topH = (topCanvas.height * usableW) / topCanvas.width;
+    const footerH = (footerCanvas.height * usableW) / footerCanvas.width;
+
+    let qrDrawW = 0;
+    let qrDrawH = 0;
+    let qrBoxW = 0;
+    let qrBoxH = 0;
+    let qrSectionH = 0;
+
+    if (qrNorm) {
+      const maxQrW = 78;
+      const maxQrH = 104;
+      const fit = Math.min(maxQrW / qrNorm.width, maxQrH / qrNorm.height);
+      qrDrawW = qrNorm.width * fit;
+      qrDrawH = qrNorm.height * fit;
+      qrBoxW = qrDrawW + 6;
+      qrBoxH = qrDrawH + 6;
+      qrSectionH = qrBoxH + 4;
     }
 
-    // 5. Slips Appendix Pages (2x2 clean grid per page)
+    const receiptPageH = Math.max(120, pad + topH + qrSectionH + footerH + pad);
+    const pdf = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: [pageW, receiptPageH],
+    });
+
+    // Crisp white receipt page with fitted border
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(0, 0, pageW, receiptPageH, 'F');
+    pdf.setDrawColor(203, 213, 225);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(1.5, 1.5, pageW - 3, receiptPageH - 3, 2, 2, 'S');
+
+    pdf.addImage(
+      topCanvas.toDataURL('image/png'),
+      'PNG',
+      pad,
+      pad,
+      usableW,
+      topH,
+      undefined,
+      'FAST'
+    );
+
+    if (qrNorm) {
+      const qrBoxX = (pageW - qrBoxW) / 2;
+      const qrBoxY = pad + topH + 1;
+      pdf.setDrawColor(203, 213, 225);
+      pdf.setFillColor(255, 255, 255);
+      pdf.setLineWidth(0.35);
+      pdf.roundedRect(qrBoxX, qrBoxY, qrBoxW, qrBoxH, 2.5, 2.5, 'FD');
+      pdf.addImage(
+        qrNorm.dataUrl,
+        qrNorm.format || 'JPEG',
+        qrBoxX + 3,
+        qrBoxY + 3,
+        qrDrawW,
+        qrDrawH,
+        undefined,
+        'FAST'
+      );
+    }
+
+    pdf.addImage(
+      footerCanvas.toDataURL('image/png'),
+      'PNG',
+      pad,
+      pad + topH + qrSectionH,
+      usableW,
+      footerH,
+      undefined,
+      'FAST'
+    );
+
+    // Receipt-width Slip / Bill Attachment Pages (drawn directly via pdf.addImage)
     if (slips.length > 0) {
-      const slipPages = chunkArray(slips, 4);
-      for (let pIdx = 0; pIdx < slipPages.length; pIdx += 1) {
-        pdf.addPage();
-        const bannerHtml = `
-          <div style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:12px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;">
-            <div>
-              <div style="font-size:14px;font-weight:700;color:#0f172a;">รูปสลิป / บิลประกอบทั้งหมด (${slips.length} ใบ)</div>
-              <div style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(group.venueName || 'วงร้านเหล้า')} · ${escapeHtml(dateLabel)}</div>
-            </div>
-            <div style="text-align:right;">
-              <div style="font-size:11px;color:#64748b;">ยอดรวมทั้งโต๊ะ</div>
-              <div style="font-size:15px;font-weight:700;color:#059669;">฿${escapeHtml(formatMoney(calc.total))}</div>
-            </div>
+      for (let i = 0; i < slips.length; i += 1) {
+        const slip = slips[i];
+        let norm = null;
+        try {
+          norm = await normalizeImageToJpeg(slip.image);
+        } catch {
+          norm = null;
+        }
+        if (!norm) continue;
+
+        const headerHtml = `
+          <div style="text-align:center;border-bottom:1.5px dashed #94a3b8;padding-bottom:7px;">
+            <div style="font-size:12.5px;font-weight:800;color:#0f172a;">สลิป / บิลประกอบ #${i + 1} จาก ${slips.length}</div>
+            <div style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(group.venueName || 'วงร้านเหล้า')} · ${escapeHtml(dateLabel)}</div>
           </div>
         `;
-        const bannerCanvas = await renderBlockCanvas(bannerHtml);
-        const bannerH = (bannerCanvas.height * usableW) / bannerCanvas.width;
-        pdf.addImage(bannerCanvas.toDataURL('image/png'), 'PNG', margin, margin, usableW, bannerH, undefined, 'FAST');
+        const hCanvas = await renderReceiptCanvas(headerHtml);
+        const hH = (hCanvas.height * usableW) / hCanvas.width;
 
-        const topY = margin + bannerH + 5;
-        const gridH = maxY - topY;
-        const gap = 6;
-        const cellW = (usableW - gap) / 2;
-        const cellH = (gridH - gap) / 2;
-        const pageSlips = slipPages[pIdx];
+        const maxSlipW = usableW - 4;
+        const maxSlipH = 160;
+        const fitScale = Math.min(maxSlipW / norm.width, maxSlipH / norm.height);
+        const drawW = norm.width * fitScale;
+        const drawH = norm.height * fitScale;
+        const slipPageH = Math.max(90, pad + hH + 3 + drawH + 8 + pad);
 
-        for (let sIdx = 0; sIdx < pageSlips.length; sIdx += 1) {
-          const slip = pageSlips[sIdx];
-          const globalIdx = pIdx * 4 + sIdx;
-          const col = sIdx % 2;
-          const row = Math.floor(sIdx / 2);
-          const x = margin + col * (cellW + gap);
-          const y = topY + row * (cellH + gap);
+        pdf.addPage([pageW, slipPageH], 'portrait');
+        pdf.setFillColor(255, 255, 255);
+        pdf.rect(0, 0, pageW, slipPageH, 'F');
+        pdf.setDrawColor(203, 213, 225);
+        pdf.setLineWidth(0.35);
+        pdf.roundedRect(1.5, 1.5, pageW - 3, slipPageH - 3, 2, 2, 'S');
 
-          pdf.setDrawColor(203, 213, 225);
-          pdf.setFillColor(248, 250, 252);
-          pdf.roundedRect(x, y, cellW, cellH, 3, 3, 'FD');
+        pdf.addImage(
+          hCanvas.toDataURL('image/png'),
+          'PNG',
+          pad,
+          pad,
+          usableW,
+          hH,
+          undefined,
+          'FAST'
+        );
 
-          try {
-            const norm = await normalizeImageToJpeg(slip.image);
-            const availW = cellW - 6;
-            const availH = cellH - 12;
-            const fitScale = Math.min(availW / norm.width, availH / norm.height);
-            const drawW = norm.width * fitScale;
-            const drawH = norm.height * fitScale;
-            const imgX = x + (cellW - drawW) / 2;
-            const imgY = y + 3 + (availH - drawH) / 2;
-            pdf.addImage(norm.dataUrl, 'JPEG', imgX, imgY, drawW, drawH, undefined, 'FAST');
-          } catch {
-            // Skip unreadable image gracefully
-          }
+        const frameW = drawW + 4;
+        const frameH = drawH + 4;
+        const frameX = (pageW - frameW) / 2;
+        const frameY = pad + hH + 2;
+        pdf.setDrawColor(203, 213, 225);
+        pdf.setFillColor(248, 250, 252);
+        pdf.roundedRect(frameX, frameY, frameW, frameH, 2, 2, 'FD');
 
-          pdf.setFontSize(9);
-          pdf.setTextColor(71, 85, 105);
-          pdf.text(`#${globalIdx + 1}`, x + cellW / 2, y + cellH - 2.5, { align: 'center' });
-        }
+        pdf.addImage(
+          norm.dataUrl,
+          norm.format || 'JPEG',
+          frameX + 2,
+          frameY + 2,
+          drawW,
+          drawH,
+          undefined,
+          'FAST'
+        );
       }
     }
 
