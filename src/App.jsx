@@ -77,12 +77,28 @@ import {
   FESTIVAL_DECOR_STYLES,
 } from './FestivalDecor';
 
-const OWNER_NAME = 'กฤตยะ ปั๋นแก้ว';
+const DEFAULT_OWNER_NAME = 'กฤตยะ ปั๋นแก้ว';
+const DEFAULT_OWNER_ID = 'krittaya';
+const DEFAULT_PIN = '000000';
+const DEFAULT_OWNER = {
+  id: DEFAULT_OWNER_ID,
+  name: DEFAULT_OWNER_NAME,
+  pin: DEFAULT_PIN,
+  securityQuestion: 'ชื่อเต็มเจ้าของบัญชี',
+  securityAnswer: DEFAULT_OWNER_NAME,
+  isDefault: true,
+};
 const STORAGE_KEY = 'krittaya_private_ledger_v1';
+const OWNERS_STORAGE_KEY = 'krittaya_owners_registry_v1';
 const FESTIVAL_THEME_STORAGE_KEY = 'krittaya_festival_theme_v1';
 const FESTIVAL_PARTICLES_KEY = 'krittaya_festival_particles_v1';
 const UNLOCK_SESSION_KEY = 'krittaya_unlocked_session_v1';
-const DEFAULT_PIN = '000000';
+
+function getStorageKeyForOwner(ownerId) {
+  const clean = String(ownerId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!clean || clean === DEFAULT_OWNER_ID) return STORAGE_KEY;
+  return `${STORAGE_KEY}_${clean}`;
+}
 
 // Ordered by real-world user popularity in Thailand (most used at top)
 const THAI_BANK_LIST = [
@@ -254,35 +270,39 @@ function stripNamePrefix(rawName) {
   return s.replace(/\s+/g, ' ').trim();
 }
 
-function isOwnerName(name) {
+function isOwnerName(name, ownerName = DEFAULT_OWNER_NAME) {
   const n = stripNamePrefix(name);
+  const cleanOwner = stripNamePrefix(ownerName || DEFAULT_OWNER_NAME);
   if (!n) return false;
-  if (
-    n === OWNER_NAME ||
-    n === 'กฤตยะ ป' ||
-    n === 'กฤตยะ ป.' ||
-    n.startsWith('กฤตยะ ปั๋น') ||
-    n.startsWith('กฤตยะ ปัน') ||
-    n.startsWith('กฤตยะ ป')
-  ) {
-    return true;
-  }
-  const firstWord = n.split(' ')[0] || '';
-  if (firstWord.length >= 4 && levenshtein(firstWord, 'กฤตยะ') <= 1) {
-    return true;
+  if (n.toLowerCase() === cleanOwner.toLowerCase()) return true;
+  if (cleanOwner === DEFAULT_OWNER_NAME) {
+    if (
+      n === 'กฤตยะ ป' ||
+      n === 'กฤตยะ ป.' ||
+      n.startsWith('กฤตยะ ปั๋น') ||
+      n.startsWith('กฤตยะ ปัน') ||
+      n.startsWith('กฤตยะ ป')
+    ) {
+      return true;
+    }
+    const firstWord = n.split(' ')[0] || '';
+    if (firstWord.length >= 4 && levenshtein(firstWord, 'กฤตยะ') <= 1) {
+      return true;
+    }
   }
   return false;
 }
 
-function matchKnownPersonName(rawName, knownNames) {
+function matchKnownPersonName(rawName, knownNames, ownerName = DEFAULT_OWNER_NAME) {
   const cleaned = stripNamePrefix(rawName);
+  const cleanOwner = stripNamePrefix(ownerName || DEFAULT_OWNER_NAME);
   if (!cleaned) return '';
-  if (isOwnerName(cleaned)) return OWNER_NAME;
+  if (isOwnerName(cleaned, cleanOwner)) return cleanOwner;
   let best = '';
   let bestRatio = 0;
   for (const kn of knownNames || []) {
     const cleanKn = stripNamePrefix(kn);
-    if (!cleanKn || cleanKn === OWNER_NAME) continue;
+    if (!cleanKn || cleanKn === cleanOwner) continue;
     if (cleanKn.toLowerCase() === cleaned.toLowerCase()) return cleanKn;
     const dist = levenshtein(cleaned, cleanKn);
     const maxLen = Math.max(cleaned.length, cleanKn.length, 1);
@@ -883,15 +903,62 @@ const MOTION_STYLES = `
 `;
 
 export default function App() {
+  const [owners, setOwners] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem(OWNERS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const hasDefault = parsed.some((o) => o.id === DEFAULT_OWNER_ID);
+          return hasDefault ? parsed : [DEFAULT_OWNER, ...parsed];
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [DEFAULT_OWNER];
+  });
+
+  const [activeOwnerId, setActiveOwnerId] = useState(() => {
+    try {
+      const sess = window.sessionStorage.getItem(UNLOCK_SESSION_KEY);
+      if (sess && sess !== '1') return sess;
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_OWNER_ID;
+  });
+
+  const activeOwnerObj = useMemo(
+    () => owners.find((o) => o.id === activeOwnerId) || owners[0] || DEFAULT_OWNER,
+    [owners, activeOwnerId]
+  );
+  const OWNER_NAME = activeOwnerObj.name;
+
   const [darkMode, setDarkMode] = useState(false);
   const [isUnlocked, setIsUnlocked] = useState(() => {
     try {
-      return window.sessionStorage.getItem(UNLOCK_SESSION_KEY) === '1';
+      const sess = window.sessionStorage.getItem(UNLOCK_SESSION_KEY);
+      return Boolean(sess);
     } catch {
       return false;
     }
   });
-  const [adminPin, setAdminPin] = useState(DEFAULT_PIN);
+  const [authView, setAuthView] = useState('login'); // 'login' | 'register' | 'forgot'
+  const [registerForm, setRegisterForm] = useState({
+    name: '',
+    pin: '',
+    confirmPin: '',
+    securityQuestion: 'ชื่อเล่นหรือคำใบ้กันลืมรหัส',
+    securityAnswer: '',
+  });
+  const [forgotForm, setForgotForm] = useState({
+    ownerId: DEFAULT_OWNER_ID,
+    securityAnswer: '',
+    newPin: '',
+    confirmPin: '',
+  });
+  const [adminPin, setAdminPin] = useState(() => activeOwnerObj.pin || DEFAULT_PIN);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [pinShakeKey, setPinShakeKey] = useState(0);
@@ -925,7 +992,7 @@ export default function App() {
   const [editingAccountId, setEditingAccountId] = useState(null);
   const [accountForm, setAccountForm] = useState({
     ownerLabel: '',
-    bankName: 'กสิกรไทย',
+    bankName: 'ธนาคารกสิกรไทย (KBANK)',
     accountNumber: '',
     note: '',
     isMine: true,
@@ -964,6 +1031,7 @@ export default function App() {
   const [showDebtModal, setShowDebtModal] = useState(false);
   const [debtForm, setDebtForm] = useState({
     mode: 'debt_they_owe',
+    paymentMethod: 'transfer', // 'transfer' | 'cash'
     personName: '',
     nickname: '',
     amount: '',
@@ -987,6 +1055,8 @@ export default function App() {
   // Slip Scanner & Transfer Form state
   const [slipForm, setSlipForm] = useState({
     direction: 'transfer_out',
+    paymentMethod: 'transfer', // 'transfer' | 'cash'
+    targetPersonName: '', // '' = auto from slip name, or existing person name
     senderName: OWNER_NAME,
     recipientName: '',
     amount: '',
@@ -1148,7 +1218,91 @@ export default function App() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [deletePersonTarget, deleteTarget, showAccountsModal, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
 
-  const applyCloudPayload = (data) => {
+  const saveOwnersList = async (nextOwners) => {
+    setOwners(nextOwners);
+    try {
+      window.localStorage.setItem(OWNERS_STORAGE_KEY, JSON.stringify(nextOwners));
+    } catch {
+      // ignore storage errors
+    }
+    try {
+      await fetch('/api/owners', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ owners: nextOwners, updatedAt: Date.now() }),
+      });
+    } catch {
+      // offline fallback uses localStorage
+    }
+  };
+
+  // Sync owners registry from Vercel Cloud (/api/owners) on mount
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch('/api/owners', { cache: 'no-store' });
+        if (!res.ok) return;
+        const json = await res.json();
+        const serverOwners = json?.data?.owners;
+        if (Array.isArray(serverOwners) && serverOwners.length > 0) {
+          const hasDefault = serverOwners.some((o) => o.id === DEFAULT_OWNER_ID);
+          const merged = hasDefault ? serverOwners : [DEFAULT_OWNER, ...serverOwners];
+          setOwners(merged);
+          try {
+            window.localStorage.setItem(OWNERS_STORAGE_KEY, JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+        }
+      } catch {
+        // ignore offline
+      }
+    })();
+  }, []);
+
+  // Automatic Version Update Checker (auto-reloads seamlessly when a new production build is deployed)
+  useEffect(() => {
+    const getCurrentBundleSrc = () => {
+      const s = document.querySelector('script[type="module"][src*="/assets/index-"]');
+      return s ? s.getAttribute('src') || '' : '';
+    };
+    const initialSrc = getCurrentBundleSrc();
+    if (!initialSrc) return; // skip in Vite dev mode
+
+    let reloading = false;
+    const checkForUpdate = async () => {
+      if (reloading) return;
+      try {
+        const res = await fetch(`/index.html?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const html = await res.text();
+        const m = html.match(/src="(\/assets\/index-[^"]+\.js)"/);
+        if (m && m[1] && m[1] !== initialSrc) {
+          reloading = true;
+          showToastMessage('พบอัปเดตเวอร์ชันใหม่ กำลังอัปเดตอัตโนมัติ...', 'success');
+          setTimeout(() => {
+            window.location.reload();
+          }, 1200);
+        }
+      } catch {
+        // ignore offline
+      }
+    };
+
+    const interval = setInterval(checkForUpdate, 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkForUpdate();
+    };
+    window.addEventListener('focus', checkForUpdate);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', checkForUpdate);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  const applyCloudPayload = (data, ownerNameForMap = OWNER_NAME) => {
     if (!data || typeof data !== 'object') return;
     suppressNextAutoPushRef.current = true;
     if (Array.isArray(data.transactions)) {
@@ -1156,11 +1310,11 @@ export default function App() {
         data.transactions.map((tx) => ({
           ...tx,
           personName: stripNamePrefix(tx.personName || ''),
-          senderName: isOwnerName(tx.senderName)
-            ? OWNER_NAME
+          senderName: isOwnerName(tx.senderName, ownerNameForMap)
+            ? ownerNameForMap
             : stripNamePrefix(tx.senderName || ''),
-          recipientName: isOwnerName(tx.recipientName)
-            ? OWNER_NAME
+          recipientName: isOwnerName(tx.recipientName, ownerNameForMap)
+            ? ownerNameForMap
             : stripNamePrefix(tx.recipientName || ''),
         }))
       );
@@ -1169,7 +1323,7 @@ export default function App() {
       const mergedPeople = {};
       Object.values(data.peopleMap).forEach((p) => {
         const cleanName = stripNamePrefix(p?.name || '');
-        if (!cleanName || cleanName === OWNER_NAME) return;
+        if (!cleanName || cleanName === ownerNameForMap) return;
         const prevP = mergedPeople[cleanName];
         mergedPeople[cleanName] = {
           name: cleanName,
@@ -1186,7 +1340,7 @@ export default function App() {
     if (Array.isArray(data.savedAccounts)) {
       setSavedAccounts(data.savedAccounts);
     }
-    if (typeof data.adminPin === 'string' && data.adminPin.length >= 4) {
+    if (typeof data.adminPin === 'string' && /^\d{6}$/.test(data.adminPin)) {
       setAdminPin(data.adminPin);
     }
     if (data.updatedAt) {
@@ -1194,10 +1348,12 @@ export default function App() {
     }
   };
 
-  const pullFromBuiltInCloud = async (showFeedback = false) => {
+  const pullFromBuiltInCloud = async (showFeedback = false, targetOwnerId = activeOwnerId) => {
     try {
       setAutoSyncState('syncing');
-      const res = await fetch('/api/sync', { cache: 'no-store' });
+      const res = await fetch(`/api/sync?ownerId=${encodeURIComponent(targetOwnerId)}`, {
+        cache: 'no-store',
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       if (!json.ok) throw new Error(json.error || 'Sync failed');
@@ -1205,7 +1361,7 @@ export default function App() {
       if (serverData) {
         const serverUpdatedAt = Number(serverData.updatedAt) || 0;
         if (showFeedback || serverUpdatedAt > lastSyncedAtRef.current) {
-          applyCloudPayload(serverData);
+          applyCloudPayload(serverData, OWNER_NAME);
         }
       }
       setAutoSyncState('synced');
@@ -1225,10 +1381,11 @@ export default function App() {
   const pushToBuiltInCloud = async (payload) => {
     try {
       setAutoSyncState('syncing');
-      const res = await fetch('/api/sync', {
+      const oid = payload.ownerId || activeOwnerId;
+      const res = await fetch(`/api/sync?ownerId=${encodeURIComponent(oid)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ownerId: oid }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
@@ -1241,16 +1398,27 @@ export default function App() {
     }
   };
 
-  // Load persisted data from localStorage + immediately sync with Vercel Cloud (/api/sync)
+  // Load persisted data for activeOwnerId from localStorage + sync with Vercel Cloud (/api/sync?ownerId=...)
   useEffect(() => {
+    let cancelled = false;
+    cloudHydratedRef.current = false;
+    suppressNextAutoPushRef.current = true;
+    setSelectedPerson(null);
+    setEditingPerson(null);
+    setViewingTx(null);
+
+    const ownerRecord = owners.find((o) => o.id === activeOwnerId) || DEFAULT_OWNER;
+    const ownerNameForLoad = ownerRecord.name;
+    const ownerStorageKey = getStorageKeyForOwner(activeOwnerId);
+
     let localUpdatedAt = 0;
     let localTxs = [];
     let localPeople = {};
     let localAccounts = [];
-    let localPin = DEFAULT_PIN;
+    let localPin = ownerRecord.pin || DEFAULT_PIN;
 
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
+      const raw = window.localStorage.getItem(ownerStorageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
         localUpdatedAt = Number(parsed.updatedAt) || 0;
@@ -1258,20 +1426,19 @@ export default function App() {
           localTxs = parsed.transactions.map((tx) => ({
             ...tx,
             personName: stripNamePrefix(tx.personName || ''),
-            senderName: isOwnerName(tx.senderName)
-              ? OWNER_NAME
+            senderName: isOwnerName(tx.senderName, ownerNameForLoad)
+              ? ownerNameForLoad
               : stripNamePrefix(tx.senderName || ''),
-            recipientName: isOwnerName(tx.recipientName)
-              ? OWNER_NAME
+            recipientName: isOwnerName(tx.recipientName, ownerNameForLoad)
+              ? ownerNameForLoad
               : stripNamePrefix(tx.recipientName || ''),
           }));
-          setTransactions(localTxs);
         }
         if (parsed.peopleMap && typeof parsed.peopleMap === 'object') {
           const mergedPeople = {};
           Object.values(parsed.peopleMap).forEach((p) => {
             const cleanName = stripNamePrefix(p?.name || '');
-            if (!cleanName || cleanName === OWNER_NAME) return;
+            if (!cleanName || cleanName === ownerNameForLoad) return;
             const prevP = mergedPeople[cleanName];
             mergedPeople[cleanName] = {
               name: cleanName,
@@ -1284,15 +1451,12 @@ export default function App() {
             };
           });
           localPeople = mergedPeople;
-          setPeopleMap(mergedPeople);
         }
         if (Array.isArray(parsed.savedAccounts)) {
           localAccounts = parsed.savedAccounts;
-          setSavedAccounts(localAccounts);
         }
-        if (typeof parsed.adminPin === 'string' && parsed.adminPin.length >= 4) {
-          localPin = parsed.adminPin;
-          setAdminPin(parsed.adminPin);
+        if (typeof parsed.adminPin === 'string' && /^\d{6}$/.test(parsed.adminPin)) {
+          localPin = ownerRecord.pin || parsed.adminPin;
         }
         if (typeof parsed.darkMode === 'boolean') setDarkMode(parsed.darkMode);
         if (typeof parsed.cloudUrl === 'string') setCloudUrl(parsed.cloudUrl);
@@ -1308,13 +1472,26 @@ export default function App() {
       // Ignore storage errors
     }
 
+    setTransactions(localTxs);
+    setPeopleMap(localPeople);
+    setSavedAccounts(localAccounts);
+    setAdminPin(localPin);
+    setSlipForm((prev) => ({
+      ...prev,
+      senderName: prev.direction === 'transfer_out' ? ownerNameForLoad : prev.senderName,
+      recipientName: prev.direction === 'transfer_in' ? ownerNameForLoad : prev.recipientName,
+    }));
+
     lastSyncedAtRef.current = localUpdatedAt;
 
-    // Initial cloud sync check
+    // Initial cloud sync check for activeOwnerId
     (async () => {
       try {
         setAutoSyncState('syncing');
-        const res = await fetch('/api/sync', { cache: 'no-store' });
+        const res = await fetch(`/api/sync?ownerId=${encodeURIComponent(activeOwnerId)}`, {
+          cache: 'no-store',
+        });
+        if (cancelled) return;
         if (res.ok) {
           const json = await res.json();
           const serverData = json?.data || null;
@@ -1327,13 +1504,14 @@ export default function App() {
             serverData &&
             (serverUpdatedAt > localUpdatedAt || (localTxs.length === 0 && serverTxsCount > 0))
           ) {
-            applyCloudPayload(serverData);
+            applyCloudPayload(serverData, ownerNameForLoad);
           } else if (
             (localTxs.length > 0 || localAccounts.length > 0) &&
             (!serverData || localUpdatedAt > serverUpdatedAt)
           ) {
             await pushToBuiltInCloud({
-              owner: OWNER_NAME,
+              ownerId: activeOwnerId,
+              owner: ownerNameForLoad,
               transactions: localTxs,
               peopleMap: localPeople,
               savedAccounts: localAccounts,
@@ -1346,20 +1524,27 @@ export default function App() {
           setAutoSyncState('offline');
         }
       } catch {
-        setAutoSyncState('offline');
+        if (!cancelled) setAutoSyncState('offline');
       } finally {
-        cloudHydratedRef.current = true;
+        if (!cancelled) cloudHydratedRef.current = true;
       }
     })();
-  }, []);
 
-  // Save data safely to localStorage + auto-push to Vercel Cloud (/api/sync)
+    return () => {
+      cancelled = true;
+    };
+  }, [activeOwnerId]);
+
+  // Save data safely to per-owner localStorage + auto-push to Vercel Cloud (/api/sync?ownerId=...)
   useEffect(() => {
+    if (!cloudHydratedRef.current) return;
     const nowTs = Date.now();
+    const ownerStorageKey = getStorageKeyForOwner(activeOwnerId);
     try {
       window.localStorage.setItem(
-        STORAGE_KEY,
+        ownerStorageKey,
         JSON.stringify({
+          ownerId: activeOwnerId,
           owner: OWNER_NAME,
           transactions,
           peopleMap,
@@ -1381,7 +1566,6 @@ export default function App() {
       // Ignore storage errors
     }
 
-    if (!cloudHydratedRef.current) return;
     if (suppressNextAutoPushRef.current) {
       suppressNextAutoPushRef.current = false;
       return;
@@ -1389,6 +1573,7 @@ export default function App() {
 
     const timer = setTimeout(() => {
       pushToBuiltInCloud({
+        ownerId: activeOwnerId,
         owner: OWNER_NAME,
         transactions,
         peopleMap,
@@ -1400,6 +1585,8 @@ export default function App() {
 
     return () => clearTimeout(timer);
   }, [
+    activeOwnerId,
+    OWNER_NAME,
     transactions,
     peopleMap,
     savedAccounts,
@@ -1822,7 +2009,9 @@ export default function App() {
     return groups;
   }, [filteredHistory]);
 
-  const effectiveAdminPin = /^\d{6}$/.test(adminPin) ? adminPin : DEFAULT_PIN;
+  const effectiveAdminPin =
+    (activeOwnerObj?.pin && /^\d{6}$/.test(activeOwnerObj.pin) ? activeOwnerObj.pin : null) ||
+    (/^\d{6}$/.test(adminPin) ? adminPin : DEFAULT_PIN);
 
   const flashNumKey = (keyId) => {
     setActiveNumKey(keyId);
@@ -1838,6 +2027,7 @@ export default function App() {
       // ignore storage errors
     }
     setIsUnlocked(false);
+    setAuthView('login');
     setPinInput('');
     setPinError('');
   };
@@ -1845,7 +2035,7 @@ export default function App() {
   const attemptUnlockWithPin = (candidate) => {
     if (candidate === effectiveAdminPin) {
       try {
-        window.sessionStorage.setItem(UNLOCK_SESSION_KEY, '1');
+        window.sessionStorage.setItem(UNLOCK_SESSION_KEY, activeOwnerId);
       } catch {
         // ignore storage errors
       }
@@ -1857,6 +2047,113 @@ export default function App() {
       setPinShakeKey((k) => k + 1);
       setTimeout(() => setPinInput(''), 260);
     }
+  };
+
+  const handleRegisterOwner = async (e) => {
+    e.preventDefault();
+    const cleanName = registerForm.name.trim();
+    const pin = registerForm.pin.trim();
+    const confirmPin = registerForm.confirmPin.trim();
+    const securityQuestion = registerForm.securityQuestion.trim() || 'คำใบ้กันลืมรหัส';
+    const securityAnswer = registerForm.securityAnswer.trim();
+
+    if (!cleanName) {
+      setPinError('กรุณาระบุชื่อเจ้าของบัญชี');
+      return;
+    }
+    if (owners.some((o) => o.name.toLowerCase() === cleanName.toLowerCase())) {
+      setPinError('มีชื่อเจ้าของระบบนี้อยู่แล้ว กรุณาใช้ชื่ออื่นหรือเข้าสู่ระบบ');
+      return;
+    }
+    if (!/^\d{6}$/.test(pin)) {
+      setPinError('กรุณาตั้งรหัสผ่านตัวเลข 6 หลักเท่านั้น');
+      return;
+    }
+    if (pin !== confirmPin) {
+      setPinError('ยืนยันรหัสผ่าน 6 หลักไม่ตรงกัน');
+      return;
+    }
+    if (!securityAnswer) {
+      setPinError('กรุณากรอกคำตอบกันลืมรหัสผ่าน (ใช้กู้คืนตอนลืมรหัส)');
+      return;
+    }
+
+    const newId = `owner-${Date.now().toString(36)}`;
+    const newOwner = {
+      id: newId,
+      name: cleanName,
+      pin,
+      securityQuestion,
+      securityAnswer,
+      createdAt: Date.now(),
+    };
+
+    const nextOwners = [...owners, newOwner];
+    await saveOwnersList(nextOwners);
+    setActiveOwnerId(newId);
+    setAdminPin(pin);
+    try {
+      window.sessionStorage.setItem(UNLOCK_SESSION_KEY, newId);
+    } catch {
+      // ignore
+    }
+    setRegisterForm({
+      name: '',
+      pin: '',
+      confirmPin: '',
+      securityQuestion: 'ชื่อเล่นหรือคำใบ้กันลืมรหัส',
+      securityAnswer: '',
+    });
+    setPinError('');
+    setAuthView('login');
+    setIsUnlocked(true);
+    showToastMessage(`สร้างบัญชีเจ้าของ "${cleanName}" และเข้าสู่ระบบเรียบร้อยแล้ว`, 'success');
+  };
+
+  const handleForgotPinReset = async (e) => {
+    e.preventDefault();
+    const targetOwner = owners.find((o) => o.id === forgotForm.ownerId) || activeOwnerObj;
+    if (!targetOwner) return;
+
+    const givenAnswer = forgotForm.securityAnswer.trim().toLowerCase();
+    const expectedAnswer = (targetOwner.securityAnswer || targetOwner.name || '').trim().toLowerCase();
+    const altDefaultOk =
+      targetOwner.id === DEFAULT_OWNER_ID &&
+      (givenAnswer === DEFAULT_OWNER_NAME.toLowerCase() || givenAnswer === 'กฤต');
+
+    if (!givenAnswer || (givenAnswer !== expectedAnswer && !altDefaultOk)) {
+      setPinError('คำตอบกันลืมรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่');
+      return;
+    }
+    if (!/^\d{6}$/.test(forgotForm.newPin)) {
+      setPinError('รหัสผ่านใหม่ต้องเป็นตัวเลข 6 หลักเท่านั้น');
+      return;
+    }
+    if (forgotForm.newPin !== forgotForm.confirmPin) {
+      setPinError('ยืนยันรหัสผ่านใหม่ไม่ตรงกัน');
+      return;
+    }
+
+    const nextOwners = owners.map((o) =>
+      o.id === targetOwner.id ? { ...o, pin: forgotForm.newPin } : o
+    );
+    await saveOwnersList(nextOwners);
+    if (targetOwner.id === activeOwnerId) {
+      setAdminPin(forgotForm.newPin);
+    } else {
+      setActiveOwnerId(targetOwner.id);
+      setAdminPin(forgotForm.newPin);
+    }
+    setForgotForm({
+      ownerId: targetOwner.id,
+      securityAnswer: '',
+      newPin: '',
+      confirmPin: '',
+    });
+    setPinError('');
+    setPinInput('');
+    setAuthView('login');
+    showToastMessage(`รีเซ็ตรหัสผ่าน 6 หลักของ "${targetOwner.name}" เรียบร้อยแล้ว`, 'success');
   };
 
   const handleKeypadDigit = (digit) => {
@@ -1887,9 +2184,11 @@ export default function App() {
 
   // Support physical Keyboard & Numpad (0-9, Numpad0-Numpad9, Backspace, Delete, Escape, Enter) on Lock Screen
   useEffect(() => {
-    if (isUnlocked) return;
+    if (isUnlocked || authView !== 'login') return;
     const onLockKeyDown = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       let digit = null;
       if (/^[0-9]$/.test(e.key)) {
         digit = e.key;
@@ -1914,7 +2213,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onLockKeyDown);
     return () => window.removeEventListener('keydown', onLockKeyDown);
-  }, [isUnlocked, pinInput, effectiveAdminPin]);
+  }, [isUnlocked, authView, pinInput, effectiveAdminPin]);
 
   // Persist festival theme preference and auto-refresh Thailand date across midnight
   useEffect(() => {
@@ -2145,24 +2444,24 @@ export default function App() {
   const slipOwnerCheck = useMemo(() => {
     if (slipForm.direction === 'transfer_in') {
       const target = slipForm.recipientName.trim();
-      const matchesOwner = isOwnerName(target);
+      const matchesOwner = isOwnerName(target, OWNER_NAME);
       return {
         matchesOwner,
         needsProxy: target.length > 0 && !matchesOwner,
         proxyAccount: matchesOwner ? '' : target,
-        counterparty: stripNamePrefix(slipForm.senderName),
+        counterparty: stripNamePrefix(slipForm.targetPersonName) || stripNamePrefix(slipForm.senderName),
       };
     } else {
       const source = slipForm.senderName.trim();
-      const matchesOwner = isOwnerName(source);
+      const matchesOwner = isOwnerName(source, OWNER_NAME);
       return {
         matchesOwner,
         needsProxy: source.length > 0 && !matchesOwner,
         proxyAccount: matchesOwner ? '' : source,
-        counterparty: stripNamePrefix(slipForm.recipientName),
+        counterparty: stripNamePrefix(slipForm.targetPersonName) || stripNamePrefix(slipForm.recipientName),
       };
     }
-  }, [slipForm.direction, slipForm.senderName, slipForm.recipientName]);
+  }, [slipForm.direction, slipForm.senderName, slipForm.recipientName, slipForm.targetPersonName, OWNER_NAME]);
 
   const slipImpactPreview = useMemo(() => {
     const person = slipOwnerCheck.counterparty;
@@ -2207,14 +2506,14 @@ export default function App() {
     e.preventDefault();
     if (isSavingSlip) return;
 
-    const person = slipOwnerCheck.counterparty;
+    const person = slipOwnerCheck.counterparty || slipForm.nickname.trim();
     const amt = parseFloat(slipForm.amount);
 
     if (!person) {
-      showToastMessage('กรุณาระบุชื่อคู่รายการ (ผู้โอน หรือ ปลายทาง)', 'error');
+      showToastMessage('กรุณาระบุชื่อคู่รายการ หรือเลือกรายชื่อที่ต้องการบันทึกเข้า', 'error');
       return;
     }
-    if (isOwnerName(person)) {
+    if (isOwnerName(person, OWNER_NAME)) {
       showToastMessage(`ชื่อคู่รายการต้องไม่ใช่ชื่อเจ้าของ (${OWNER_NAME})`, 'error');
       return;
     }
@@ -2223,7 +2522,7 @@ export default function App() {
       return;
     }
     if (slipOwnerCheck.needsProxy && !slipForm.isProxyConfirmed) {
-      showToastMessage('ชื่อบัญชีไม่ตรงกับ กฤตยะ ปั๋นแก้ว กรุณากดยืนยันปุ่ม "บัญชีนี้โอนแทนให้"', 'error');
+      showToastMessage(`ชื่อบัญชีไม่ตรงกับ ${OWNER_NAME} กรุณากดยืนยันปุ่ม "บัญชีนี้โอนแทนให้"`, 'error');
       return;
     }
 
@@ -2237,11 +2536,12 @@ export default function App() {
       const newTx = {
         id: `tx-${Date.now()}`,
         type: snapshot.direction,
+        paymentMethod: snapshot.paymentMethod || 'transfer',
         personName: person,
-        senderName: isOwnerName(snapshot.senderName)
+        senderName: isOwnerName(snapshot.senderName, OWNER_NAME)
           ? OWNER_NAME
           : stripNamePrefix(snapshot.senderName) || OWNER_NAME,
-        recipientName: isOwnerName(snapshot.recipientName)
+        recipientName: isOwnerName(snapshot.recipientName, OWNER_NAME)
           ? OWNER_NAME
           : stripNamePrefix(snapshot.recipientName) || OWNER_NAME,
         amount: amt,
@@ -2252,7 +2552,7 @@ export default function App() {
         isProxy: isProxyFlag,
         proxyAccountName,
         qrRef: snapshot.qrRef.trim(),
-        bankName: snapshot.bankName.trim(),
+        bankName: snapshot.paymentMethod === 'cash' ? '' : snapshot.bankName.trim(),
         slipPreview: snapshot.slipPreview,
         createdAt: Date.now(),
       };
@@ -2264,15 +2564,18 @@ export default function App() {
         return {
           ...prev,
           [person]: {
+            ...existing,
             name: person,
-            nickname: snapshot.nickname.trim() || existing.nickname,
-            note: existing.note,
+            nickname: snapshot.nickname.trim() || existing.nickname || '',
+            note: existing.note || '',
           },
         };
       });
 
       setSlipForm({
         direction: 'transfer_out',
+        paymentMethod: 'transfer',
+        targetPersonName: '',
         senderName: OWNER_NAME,
         recipientName: '',
         amount: '',
@@ -2325,10 +2628,12 @@ export default function App() {
 
   const handleSaveManualDebt = (e) => {
     e.preventDefault();
-    const person = stripNamePrefix(debtForm.personName);
+    const rawPerson = stripNamePrefix(debtForm.personName);
+    const rawNick = debtForm.nickname.trim();
+    const person = rawPerson || rawNick;
     const amt = parseFloat(debtForm.amount);
-    if (!person || isOwnerName(person)) {
-      showToastMessage('กรุณาระบุชื่อบุคคลให้ถูกต้อง', 'error');
+    if (!person || isOwnerName(person, OWNER_NAME)) {
+      showToastMessage('กรุณาระบุชื่อบุคคลหรือชื่อเล่นอย่างน้อย 1 ช่อง', 'error');
       return;
     }
     if (isNaN(amt) || amt <= 0) {
@@ -2339,6 +2644,7 @@ export default function App() {
     const newTx = {
       id: `tx-${Date.now()}`,
       type: debtForm.mode,
+      paymentMethod: debtForm.paymentMethod || 'transfer',
       personName: person,
       senderName: debtForm.mode === 'debt_they_owe' ? OWNER_NAME : person,
       recipientName: debtForm.mode === 'debt_they_owe' ? person : OWNER_NAME,
@@ -2346,7 +2652,7 @@ export default function App() {
       date: debtForm.date || getTodayDate(),
       time: debtForm.time || getNowTime(),
       dueDate: debtForm.dueDate || '',
-      nickname: debtForm.nickname.trim(),
+      nickname: rawPerson ? rawNick : '',
       note: debtForm.note.trim(),
       isProxy: false,
       proxyAccountName: '',
@@ -2362,9 +2668,10 @@ export default function App() {
       return {
         ...prev,
         [person]: {
+          ...existing,
           name: person,
-          nickname: debtForm.nickname.trim() || existing.nickname,
-          note: existing.note,
+          nickname: (rawPerson ? rawNick : '') || existing.nickname || '',
+          note: existing.note || '',
         },
       };
     });
@@ -2372,6 +2679,7 @@ export default function App() {
     setShowDebtModal(false);
     setDebtForm({
       mode: 'debt_they_owe',
+      paymentMethod: 'transfer',
       personName: '',
       nickname: '',
       amount: '',
@@ -2884,7 +3192,7 @@ export default function App() {
     }
   };
 
-  const handleChangePin = (e) => {
+  const handleChangePin = async (e) => {
     e.preventDefault();
     if (newPinForm.current !== effectiveAdminPin) {
       showToastMessage('รหัสผ่านเดิมไม่ถูกต้อง', 'error');
@@ -2899,6 +3207,10 @@ export default function App() {
       return;
     }
     setAdminPin(newPinForm.next);
+    const nextOwners = owners.map((o) =>
+      o.id === activeOwnerId ? { ...o, pin: newPinForm.next } : o
+    );
+    await saveOwnersList(nextOwners);
     setNewPinForm({ current: '', next: '', confirm: '' });
     showToastMessage('เปลี่ยนรหัสผ่าน Admin 6 หลักเรียบร้อยแล้ว', 'success');
   };
@@ -3082,129 +3394,424 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Owner Security Banner */}
-              <div
-                className={`rounded-2xl border px-3.5 py-3 mb-6 flex items-center gap-3 ${
-                  darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
-                }`}
-              >
-                <ShieldCheck
-                  className={`w-4 h-4 shrink-0 ${
-                    darkMode ? activeFestivalTheme.bannerIconDark : activeFestivalTheme.bannerIconLight
-                  }`}
-                />
-                <div className="text-[11px] leading-snug">
-                  <span className="font-semibold">
-                    {isFestivalStyled
-                      ? `${activeFestivalTheme.emoji} ${activeFestivalTheme.greeting}`
-                      : 'ระบบปิดส่วนบุคคลเฉพาะ Admin'}
+              {/* Multi-Owner Switcher Strip */}
+              <div className="mb-4">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className={`text-[11px] font-semibold ${textMuted}`}>
+                    เลือกบัญชีเจ้าของระบบ ({owners.length})
                   </span>
-                  <span className={`block mt-0.5 ${textMuted}`}>
-                    กรอกรหัสตัวเลข 6 หลัก (กดปุ่มบนหน้าจอหรือ Numpad ได้ทันที)
-                  </span>
+                  <div className="flex items-center gap-2 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthView(authView === 'register' ? 'login' : 'register');
+                        setPinError('');
+                      }}
+                      className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    >
+                      {authView === 'register' ? '← กลับไปเข้าสู่ระบบ' : '+ สมัครเจ้าของใหม่'}
+                    </button>
+                  </div>
                 </div>
-              </div>
-
-              <div>
-                {/* 6-Dot Visual PIN Indicator */}
-                <div
-                  key={pinShakeKey}
-                  className={`flex items-center justify-center gap-3 py-3 mb-2 ${
-                    pinShakeKey > 0 && pinError ? 'anim-pin-shake' : ''
-                  }`}
-                >
-                  {Array.from({ length: 6 }).map((_, idx) => {
-                    const filled = idx < pinInput.length;
+                <div className="flex flex-wrap gap-1.5">
+                  {owners.map((ow) => {
+                    const isSelected = ow.id === activeOwnerId && authView === 'login';
                     return (
-                      <span
-                        key={idx}
-                        className={`w-3.5 h-3.5 rounded-full border transition-all duration-150 ${
-                          filled
-                            ? darkMode
-                              ? activeFestivalTheme.pinDotDark
-                              : activeFestivalTheme.pinDotLight
-                            : darkMode
-                            ? 'bg-transparent border-zinc-700'
-                            : 'bg-transparent border-zinc-300'
+                      <button
+                        key={ow.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveOwnerId(ow.id);
+                          setAuthView('login');
+                          setPinInput('');
+                          setPinError('');
+                        }}
+                        className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                          isSelected ? pillActive : bgSubtle
                         }`}
-                      />
+                      >
+                        <User className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate max-w-[150px]">{ow.name}</span>
+                      </button>
                     );
                   })}
                 </div>
+              </div>
 
-                <div className="min-h-[22px] text-center mb-4">
-                  {pinError ? (
-                    <p className="text-xs text-red-500 font-medium flex items-center justify-center gap-1.5">
+              {authView === 'register' ? (
+                <form onSubmit={handleRegisterOwner} className="space-y-3">
+                  <div
+                    className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
+                      darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
+                    }`}
+                  >
+                    <p className="font-semibold">สมัครเจ้าของระบบใหม่ (Register)</p>
+                    <p className={`text-[11px] mt-0.5 ${textMuted}`}>
+                      ข้อมูลหนี้ รายชื่อ สลิป และเลขบัญชีจะแยกเป็นส่วนตัวเฉพาะของเจ้าของคนนี้
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                      ชื่อ-นามสกุลเจ้าของบัญชี
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={registerForm.name}
+                      onChange={(e) => {
+                        setRegisterForm((p) => ({ ...p, name: e.target.value }));
+                        setPinError('');
+                      }}
+                      placeholder="เช่น สมชาย ใจดี"
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                        ตั้งรหัสตัวเลข 6 หลัก
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={registerForm.pin}
+                        onChange={(e) => {
+                          setRegisterForm((p) => ({
+                            ...p,
+                            pin: e.target.value.replace(/\D/g, '').slice(0, 6),
+                          }));
+                          setPinError('');
+                        }}
+                        placeholder="000000"
+                        className={`w-full px-3 py-2.5 rounded-xl border text-sm tracking-widest tabular-nums outline-none ${inputCls}`}
+                      />
+                    </div>
+                    <div>
+                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                        ยืนยันรหัส 6 หลัก
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={registerForm.confirmPin}
+                        onChange={(e) => {
+                          setRegisterForm((p) => ({
+                            ...p,
+                            confirmPin: e.target.value.replace(/\D/g, '').slice(0, 6),
+                          }));
+                          setPinError('');
+                        }}
+                        placeholder="000000"
+                        className={`w-full px-3 py-2.5 rounded-xl border text-sm tracking-widest tabular-nums outline-none ${inputCls}`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                        คำถามกันลืมรหัสผ่าน
+                      </label>
+                      <input
+                        type="text"
+                        value={registerForm.securityQuestion}
+                        onChange={(e) =>
+                          setRegisterForm((p) => ({ ...p, securityQuestion: e.target.value }))
+                        }
+                        placeholder="เช่น ชื่อเล่น / เบอร์โทร 4 ตัวท้าย"
+                        className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
+                      />
+                    </div>
+                    <div>
+                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                        คำตอบกันลืมรหัสผ่าน
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={registerForm.securityAnswer}
+                        onChange={(e) => {
+                          setRegisterForm((p) => ({ ...p, securityAnswer: e.target.value }));
+                          setPinError('');
+                        }}
+                        placeholder="ใช้กู้คืนตอนลืมรหัส"
+                        className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
+                      />
+                    </div>
+                  </div>
+
+                  {pinError && (
+                    <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
                       <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                       {pinError}
                     </p>
-                  ) : (
-                    <p className={`text-[11px] ${textMuted}`}>
-                      กรอกรหัสผ่านตัวเลข 6 หลักเพื่อปลดล็อก
+                  )}
+
+                  <button
+                    type="submit"
+                    className={`w-full min-h-[44px] rounded-2xl text-sm font-semibold cursor-pointer transition-all ${btnPrimary}`}
+                  >
+                    สร้างบัญชีเจ้าของและเข้าใช้งาน
+                  </button>
+                </form>
+              ) : authView === 'forgot' ? (
+                <form onSubmit={handleForgotPinReset} className="space-y-3">
+                  <div
+                    className={`rounded-2xl border px-3.5 py-2.5 text-xs ${
+                      darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
+                    }`}
+                  >
+                    <p className="font-semibold">กู้คืน / รีเซ็ตรหัสผ่าน 6 หลัก (Forgot PIN)</p>
+                    <p className={`text-[11px] mt-0.5 ${textMuted}`}>
+                      เลือกบัญชีเจ้าของ ตอบคำถามกันลืม แล้วตั้งรหัสผ่าน 6 หลักใหม่ได้ทันที
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                      เลือกบัญชีที่ลืมรหัส
+                    </label>
+                    <select
+                      value={forgotForm.ownerId}
+                      onChange={(e) => {
+                        setForgotForm((p) => ({ ...p, ownerId: e.target.value }));
+                        setPinError('');
+                      }}
+                      className={`w-full px-3 py-2.5 rounded-xl border text-xs outline-none ${inputCls}`}
+                    >
+                      {owners.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                      คำถามกันลืม:{' '}
+                      <span className="font-semibold">
+                        {(owners.find((o) => o.id === forgotForm.ownerId) || activeOwnerObj)
+                          ?.securityQuestion || 'ชื่อเต็มเจ้าของบัญชี'}
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={forgotForm.securityAnswer}
+                      onChange={(e) => {
+                        setForgotForm((p) => ({ ...p, securityAnswer: e.target.value }));
+                        setPinError('');
+                      }}
+                      placeholder="กรอกคำตอบกันลืมรหัสผ่าน"
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                        รหัสใหม่ (6 หลัก)
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={forgotForm.newPin}
+                        onChange={(e) => {
+                          setForgotForm((p) => ({
+                            ...p,
+                            newPin: e.target.value.replace(/\D/g, '').slice(0, 6),
+                          }));
+                          setPinError('');
+                        }}
+                        placeholder="000000"
+                        className={`w-full px-3 py-2.5 rounded-xl border text-sm tracking-widest tabular-nums outline-none ${inputCls}`}
+                      />
+                    </div>
+                    <div>
+                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                        ยืนยันรหัสใหม่
+                      </label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={forgotForm.confirmPin}
+                        onChange={(e) => {
+                          setForgotForm((p) => ({
+                            ...p,
+                            confirmPin: e.target.value.replace(/\D/g, '').slice(0, 6),
+                          }));
+                          setPinError('');
+                        }}
+                        placeholder="000000"
+                        className={`w-full px-3 py-2.5 rounded-xl border text-sm tracking-widest tabular-nums outline-none ${inputCls}`}
+                      />
+                    </div>
+                  </div>
+
+                  {pinError && (
+                    <p className="text-xs text-red-500 font-medium flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                      {pinError}
                     </p>
                   )}
-                </div>
 
-                {/* Tactile 6-Digit Numeric Keypad (Mouse, Touch & Physical Numpad 0-9) */}
-                <div className="grid grid-cols-3 gap-2.5 max-w-[270px] mx-auto">
-                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                  <div className="flex items-center gap-2">
                     <button
-                      key={digit}
                       type="button"
-                      onClick={() => handleKeypadDigit(digit)}
+                      onClick={() => {
+                        setAuthView('login');
+                        setPinError('');
+                      }}
+                      className={`min-h-[42px] px-4 rounded-2xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
+                    >
+                      ยกเลิก
+                    </button>
+                    <button
+                      type="submit"
+                      className={`flex-1 min-h-[42px] rounded-2xl text-xs font-semibold cursor-pointer transition-all ${btnPrimary}`}
+                    >
+                      ยืนยันรีเซ็ตรหัสผ่าน 6 หลัก
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div>
+                  {/* 6-Dot Visual PIN Indicator */}
+                  <div
+                    key={pinShakeKey}
+                    className={`flex items-center justify-center gap-3 py-2.5 mb-2 ${
+                      pinShakeKey > 0 && pinError ? 'anim-pin-shake' : ''
+                    }`}
+                  >
+                    {Array.from({ length: 6 }).map((_, idx) => {
+                      const filled = idx < pinInput.length;
+                      return (
+                        <span
+                          key={idx}
+                          className={`w-3.5 h-3.5 rounded-full border transition-all duration-150 ${
+                            filled
+                              ? darkMode
+                                ? activeFestivalTheme.pinDotDark
+                                : activeFestivalTheme.pinDotLight
+                              : darkMode
+                              ? 'bg-transparent border-zinc-700'
+                              : 'bg-transparent border-zinc-300'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+
+                  <div className="min-h-[22px] text-center mb-3.5">
+                    {pinError ? (
+                      <p className="text-xs text-red-500 font-medium flex items-center justify-center gap-1.5">
+                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                        {pinError}
+                      </p>
+                    ) : (
+                      <p className={`text-[11px] ${textMuted}`}>
+                        กรอกรหัส 6 หลักของ <span className="font-semibold">{OWNER_NAME}</span> (กด Numpad ได้)
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Tactile 6-Digit Numeric Keypad (Mouse, Touch & Physical Numpad 0-9) */}
+                  <div className="grid grid-cols-3 gap-2.5 max-w-[270px] mx-auto">
+                    {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                      <button
+                        key={digit}
+                        type="button"
+                        onClick={() => handleKeypadDigit(digit)}
+                        className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
+                          activeNumKey === digit
+                            ? `${activeFestivalTheme.pillActive} scale-95`
+                            : darkMode
+                            ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
+                            : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
+                        }`}
+                      >
+                        {digit}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={handleKeypadClear}
+                      className={`h-14 rounded-2xl border text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer ${
+                        activeNumKey === 'clear'
+                          ? `${activeFestivalTheme.pillActive} scale-95`
+                          : darkMode
+                          ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
+                          : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
+                      }`}
+                    >
+                      ล้าง
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleKeypadDigit('0')}
                       className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
-                        activeNumKey === digit
+                        activeNumKey === '0'
                           ? `${activeFestivalTheme.pillActive} scale-95`
                           : darkMode
                           ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
                           : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
                       }`}
                     >
-                      {digit}
+                      0
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={handleKeypadClear}
-                    className={`h-14 rounded-2xl border text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer ${
-                      activeNumKey === 'clear'
-                        ? `${activeFestivalTheme.pillActive} scale-95`
-                        : darkMode
-                        ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
-                        : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
-                    }`}
-                  >
-                    ล้าง
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleKeypadDigit('0')}
-                    className={`h-14 rounded-2xl border text-lg font-semibold tabular-nums transition-all duration-150 active:scale-95 cursor-pointer ${
-                      activeNumKey === '0'
-                        ? `${activeFestivalTheme.pillActive} scale-95`
-                        : darkMode
-                        ? 'bg-zinc-900/90 border-zinc-800 text-zinc-100 hover:bg-zinc-800'
-                        : 'bg-zinc-50 border-zinc-200/90 text-zinc-950 hover:bg-zinc-100'
-                    }`}
-                  >
-                    0
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleKeypadBackspace}
-                    className={`h-14 rounded-2xl border flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer ${
-                      activeNumKey === 'backspace'
-                        ? `${activeFestivalTheme.pillActive} scale-95`
-                        : darkMode
-                        ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
-                        : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
-                    }`}
-                    aria-label="ลบตัวเลข"
-                  >
-                    <Delete className="w-5 h-5" />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleKeypadBackspace}
+                      className={`h-14 rounded-2xl border flex items-center justify-center transition-all duration-150 active:scale-95 cursor-pointer ${
+                        activeNumKey === 'backspace'
+                          ? `${activeFestivalTheme.pillActive} scale-95`
+                          : darkMode
+                          ? 'bg-zinc-900/40 border-zinc-800/70 text-zinc-400 hover:text-zinc-200'
+                          : 'bg-white border-zinc-200/80 text-zinc-500 hover:text-zinc-900'
+                      }`}
+                      aria-label="ลบตัวเลข"
+                    >
+                      <Delete className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-center gap-4 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotForm((p) => ({ ...p, ownerId: activeOwnerId }));
+                        setAuthView('forgot');
+                        setPinError('');
+                      }}
+                      className={`font-medium hover:underline cursor-pointer ${textMuted}`}
+                    >
+                      ลืมรหัสผ่าน?
+                    </button>
+                    <span className="opacity-30">•</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthView('register');
+                        setPinError('');
+                      }}
+                      className="font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    >
+                      สมัครเจ้าของระบบใหม่
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </div>
@@ -4513,11 +5120,7 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <p
-                                  className={`text-xs sm:text-sm font-semibold truncate ${
-                                    isPaid ? 'line-through opacity-75' : ''
-                                  }`}
-                                >
+                                <p className="text-xs sm:text-sm font-semibold truncate">
                                   {meta.label}
                                 </p>
                                 {isPaid && (
@@ -4525,6 +5128,13 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                                     className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${receivableBadge}`}
                                   >
                                     จ่ายคืนแล้ว
+                                  </span>
+                                )}
+                                {tx.paymentMethod === 'cash' && (
+                                  <span
+                                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${bgCard}`}
+                                  >
+                                    💵 เงินสด
                                   </span>
                                 )}
                               </div>
@@ -4546,7 +5156,7 @@ dashboardSubTab === 'recent' ? pillActive : textMuted
                           <div className="text-right shrink-0">
                             <p
                               className={`text-sm font-semibold tabular-nums ${
-                                isPaid ? 'line-through text-emerald-600 dark:text-emerald-400' : ''
+                                isPaid ? 'text-emerald-600 dark:text-emerald-400' : ''
                               }`}
                             >
                               {meta.direction === 'out' ? '+' : '-'}฿{formatMoney(tx.amount)}
@@ -5090,7 +5700,56 @@ active ? pillActive : `${bgSubtle} hover:opacity-90`
                     </div>
                   )}
 
-                  <form onSubmit={handleSaveSlip}>
+                  <form onSubmit={handleSaveSlip} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
+                          บันทึกเข้าในรายชื่อของ
+                        </label>
+                        <select
+                          value={slipForm.targetPersonName}
+                          onChange={(e) =>
+                            setSlipForm((p) => ({ ...p, targetPersonName: e.target.value }))
+                          }
+                          className={`w-full px-3 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
+                        >
+                          <option value="">
+                            ใช้ชื่อตามสลิป ({stripNamePrefix(slipForm.direction === 'transfer_in' ? slipForm.senderName : slipForm.recipientName) || 'รายชื่อใหม่'})
+                          </option>
+                          {ledgerSummary.peopleList.map((p) => (
+                            <option key={p.name} value={p.name}>
+                              {p.name}{p.nickname ? ` (${p.nickname})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className={`block text-[11px] font-semibold mb-1 ${textMuted}`}>
+                          ช่องทางชำระ
+                        </label>
+                        <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border ${bgSubtle}`}>
+                          <button
+                            type="button"
+                            onClick={() => setSlipForm((p) => ({ ...p, paymentMethod: 'transfer' }))}
+                            className={`min-h-[30px] rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                              slipForm.paymentMethod !== 'cash' ? pillActive : textMuted
+                            }`}
+                          >
+                            🏦 โอนเงิน
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSlipForm((p) => ({ ...p, paymentMethod: 'cash' }))}
+                            className={`min-h-[30px] rounded-lg text-[11px] font-semibold cursor-pointer transition-all ${
+                              slipForm.paymentMethod === 'cash' ? pillActive : textMuted
+                            }`}
+                          >
+                            💵 เงินสด
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
                     <button
                       type="submit"
                       disabled={isSavingSlip}
@@ -5533,6 +6192,56 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                         placeholder="ระบุหมายเหตุ"
                         className={`w-full min-w-0 pl-8 pr-2.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none transition-all ${inputCls}`}
                       />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Target Person Override & Payment Method (Transfer vs Cash) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      บันทึกเข้าในรายชื่อของ (กันสร้างชื่อซ้ำ)
+                    </label>
+                    <select
+                      value={slipForm.targetPersonName}
+                      onChange={(e) =>
+                        setSlipForm((p) => ({ ...p, targetPersonName: e.target.value }))
+                      }
+                      className={`w-full min-w-0 px-3 py-2.5 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                    >
+                      <option value="">
+                        ใช้ชื่อตามช่องด้านบน ({stripNamePrefix(slipForm.direction === 'transfer_in' ? slipForm.senderName : slipForm.recipientName) || 'สร้างรายชื่อใหม่'})
+                      </option>
+                      {ledgerSummary.peopleList.map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.name}{p.nickname ? ` (${p.nickname})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="min-w-0">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      ช่องทางชำระเงิน
+                    </label>
+                    <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border ${bgSubtle}`}>
+                      <button
+                        type="button"
+                        onClick={() => setSlipForm((p) => ({ ...p, paymentMethod: 'transfer' }))}
+                        className={`min-h-[34px] rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                          slipForm.paymentMethod !== 'cash' ? pillActive : textMuted
+                        }`}
+                      >
+                        🏦 โอนเงิน
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSlipForm((p) => ({ ...p, paymentMethod: 'cash' }))}
+                        className={`min-h-[34px] rounded-lg text-xs font-semibold cursor-pointer transition-all ${
+                          slipForm.paymentMethod === 'cash' ? pillActive : textMuted
+                        }`}
+                      >
+                        💵 เงินสด
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -6604,6 +7313,54 @@ slipApiProvider === p.id ? pillActive : textMuted
 
                 {settingsSection === 'security' && (
                   <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 ${bgCard}`}>
+                    {/* Multi-Owner Switcher & Add New Owner */}
+                    <div className={`rounded-2xl border p-4 space-y-3 ${bgSubtle}`}>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div>
+                          <p className="text-xs font-semibold">
+                            เจ้าของระบบทั้งหมด ({owners.length} บัญชี — แยกข้อมูลอิสระ)
+                          </p>
+                          <p className={`text-[11px] mt-0.5 ${textMuted}`}>
+                            กำลังใช้งานในชื่อ <span className="font-semibold">{OWNER_NAME}</span> · กดชื่ออื่นเพื่อสลับและล็อกอิน
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            lockVault();
+                            setAuthView('register');
+                          }}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>เพิ่มเจ้าของใหม่</span>
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {owners.map((ow) => {
+                          const isCurrent = ow.id === activeOwnerId;
+                          return (
+                            <button
+                              key={ow.id}
+                              type="button"
+                              onClick={() => {
+                                if (isCurrent) return;
+                                setActiveOwnerId(ow.id);
+                                lockVault();
+                              }}
+                              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                                isCurrent ? pillActive : bgCard
+                              }`}
+                            >
+                              <User className="w-3.5 h-3.5" />
+                              <span>{ow.name}</span>
+                              {isCurrent && <span className="text-[10px] opacity-80">(ใช้งานอยู่)</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <div className="flex items-center gap-2.5">
                       <div
                         className={`w-9 h-9 rounded-xl border flex items-center justify-center ${bgSubtle}`}
@@ -6799,12 +7556,34 @@ slipApiProvider === p.id ? pillActive : textMuted
                 </button>
               </div>
 
+              <div className={`grid grid-cols-2 gap-1.5 p-1.5 rounded-2xl border ${bgSubtle}`}>
+                <button
+                  type="button"
+                  onClick={() => setDebtForm((p) => ({ ...p, paymentMethod: 'transfer' }))}
+                  className={`min-h-[34px] rounded-xl text-xs font-semibold cursor-pointer transition-all ${
+                    debtForm.paymentMethod !== 'cash' ? pillActive : textMuted
+                  }`}
+                >
+                  🏦 โอนเงิน
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDebtForm((p) => ({ ...p, paymentMethod: 'cash' }))}
+                  className={`min-h-[34px] rounded-xl text-xs font-semibold cursor-pointer transition-all ${
+                    debtForm.paymentMethod === 'cash' ? pillActive : textMuted
+                  }`}
+                >
+                  💵 เงินสด
+                </button>
+              </div>
+
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="relative min-w-0">
-                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>ชื่อบุคคล</label>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    ชื่อบุคคล (ไม่บังคับ)
+                  </label>
                   <input
                     type="text"
-                    required
                     value={debtForm.personName}
                     onFocus={() => setActiveSuggestField('debt_person')}
                     onBlur={() => setTimeout(() => setActiveSuggestField((f) => (f === 'debt_person' ? null : f)), 160)}
@@ -7150,7 +7929,7 @@ slipApiProvider === p.id ? pillActive : textMuted
                     className={`w-full min-w-0 px-2.5 py-2.5 rounded-xl border text-xs outline-none ${inputCls}`}
                   >
                     <option value="">-- เลือกธนาคาร --</option>
-                    {THAI_BANKS.map((b) => (
+                    {THAI_BANK_LIST.map((b) => (
                       <option key={b.code} value={b.name}>
                         {b.name}
                       </option>
@@ -7554,7 +8333,7 @@ slipApiProvider === p.id ? pillActive : textMuted
                       onChange={(e) => setAccountForm((p) => ({ ...p, bankName: e.target.value }))}
                       className={`w-full min-w-0 px-2.5 py-2 rounded-xl border text-xs outline-none ${inputCls}`}
                     >
-                      {THAI_BANKS.map((b) => (
+                      {THAI_BANK_LIST.map((b) => (
                         <option key={b.code} value={b.name}>
                           {b.name}
                         </option>

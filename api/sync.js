@@ -6,7 +6,13 @@
  */
 import { put, list } from '@vercel/blob';
 
-const BLOB_PATH = 'krittaya-ledger/state-v1.json';
+const DEFAULT_BLOB_PATH = 'krittaya-ledger/state-v1.json';
+
+function getBlobPath(ownerId) {
+  const clean = String(ownerId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!clean || clean === 'krittaya') return DEFAULT_BLOB_PATH;
+  return `krittaya-ledger/state-${clean}.json`;
+}
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -25,10 +31,13 @@ export default async function handler(req, res) {
     });
   }
 
+  const ownerId = req.query?.ownerId || req.body?.ownerId || 'krittaya';
+  const blobPath = getBlobPath(ownerId);
+
   try {
     if (req.method === 'GET') {
-      const { blobs } = await list({ prefix: BLOB_PATH, limit: 5 });
-      const target = blobs.find((b) => b.pathname === BLOB_PATH) || blobs[0];
+      const { blobs } = await list({ prefix: blobPath, limit: 5 });
+      const target = blobs.find((b) => b.pathname === blobPath) || blobs[0];
       if (!target?.url) {
         return res.status(200).json({ ok: true, data: null });
       }
@@ -46,6 +55,7 @@ export default async function handler(req, res) {
     if (req.method === 'POST' || req.method === 'PUT') {
       const body = req.body || {};
       const payload = {
+        ownerId: String(ownerId || 'krittaya'),
         owner: body.owner || 'กฤตยะ ปั๋นแก้ว',
         transactions: Array.isArray(body.transactions) ? body.transactions : [],
         peopleMap: body.peopleMap && typeof body.peopleMap === 'object' ? body.peopleMap : {},
@@ -54,7 +64,7 @@ export default async function handler(req, res) {
         updatedAt: Number(body.updatedAt) || Date.now(),
       };
 
-      await put(BLOB_PATH, JSON.stringify(payload), {
+      await put(blobPath, JSON.stringify(payload), {
         access: 'public',
         addRandomSuffix: false,
         allowOverwrite: true,
