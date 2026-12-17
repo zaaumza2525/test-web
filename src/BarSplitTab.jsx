@@ -13,8 +13,9 @@ import {
   X,
   Image as ImageIcon,
   Minus,
-  User,
   Receipt,
+  Check,
+  UserPlus,
 } from 'lucide-react';
 
 export const BAR_CATEGORIES = [
@@ -60,23 +61,77 @@ export function compressImageToDataUrl(file, maxSize = 900, quality = 0.72) {
   });
 }
 
-function getGroupTotals(group) {
+function getItemQty(item) {
+  const q = Number(item.qty);
+  return Number.isFinite(q) && q >= 1 ? Math.round(q) : 1;
+}
+
+function getItemUnitPrice(item) {
+  if (Number.isFinite(Number(item.unitPrice)) && Number(item.unitPrice) > 0) {
+    return Number(item.unitPrice);
+  }
+  return Number(item.amount) || 0;
+}
+
+function getItemTotal(item) {
+  return getItemUnitPrice(item) * getItemQty(item);
+}
+
+function getGroupCalculations(group) {
+  const members = Array.isArray(group.members) ? group.members : [];
+  const memberIds = members.map((m) => m.id);
   const byCat = { liquor: 0, mixer: 0, beer: 0, cocktail: 0 };
+
+  const perMemberMap = {};
+  members.forEach((m) => {
+    perMemberMap[m.id] = {
+      id: m.id,
+      name: m.name,
+      total: 0,
+      drinks: [], // { label, category, qty, share }
+    };
+  });
+
   (group.items || []).forEach((it) => {
-    const amt = Number(it.amount) || 0;
+    const qty = getItemQty(it);
+    const total = getItemTotal(it);
     if (Object.prototype.hasOwnProperty.call(byCat, it.category)) {
-      byCat[it.category] += amt;
+      byCat[it.category] += total;
     } else {
-      byCat.liquor += amt;
+      byCat.liquor += total;
+    }
+
+    if (members.length > 0) {
+      const validConsumers =
+        Array.isArray(it.consumers) && it.consumers.length > 0
+          ? it.consumers.filter((cid) => perMemberMap[cid])
+          : memberIds;
+      const targets = validConsumers.length > 0 ? validConsumers : memberIds;
+      const share = total / targets.length;
+      targets.forEach((cid) => {
+        perMemberMap[cid].total += share;
+        perMemberMap[cid].drinks.push({
+          id: it.id,
+          category: it.category,
+          label: it.label,
+          qty,
+          share,
+          sharedBy: targets.length,
+        });
+      });
     }
   });
+
   const total = byCat.liquor + byCat.mixer + byCat.beer + byCat.cocktail;
-  const people = Math.max(1, Number(group.peopleCount) || 1);
+  const people = members.length > 0 ? members.length : Math.max(1, Number(group.peopleCount) || 1);
+
   return {
     byCat,
     total,
     people,
     perPerson: total / people,
+    members,
+    perMemberList: members.map((m) => perMemberMap[m.id]),
   };
 }
 
@@ -104,19 +159,25 @@ export default function BarSplitTab({
     venueName: '',
     date: getTodayDate(),
     peopleCount: '4',
+    memberNamesInput: '',
     payerName: ownerName,
     useOwnerQr: Boolean(ownerQrImage),
   });
+
+  // Member input inside group detail
+  const [newMemberName, setNewMemberName] = useState('');
 
   // Add item form inside group detail
   const [itemForm, setItemForm] = useState({
     category: 'liquor',
     label: '',
-    amount: '',
+    qty: '1',
+    unitPrice: '',
+    consumers: [], // empty array = everyone in the group
   });
 
-  // QR Viewer & Slip Lightbox
-  const [qrViewerGroup, setQrViewerGroup] = useState(null);
+  // QR Viewer ({ group, amountOverride?, memberLabel? }) & Slip Lightbox
+  const [qrViewerData, setQrViewerData] = useState(null);
   const [viewingSlipImg, setViewingSlipImg] = useState(null);
 
   const slipUploadRef = useRef(null);
@@ -156,12 +217,22 @@ export default function BarSplitTab({
   const handleCreateGroup = (e) => {
     e.preventDefault();
     const venue = createForm.venueName.trim() || 'วงร้านเหล้า';
-    const people = Math.max(1, parseInt(createForm.peopleCount, 10) || 1);
+    const rawNames = createForm.memberNamesInput
+      .split(/[,\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const members = rawNames.map((name, idx) => ({
+      id: `mem-${Date.now().toString(36)}-${idx}`,
+      name,
+    }));
+    const people = members.length > 0 ? members.length : Math.max(1, parseInt(createForm.peopleCount, 10) || 1);
+
     const newGroup = {
       id: `bar-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       venueName: venue,
       date: createForm.date || getTodayDate(),
       peopleCount: people,
+      members,
       payerName: createForm.payerName.trim() || ownerName,
       payerQrImage: createForm.useOwnerQr && ownerQrImage ? ownerQrImage : '',
       slips: [],
@@ -175,6 +246,7 @@ export default function BarSplitTab({
       venueName: '',
       date: getTodayDate(),
       peopleCount: '4',
+      memberNamesInput: '',
       payerName: ownerName,
       useOwnerQr: Boolean(ownerQrImage),
     });
@@ -187,28 +259,142 @@ export default function BarSplitTab({
     showToastMessage('ลบกลุ่มหารร้านเหล้าแล้ว', 'neutral');
   };
 
+  const handleAddMember = (e) => {
+    e.preventDefault();
+    if (!selectedGroup) return;
+    const names = newMemberName
+      .split(/[,\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (names.length === 0) return;
+
+    const existingLower = new Set((selectedGroup.members || []).map((m) => m.name.toLowerCase()));
+    const toAdd = [];
+    names.forEach((n, idx) => {
+      if (!existingLower.has(n.toLowerCase())) {
+        existingLower.add(n.toLowerCase());
+        toAdd.push({
+          id: `mem-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 4)}`,
+          name: n,
+        });
+      }
+    });
+    if (toAdd.length === 0) {
+      showToastMessage('มีชื่อนี้อยู่ในวงแล้ว', 'error');
+      return;
+    }
+
+    updateGroup(selectedGroup.id, (g) => {
+      const nextMembers = [...(g.members || []), ...toAdd];
+      return {
+        ...g,
+        members: nextMembers,
+        peopleCount: nextMembers.length,
+      };
+    });
+    setNewMemberName('');
+  };
+
+  const handleRemoveMember = (memberId) => {
+    if (!selectedGroup) return;
+    updateGroup(selectedGroup.id, (g) => {
+      const nextMembers = (g.members || []).filter((m) => m.id !== memberId);
+      const nextItems = (g.items || []).map((it) => ({
+        ...it,
+        consumers: Array.isArray(it.consumers)
+          ? it.consumers.filter((cid) => cid !== memberId)
+          : [],
+      }));
+      return {
+        ...g,
+        members: nextMembers,
+        peopleCount: nextMembers.length > 0 ? nextMembers.length : Math.max(1, g.peopleCount || 1),
+        items: nextItems,
+      };
+    });
+    setItemForm((prev) => ({
+      ...prev,
+      consumers: prev.consumers.filter((cid) => cid !== memberId),
+    }));
+  };
+
+  const toggleFormConsumer = (memberId) => {
+    setItemForm((prev) => {
+      const exists = prev.consumers.includes(memberId);
+      const next = exists
+        ? prev.consumers.filter((id) => id !== memberId)
+        : [...prev.consumers, memberId];
+      return { ...prev, consumers: next };
+    });
+  };
+
+  const toggleItemConsumer = (itemId, memberId) => {
+    if (!selectedGroup) return;
+    const allIds = (selectedGroup.members || []).map((m) => m.id);
+    updateGroup(selectedGroup.id, (g) => ({
+      ...g,
+      items: (g.items || []).map((it) => {
+        if (it.id !== itemId) return it;
+        const current =
+          Array.isArray(it.consumers) && it.consumers.length > 0 ? it.consumers : allIds;
+        let next;
+        if (current.includes(memberId)) {
+          next = current.filter((cid) => cid !== memberId);
+          if (next.length === 0) next = allIds; // keep at least 1
+        } else {
+          next = [...current, memberId];
+        }
+        // If everyone is selected, normalize to [] (everyone)
+        const isAll = allIds.length > 0 && allIds.every((id) => next.includes(id));
+        return { ...it, consumers: isAll ? [] : next };
+      }),
+    }));
+  };
+
+  const handleChangeItemQty = (itemId, delta) => {
+    if (!selectedGroup) return;
+    updateGroup(selectedGroup.id, (g) => ({
+      ...g,
+      items: (g.items || []).map((it) => {
+        if (it.id !== itemId) return it;
+        const nextQty = Math.max(1, Math.min(99, getItemQty(it) + delta));
+        const unit = getItemUnitPrice(it);
+        return { ...it, qty: nextQty, unitPrice: unit, amount: unit * nextQty };
+      }),
+    }));
+  };
+
   const handleAddItem = (e) => {
     e.preventDefault();
     if (!selectedGroup) return;
-    const amt = parseFloat(String(itemForm.amount).replace(/,/g, ''));
-    if (!Number.isFinite(amt) || amt <= 0) {
+    const unitPrice = parseFloat(String(itemForm.unitPrice).replace(/,/g, ''));
+    const qty = Math.max(1, Math.min(99, parseInt(itemForm.qty, 10) || 1));
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
       showToastMessage('กรุณาระบุราคาที่มากกว่า 0', 'error');
       return;
     }
     const catMeta = BAR_CATEGORIES.find((c) => c.id === itemForm.category) || BAR_CATEGORIES[0];
+    const allMemberIds = (selectedGroup.members || []).map((m) => m.id);
+    const isAllSelected =
+      itemForm.consumers.length === 0 ||
+      (allMemberIds.length > 0 && allMemberIds.every((id) => itemForm.consumers.includes(id)));
+
     const newItem = {
       id: `item-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
       category: catMeta.id,
       label: itemForm.label.trim() || catMeta.label,
-      amount: amt,
+      qty,
+      unitPrice,
+      amount: unitPrice * qty,
+      consumers: isAllSelected ? [] : itemForm.consumers,
       createdAt: Date.now(),
     };
     updateGroup(selectedGroup.id, (g) => ({
       ...g,
       items: [newItem, ...(g.items || [])],
     }));
-    setItemForm((prev) => ({ ...prev, label: '', amount: '' }));
-    showToastMessage(`เพิ่ม ${catMeta.label} ฿${formatMoney(amt)} แล้ว`, 'success');
+    setItemForm((prev) => ({ ...prev, label: '', qty: '1', unitPrice: '' }));
+    showToastMessage(`เพิ่ม ${newItem.label} × ${qty} (฿${formatMoney(newItem.amount)}) แล้ว`, 'success');
   };
 
   const handleRemoveItem = (itemId) => {
@@ -258,23 +444,38 @@ export default function BarSplitTab({
   };
 
   const handleCopySummary = (group) => {
-    const t = getGroupTotals(group);
+    const t = getGroupCalculations(group);
     const lines = [
       `สรุปหารร้านเหล้า: ${group.venueName}`,
       `วันที่: ${formatThaiDateLabel(group.date)}`,
-      `จำนวนคนหาร: ${t.people} คน`,
+      `จำนวนคน: ${t.people} คน`,
       `------------------------`,
-      `• ค่าเหล้า: ฿${formatMoney(t.byCat.liquor)} (คนละ ฿${formatMoney(t.byCat.liquor / t.people)})`,
-      `• มิกเซอร์: ฿${formatMoney(t.byCat.mixer)} (คนละ ฿${formatMoney(t.byCat.mixer / t.people)})`,
-      `• เบียร์: ฿${formatMoney(t.byCat.beer)} (คนละ ฿${formatMoney(t.byCat.beer / t.people)})`,
-      `• ค็อกเทล: ฿${formatMoney(t.byCat.cocktail)} (คนละ ฿${formatMoney(t.byCat.cocktail / t.people)})`,
-      `------------------------`,
+      `• ค่าเหล้า: ฿${formatMoney(t.byCat.liquor)}`,
+      `• มิกเซอร์: ฿${formatMoney(t.byCat.mixer)}`,
+      `• เบียร์: ฿${formatMoney(t.byCat.beer)}`,
+      `• ค็อกเทล: ฿${formatMoney(t.byCat.cocktail)}`,
       `รวมทั้งหมด: ฿${formatMoney(t.total)}`,
-      `ยอดโอนคนละ: ฿${formatMoney(t.perPerson)}`,
-      `โอนให้: ${group.payerName || ownerName}`,
     ];
+
+    if (t.perMemberList.length > 0) {
+      lines.push(`------------------------`);
+      lines.push(`สรุปยอดแยกรายคน:`);
+      t.perMemberList.forEach((m) => {
+        const drinkText =
+          m.drinks.length > 0
+            ? m.drinks.map((d) => `${d.label}${d.qty > 1 ? `×${d.qty}` : ''}`).join(', ')
+            : 'ไม่มีรายการ';
+        lines.push(`• ${m.name}: ฿${formatMoney(m.total)} (${drinkText})`);
+      });
+    } else {
+      lines.push(`ยอดโอนคนละ: ฿${formatMoney(t.perPerson)}`);
+    }
+
+    lines.push(`------------------------`);
+    lines.push(`โอนให้: ${group.payerName || ownerName}`);
+
     navigator.clipboard?.writeText(lines.join('\n')).then(
-      () => showToastMessage('คัดลอกสรุปยอดหารแล้ว ส่งลงกลุ่มเพื่อนได้เลย', 'success'),
+      () => showToastMessage('คัดลอกสรุปยอดหารรายคนแล้ว ส่งลงกลุ่มเพื่อนได้เลย', 'success'),
       () => showToastMessage('คัดลอกไม่สำเร็จ', 'error')
     );
   };
@@ -290,7 +491,8 @@ export default function BarSplitTab({
     <div className="space-y-4 anim-view">
       {selectedGroup ? (
         (() => {
-          const totals = getGroupTotals(selectedGroup);
+          const calc = getGroupCalculations(selectedGroup);
+          const hasMembers = calc.members.length > 0;
           return (
             <div className="space-y-4">
               {/* Top Navigation Bar */}
@@ -314,7 +516,7 @@ export default function BarSplitTab({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setQrViewerGroup(selectedGroup)}
+                    onClick={() => setQrViewerData({ group: selectedGroup })}
                     className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
                   >
                     <QrCode className="w-4 h-4" />
@@ -340,66 +542,73 @@ export default function BarSplitTab({
                     </p>
                   </div>
 
-                  {/* People Count Stepper */}
-                  <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border self-start ${bgSubtle}`}>
-                    <Users className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
-                    <span className="text-xs font-medium">จำนวนคน</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateGroup(selectedGroup.id, (g) => ({
-                          ...g,
-                          peopleCount: Math.max(1, (Number(g.peopleCount) || 1) - 1),
-                        }))
-                      }
-                      className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer ${bgCard}`}
-                      aria-label="ลดจำนวนคน"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      min="1"
-                      max="99"
-                      value={selectedGroup.peopleCount}
-                      onKeyDown={preventEnterSubmit}
-                      onChange={(e) => {
-                        const v = Math.max(1, parseInt(e.target.value, 10) || 1);
-                        updateGroup(selectedGroup.id, { peopleCount: v });
-                      }}
-                      className={`w-12 text-center py-1 rounded-lg border text-sm font-bold tabular-nums outline-none ${inputCls}`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateGroup(selectedGroup.id, (g) => ({
-                          ...g,
-                          peopleCount: Math.min(99, (Number(g.peopleCount) || 1) + 1),
-                        }))
-                      }
-                      className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer ${bgCard}`}
-                      aria-label="เพิ่มจำนวนคน"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {/* People Count (auto from members if members exist, else manual stepper) */}
+                  {hasMembers ? (
+                    <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border self-start text-xs font-semibold ${bgSubtle}`}>
+                      <Users className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
+                      <span>สมาชิก {calc.members.length} คน (หารตามรายการที่กิน)</span>
+                    </div>
+                  ) : (
+                    <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border self-start ${bgSubtle}`}>
+                      <Users className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
+                      <span className="text-xs font-medium">จำนวนคน</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateGroup(selectedGroup.id, (g) => ({
+                            ...g,
+                            peopleCount: Math.max(1, (Number(g.peopleCount) || 1) - 1),
+                          }))
+                        }
+                        className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer ${bgCard}`}
+                        aria-label="ลดจำนวนคน"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        max="99"
+                        value={selectedGroup.peopleCount}
+                        onKeyDown={preventEnterSubmit}
+                        onChange={(e) => {
+                          const v = Math.max(1, parseInt(e.target.value, 10) || 1);
+                          updateGroup(selectedGroup.id, { peopleCount: v });
+                        }}
+                        className={`w-12 text-center py-1 rounded-lg border text-sm font-bold tabular-nums outline-none ${inputCls}`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateGroup(selectedGroup.id, (g) => ({
+                            ...g,
+                            peopleCount: Math.min(99, (Number(g.peopleCount) || 1) + 1),
+                          }))
+                        }
+                        className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer ${bgCard}`}
+                        aria-label="เพิ่มจำนวนคน"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {/* Total vs Per Person */}
+                {/* Total vs Average Per Person */}
                 <div className="grid grid-cols-2 gap-3">
                   <div className={`rounded-2xl border p-4 ${bgSubtle}`}>
                     <p className={`text-xs font-medium ${textMuted}`}>ยอดรวมทั้งโต๊ะ</p>
                     <p className="text-2xl sm:text-3xl font-bold tabular-nums mt-1">
-                      ฿{formatMoney(totals.total)}
+                      ฿{formatMoney(calc.total)}
                     </p>
                   </div>
                   <div className="rounded-2xl bg-[#0F172A] text-white border border-slate-800 p-4">
                     <p className="text-xs font-medium text-slate-300">
-                      ตกคนละ ({totals.people} คน)
+                      {hasMembers ? `เฉลี่ยต่อคน (${calc.people} คน)` : `ตกคนละ (${calc.people} คน)`}
                     </p>
                     <p className="text-2xl sm:text-3xl font-bold tabular-nums mt-1 text-emerald-400">
-                      ฿{formatMoney(totals.perPerson)}
+                      ฿{formatMoney(calc.perPerson)}
                     </p>
                   </div>
                 </div>
@@ -407,8 +616,8 @@ export default function BarSplitTab({
                 {/* 4-Category Breakdown Grid */}
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
                   {BAR_CATEGORIES.map((cat) => {
-                    const sum = totals.byCat[cat.id] || 0;
-                    const each = sum / totals.people;
+                    const sum = calc.byCat[cat.id] || 0;
+                    const each = sum / calc.people;
                     return (
                       <div key={cat.id} className={`rounded-xl border p-3 ${bgSubtle}`}>
                         <div className="flex items-center gap-1.5">
@@ -419,12 +628,124 @@ export default function BarSplitTab({
                           ฿{formatMoney(sum)}
                         </p>
                         <p className={`text-[11px] tabular-nums mt-0.5 ${textMuted}`}>
-                          คนละ ฿{formatMoney(each)}
+                          เฉลี่ย ฿{formatMoney(each)}/คน
                         </p>
                       </div>
                     );
                   })}
                 </div>
+              </section>
+
+              {/* Members Section + Per-Person Bill Breakdown */}
+              <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div>
+                    <h3 className="text-sm font-semibold flex items-center gap-1.5">
+                      <Users className="w-4 h-4" />
+                      <span>รายชื่อคนในวง &amp; ยอดที่ต้องจ่ายแยกคน ({calc.members.length} คน)</span>
+                    </h3>
+                    <p className={`text-xs mt-0.5 ${textMuted}`}>
+                      ใส่ชื่อคนที่มา แล้วติ๊กเลือกว่าใครกินรายการไหน ระบบจะหารเฉพาะรายการที่คนนั้นกิน
+                    </p>
+                  </div>
+                  <form onSubmit={handleAddMember} className="flex items-center gap-2 w-full sm:w-auto">
+                    <input
+                      type="text"
+                      value={newMemberName}
+                      onChange={(e) => setNewMemberName(e.target.value)}
+                      placeholder="ใส่ชื่อเพื่อน (คั่นด้วย , ได้)"
+                      className={`flex-1 sm:w-52 px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                    />
+                    <button
+                      type="submit"
+                      className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${btnPrimary}`}
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>เพิ่มชื่อ</span>
+                    </button>
+                  </form>
+                </div>
+
+                {calc.members.length === 0 ? (
+                  <div className={`rounded-xl border p-4 text-center ${bgSubtle}`}>
+                    <p className={`text-xs ${textMuted}`}>
+                      ยังไม่ได้ใส่ชื่อสมาชิก — ใส่ชื่อเพื่อนด้านบนเพื่อแยกว่าใครกินอะไรและต้องจ่ายกี่บาท
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {calc.perMemberList.map((m) => (
+                      <div
+                        key={m.id}
+                        className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 ${bgSubtle}`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold truncate">{m.name}</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                ฿{formatMoney(m.total)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMember(m.id)}
+                                className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
+                                title="ลบชื่อนี้ออกจากวง"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {m.drinks.length === 0 ? (
+                            <p className={`text-[11px] mt-1.5 ${textMuted}`}>ยังไม่มีรายการที่กิน</p>
+                          ) : (
+                            <div className="mt-2 space-y-1">
+                              {m.drinks.map((d, i) => {
+                                const cat =
+                                  BAR_CATEGORIES.find((c) => c.id === d.category) || BAR_CATEGORIES[0];
+                                return (
+                                  <div
+                                    key={`${d.id}-${i}`}
+                                    className="flex items-center justify-between gap-2 text-[11px]"
+                                  >
+                                    <span className="flex items-center gap-1.5 min-w-0">
+                                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`} />
+                                      <span className="truncate">
+                                        {d.label}
+                                        {d.qty > 1 ? ` ×${d.qty}` : ''}
+                                      </span>
+                                    </span>
+                                    <span className={`tabular-nums shrink-0 ${textMuted}`}>
+                                      ฿{formatMoney(d.share)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {m.total > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQrViewerData({
+                                group: selectedGroup,
+                                amountOverride: m.total,
+                                memberLabel: m.name,
+                              })
+                            }
+                            className={`w-full min-h-[32px] rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${bgCard}`}
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            <span>QR ยอดของ {m.name}</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
 
               {/* Two-Column Workspace: Left = Add Items + List, Right = Slips + Payer QR */}
@@ -458,29 +779,60 @@ export default function BarSplitTab({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                      <div className="sm:col-span-5">
+                      <div className="sm:col-span-4">
                         <input
                           type="text"
                           value={itemForm.label}
                           onKeyDown={preventEnterSubmit}
                           onChange={(e) => setItemForm((p) => ({ ...p, label: e.target.value }))}
-                          placeholder="ชื่อรายการ (ไม่บังคับ)"
-                          className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                          placeholder="ชื่อรายการ (เช่น ช้าง, แสงโสม)"
+                          className={`w-full px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                         />
                       </div>
-                      <div className="sm:col-span-4">
+                      <div className="grid grid-cols-2 sm:col-span-5 gap-2">
                         <input
                           type="number"
                           inputMode="decimal"
                           enterKeyHint="done"
                           step="0.01"
                           min="0"
-                          value={itemForm.amount}
+                          value={itemForm.unitPrice}
                           onKeyDown={preventEnterSubmit}
-                          onChange={(e) => setItemForm((p) => ({ ...p, amount: e.target.value }))}
-                          placeholder="ราคา (บาท)"
-                          className={`w-full px-3.5 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
+                          onChange={(e) => setItemForm((p) => ({ ...p, unitPrice: e.target.value }))}
+                          placeholder="ราคา/ขวด"
+                          className={`w-full px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
                         />
+                        <div className={`flex items-center justify-between rounded-xl border px-1.5 ${inputCls}`}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setItemForm((p) => ({
+                                ...p,
+                                qty: String(Math.max(1, (parseInt(p.qty, 10) || 1) - 1)),
+                              }))
+                            }
+                            className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer"
+                            aria-label="ลดจำนวนขวด"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="text-xs font-semibold tabular-nums whitespace-nowrap">
+                            {Math.max(1, parseInt(itemForm.qty, 10) || 1)} ขวด
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setItemForm((p) => ({
+                                ...p,
+                                qty: String(Math.min(99, (parseInt(p.qty, 10) || 1) + 1)),
+                              }))
+                            }
+                            className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer"
+                            aria-label="เพิ่มจำนวนขวด"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                       <div className="sm:col-span-3">
                         <button
@@ -492,50 +844,165 @@ export default function BarSplitTab({
                         </button>
                       </div>
                     </div>
+
+                    {/* Choose who drank this item */}
+                    {hasMembers && (
+                      <div className={`rounded-xl border p-3 space-y-2 ${bgSubtle}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className={`text-[11px] font-semibold ${textMuted}`}>
+                            ใครกินรายการนี้บ้าง? (หารเฉพาะคนที่เลือก)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setItemForm((p) => ({ ...p, consumers: [] }))}
+                            className="text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 cursor-pointer hover:underline"
+                          >
+                            เลือกทุกคน
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setItemForm((p) => ({ ...p, consumers: [] }))}
+                            className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                              itemForm.consumers.length === 0 ? pillActive : bgCard
+                            }`}
+                          >
+                            ทุกคน ({calc.members.length})
+                          </button>
+                          {calc.members.map((m) => {
+                            const selected = itemForm.consumers.includes(m.id);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => toggleFormConsumer(m.id)}
+                                className={`px-2.5 py-1 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                                  selected ? pillActive : bgCard
+                                }`}
+                              >
+                                {selected && <Check className="w-3 h-3" />}
+                                <span>{m.name}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </form>
 
                   {(selectedGroup.items || []).length === 0 ? (
                     <div className={`rounded-xl border p-6 text-center ${bgSubtle}`}>
                       <p className="text-xs font-medium">ยังไม่มีรายการในวงนี้</p>
                       <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                        เลือกหมวดด้านบนแล้วใส่ราคาเพื่อคำนวณยอดหาร
+                        เลือกหมวด ใส่ราคาและจำนวนขวด แล้วกด "+ เพิ่มรายการ"
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       {(selectedGroup.items || []).map((item) => {
                         const cat =
                           BAR_CATEGORIES.find((c) => c.id === item.category) || BAR_CATEGORIES[0];
+                        const qty = getItemQty(item);
+                        const unit = getItemUnitPrice(item);
+                        const rowTotal = unit * qty;
+                        const activeConsumerIds =
+                          Array.isArray(item.consumers) && item.consumers.length > 0
+                            ? item.consumers.filter((cid) => calc.members.some((m) => m.id === cid))
+                            : [];
+                        const isEveryone = !hasMembers || activeConsumerIds.length === 0;
+                        const shareCount = isEveryone ? calc.people : activeConsumerIds.length;
                         return (
                           <div
                             key={item.id}
-                            className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 ${bgSubtle}`}
+                            className={`rounded-xl border p-3.5 space-y-2.5 ${bgSubtle}`}
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span
-                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${
-                                  darkMode ? cat.badgeDark : cat.badgeLight
-                                }`}
-                              >
-                                {cat.label}
-                              </span>
-                              <span className="text-xs sm:text-sm font-medium truncate">
-                                {item.label}
-                              </span>
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${
+                                    darkMode ? cat.badgeDark : cat.badgeLight
+                                  }`}
+                                >
+                                  {cat.label}
+                                </span>
+                                <span className="text-xs sm:text-sm font-semibold truncate">
+                                  {item.label}
+                                </span>
+                                <span className={`text-[11px] tabular-nums ${textMuted}`}>
+                                  (฿{formatMoney(unit)}/ขวด)
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                {/* Bottle Qty Stepper */}
+                                <div className={`inline-flex items-center gap-1 rounded-lg border px-1 py-0.5 ${bgCard}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleChangeItemQty(item.id, -1)}
+                                    className="w-6 h-6 rounded flex items-center justify-center cursor-pointer"
+                                    aria-label="ลดจำนวนขวด"
+                                  >
+                                    <Minus className="w-3 h-3" />
+                                  </button>
+                                  <span className="text-xs font-semibold tabular-nums px-1">
+                                    {qty} ขวด
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleChangeItemQty(item.id, 1)}
+                                    className="w-6 h-6 rounded flex items-center justify-center cursor-pointer"
+                                    aria-label="เพิ่มจำนวนขวด"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                  </button>
+                                </div>
+
+                                <div className="text-right min-w-[74px]">
+                                  <p className="text-sm font-bold tabular-nums">
+                                    ฿{formatMoney(rowTotal)}
+                                  </p>
+                                  <p className={`text-[10px] tabular-nums ${textMuted}`}>
+                                    คนละ ฿{formatMoney(rowTotal / Math.max(1, shareCount))}
+                                  </p>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveItem(item.id)}
+                                  className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer text-rose-500 ${bgCard}`}
+                                  aria-label="ลบรายการ"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2.5 shrink-0">
-                              <span className="text-sm font-semibold tabular-nums">
-                                ฿{formatMoney(item.amount)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveItem(item.id)}
-                                className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer text-rose-500 ${bgCard}`}
-                                aria-label="ลบรายการ"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+
+                            {/* Interactive per-item consumer chips */}
+                            {hasMembers && (
+                              <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-slate-200/70 dark:border-slate-800/80">
+                                <span className={`text-[10px] font-medium ${textMuted}`}>คนกิน:</span>
+                                {calc.members.map((m) => {
+                                  const drinksThis = isEveryone || activeConsumerIds.includes(m.id);
+                                  return (
+                                    <button
+                                      key={m.id}
+                                      type="button"
+                                      onClick={() => toggleItemConsumer(item.id, m.id)}
+                                      className={`px-2 py-0.5 rounded-md border text-[11px] font-medium cursor-pointer transition-colors ${
+                                        drinksThis
+                                          ? darkMode
+                                            ? 'bg-blue-500/20 border-blue-500/40 text-blue-200'
+                                            : 'bg-blue-50 border-blue-200 text-[#1D4ED8]'
+                                          : `${bgCard} opacity-50 line-through`
+                                      }`}
+                                    >
+                                      {m.name}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -651,7 +1118,7 @@ export default function BarSplitTab({
                     {selectedGroup.payerQrImage ? (
                       <div className="space-y-2.5">
                         <div
-                          onClick={() => setQrViewerGroup(selectedGroup)}
+                          onClick={() => setQrViewerData({ group: selectedGroup })}
                           className={`rounded-xl border p-3 flex items-center justify-center cursor-pointer ${bgSubtle}`}
                         >
                           <img
@@ -663,7 +1130,7 @@ export default function BarSplitTab({
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             type="button"
-                            onClick={() => setQrViewerGroup(selectedGroup)}
+                            onClick={() => setQrViewerData({ group: selectedGroup })}
                             className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
                           >
                             ขยาย QR ให้เพื่อนสแกน
@@ -727,7 +1194,7 @@ export default function BarSplitTab({
             <div>
               <h2 className="text-base font-semibold tracking-tight">หารร้านเหล้า (แยกตามวัน)</h2>
               <p className={`text-xs mt-0.5 ${textMuted}`}>
-                โยนสลิป ระบุจำนวนคน แยกค่าเหล้า มิกเซอร์ เบียร์ ค็อกเทล พร้อม QR รับเงิน
+                โยนสลิป ใส่ชื่อคนในวง ระบุจำนวนขวด และหารเฉพาะรายการที่แต่ละคนกิน
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -746,6 +1213,7 @@ export default function BarSplitTab({
                     venueName: '',
                     date: getTodayDate(),
                     peopleCount: '4',
+                    memberNamesInput: '',
                     payerName: ownerName,
                     useOwnerQr: Boolean(ownerQrImage),
                   });
@@ -764,7 +1232,7 @@ export default function BarSplitTab({
               <Wine className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
               <p className="text-sm font-semibold">ยังไม่มีกลุ่มหารร้านเหล้า</p>
               <p className={`text-xs mt-1 ${textMuted}`}>
-                กดปุ่ม "+ สร้างวงหารใหม่" เพื่อแยกบิลตามวันและคำนวณยอดต่อคน
+                กดปุ่ม "+ สร้างวงหารใหม่" เพื่อแยกบิลตามวันและคำนวณยอดแยกคน
               </p>
             </div>
           ) : (
@@ -783,7 +1251,7 @@ export default function BarSplitTab({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {dateGroup.groups.map((group) => {
-                      const t = getGroupTotals(group);
+                      const t = getGroupCalculations(group);
                       return (
                         <div
                           key={group.id}
@@ -813,7 +1281,9 @@ export default function BarSplitTab({
                               <p className="text-base font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                                 ฿{formatMoney(t.perPerson)}
                               </p>
-                              <p className={`text-[10px] ${textMuted}`}>ต่อคน</p>
+                              <p className={`text-[10px] ${textMuted}`}>
+                                {t.members.length > 0 ? 'เฉลี่ย/คน' : 'ต่อคน'}
+                              </p>
                             </div>
                           </div>
 
@@ -829,15 +1299,15 @@ export default function BarSplitTab({
                           </div>
 
                           <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
-                            <span className={`text-xs tabular-nums ${textMuted}`}>
+                            <span className={`text-xs tabular-nums truncate ${textMuted}`}>
                               รวม ฿{formatMoney(t.total)} · {group.payerName || ownerName}
                             </span>
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setQrViewerGroup(group);
+                                  setQrViewerData({ group });
                                 }}
                                 className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${bgSubtle}`}
                               >
@@ -923,6 +1393,20 @@ export default function BarSplitTab({
 
               <div>
                 <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                  รายชื่อคนในวง (คั่นด้วย , เช่น กฤต, บอส, มาร์ค)
+                </label>
+                <input
+                  type="text"
+                  value={createForm.memberNamesInput}
+                  onKeyDown={preventEnterSubmit}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, memberNamesInput: e.target.value }))}
+                  placeholder="กฤต, บอส, มาร์ค, เจ"
+                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                />
+              </div>
+
+              <div>
+                <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
                   ชื่อคนที่ออกค่าเหล้าก่อน
                 </label>
                 <input
@@ -961,9 +1445,9 @@ export default function BarSplitTab({
       )}
 
       {/* Modal: Payer QR Code Viewer */}
-      {qrViewerGroup && (
+      {qrViewerData && (
         <div
-          onClick={() => setQrViewerGroup(null)}
+          onClick={() => setQrViewerData(null)}
           className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 anim-backdrop"
         >
           <div
@@ -972,14 +1456,18 @@ export default function BarSplitTab({
           >
             <div className="flex items-center justify-between">
               <div className="text-left min-w-0">
-                <h3 className="text-sm font-semibold truncate">QR รับเงินค่าเหล้า</h3>
+                <h3 className="text-sm font-semibold truncate">
+                  {qrViewerData.memberLabel
+                    ? `QR รับเงิน (${qrViewerData.memberLabel})`
+                    : 'QR รับเงินค่าเหล้า'}
+                </h3>
                 <p className={`text-xs truncate ${textMuted}`}>
-                  {qrViewerGroup.venueName} · {qrViewerGroup.payerName || ownerName}
+                  {qrViewerData.group.venueName} · โอนให้ {qrViewerData.group.payerName || ownerName}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setQrViewerGroup(null)}
+                onClick={() => setQrViewerData(null)}
                 className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
               >
                 <X className="w-4 h-4" />
@@ -987,14 +1475,22 @@ export default function BarSplitTab({
             </div>
 
             {(() => {
-              const t = getGroupTotals(qrViewerGroup);
-              const qrSrc = qrViewerGroup.payerQrImage || ownerQrImage;
+              const t = getGroupCalculations(qrViewerData.group);
+              const displayAmt =
+                typeof qrViewerData.amountOverride === 'number'
+                  ? qrViewerData.amountOverride
+                  : t.perPerson;
+              const qrSrc = qrViewerData.group.payerQrImage || ownerQrImage;
               return (
                 <>
                   <div className={`rounded-2xl border p-3.5 ${bgSubtle}`}>
-                    <p className={`text-xs ${textMuted}`}>ยอดโอนคนละ ({t.people} คน)</p>
+                    <p className={`text-xs ${textMuted}`}>
+                      {qrViewerData.memberLabel
+                        ? `ยอดที่ ${qrViewerData.memberLabel} ต้องจ่าย`
+                        : `ยอดโอนเฉลี่ย (${t.people} คน)`}
+                    </p>
                     <p className="text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                      ฿{formatMoney(t.perPerson)}
+                      ฿{formatMoney(displayAmt)}
                     </p>
                   </div>
 
@@ -1016,7 +1512,7 @@ export default function BarSplitTab({
                       <button
                         type="button"
                         onClick={() => {
-                          setQrViewerGroup(null);
+                          setQrViewerData(null);
                           onOpenOwnerQrModal();
                         }}
                         className={`mt-3 min-h-[36px] px-4 rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}

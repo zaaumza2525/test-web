@@ -1069,6 +1069,7 @@ export default function App() {
   const [peopleMap, setPeopleMap] = useState(INITIAL_PEOPLE);
 
   const [selectedPerson, setSelectedPerson] = useState(null);
+  const [personSheetMonth, setPersonSheetMonth] = useState('all'); // 'all' (last 12 months) or 'YYYY-MM'
   const [editingPerson, setEditingPerson] = useState(null);
 
   const [peopleSearch, setPeopleSearch] = useState('');
@@ -3295,35 +3296,81 @@ export default function App() {
     return scored.slice(0, 6);
   };
 
-  const handleExportPersonSheet = (person) => {
+  const last12MonthOptions = useMemo(() => {
+    const thaiMonthsShort = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const opts = [];
+    const now = new Date();
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const key = `${yyyy}-${mm}`;
+      opts.push({
+        key,
+        label: `${thaiMonthsShort[d.getMonth()]} ${yyyy + 543}`,
+      });
+    }
+    return opts;
+  }, []);
+
+  const getPersonTransactionsForMonth = (person, monthKey) => {
+    if (!person || !Array.isArray(person.transactions)) return [];
+    const allowedMonths = new Set(last12MonthOptions.map((m) => m.key));
+    return person.transactions.filter((tx) => {
+      const ym = String(tx.date || '').slice(0, 7);
+      if (!allowedMonths.has(ym)) return false;
+      if (monthKey === 'all') return true;
+      return ym === monthKey;
+    });
+  };
+
+  const handleExportPersonSheet = (person, monthKey = personSheetMonth) => {
     if (!person) return;
-    const chronoTxs = [...person.transactions].sort((a, b) => {
+    const filteredTxs = getPersonTransactionsForMonth(person, monthKey);
+    const chronoTxs = [...filteredTxs].sort((a, b) => {
       const dtA = `${a.date} ${a.time}`;
       const dtB = `${b.date} ${b.time}`;
       if (dtA !== dtB) return dtA.localeCompare(dtB);
       return (a.createdAt || 0) - (b.createdAt || 0);
     });
 
+    const periodLabel =
+      monthKey === 'all'
+        ? 'ย้อนหลัง 12 เดือนล่าสุด'
+        : last12MonthOptions.find((m) => m.key === monthKey)?.label || monthKey;
+
+    let periodOut = 0;
+    let periodIn = 0;
+    let periodNet = 0;
+    chronoTxs.forEach((tx) => {
+      const d = getTxDelta(tx);
+      periodNet += d;
+      if (d > 0) periodOut += d;
+      else if (d < 0) periodIn += Math.abs(d);
+    });
+
     const statusLabel =
-      person.netBalance > 0
+      periodNet > 0
         ? 'เขาติดเรา'
-        : person.netBalance < 0
+        : periodNet < 0
         ? 'เราติดเขา'
         : 'เคลียร์ยอดครบแล้ว';
 
     const rows = [
-      ['สรุปบัญชีรายบุคคล (Private Ledger)', OWNER_NAME],
+      ['สรุปบัญชีรายบุคคล', OWNER_NAME],
       ['ชื่อ-นามสกุล', person.name],
       ['ชื่อเล่น', person.nickname || '-'],
+      ['ช่วงเดือนที่ส่งออก', periodLabel],
       ['หมายเหตุ', person.note || '-'],
       ['วันที่ส่งออก', `${getTodayDate()} ${getNowTime()}`],
-      ['ยอดโอนออกให้รวม (บาท)', person.totalOut.toFixed(2)],
-      ['ยอดรับโอนคืนรวม (บาท)', person.totalIn.toFixed(2)],
-      ['ยอดคงเหลือสุทธิ (บาท)', person.netBalance.toFixed(2)],
-      ['สถานะปัจจุบัน', statusLabel],
+      ['ยอดโอนออกให้รวมในช่วงนี้ (บาท)', periodOut.toFixed(2)],
+      ['ยอดรับโอนคืนรวมในช่วงนี้ (บาท)', periodIn.toFixed(2)],
+      ['ยอดสุทธิในช่วงนี้ (บาท)', periodNet.toFixed(2)],
+      ['สถานะในช่วงนี้', statusLabel],
       [],
       [
         'ลำดับ',
+        'เดือน',
         'วันที่',
         'เวลา',
         'ประเภทรายการ',
@@ -3344,8 +3391,11 @@ export default function App() {
       const delta = getTxDelta(tx);
       running += delta;
       const meta = getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory);
+      const ym = String(tx.date || '').slice(0, 7);
+      const mLabel = last12MonthOptions.find((m) => m.key === ym)?.label || ym;
       rows.push([
         idx + 1,
+        mLabel,
         tx.date || '',
         tx.time || '',
         meta.label,
@@ -3367,10 +3417,11 @@ export default function App() {
     const a = document.createElement('a');
     a.href = url;
     const safeName = person.name.replace(/[\\/:*?"<>|\s]+/g, '_');
-    a.download = `sheet_${safeName}_${getTodayDate()}.csv`;
+    const fileSuffix = monthKey === 'all' ? '12months' : monthKey;
+    a.download = `sheet_${safeName}_${fileSuffix}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    showToastMessage(`สร้างไฟล์ชีตสรุปของ ${person.name} เรียบร้อยแล้ว`, 'success');
+    showToastMessage(`สร้างไฟล์ชีตของ ${person.name} (${periodLabel}) เรียบร้อยแล้ว`, 'success');
   };
 
   const openSlipForPerson = (person, defaultDir) => {
@@ -4682,11 +4733,7 @@ export default function App() {
                         )}
                       </div>
                       <p className="text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums leading-none">
-                        {ledgerSummary.netPosition > 0
-                          ? '+'
-                          : ledgerSummary.netPosition < 0
-                          ? '-'
-                          : ''}
+                        {ledgerSummary.netPosition < 0 ? '-' : ''}
                         ฿{formatMoney(ledgerSummary.netPosition)}
                       </p>
                       <p className="text-[11px] text-white/65 mt-1.5 tabular-nums">
@@ -5186,9 +5233,22 @@ export default function App() {
                           : 'เพิ่มวันครบชำระ'}
                       </span>
                     </button>
+                    <select
+                      value={personSheetMonth}
+                      onChange={(e) => setPersonSheetMonth(e.target.value)}
+                      aria-label="เลือกเดือนย้อนหลังสูงสุด 1 ปี"
+                      className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${bgCard}`}
+                    >
+                      <option value="all">ทุกเดือน (1 ปีล่าสุด)</option>
+                      {last12MonthOptions.map((m) => (
+                        <option key={m.key} value={m.key}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="button"
-                      onClick={() => handleExportPersonSheet(activePersonObj)}
+                      onClick={() => handleExportPersonSheet(activePersonObj, personSheetMonth)}
                       className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary}`}
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -5405,13 +5465,27 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Person Transactions */}
-                <div className={`rounded-[26px] border p-5 ${bgCard}`}>
-                  <h3 className="text-sm font-semibold mb-3.5">
-                    ประวัติรายการทั้งหมด ({activePersonObj.transactions.length})
-                  </h3>
-                  <div className="space-y-2.5">
-                    {activePersonObj.transactions.map((tx) => {
+                {/* Person Transactions (filtered by selected month, up to 1 year lookback) */}
+                {(() => {
+                  const monthlyTxs = getPersonTransactionsForMonth(activePersonObj, personSheetMonth);
+                  const monthTitle =
+                    personSheetMonth === 'all'
+                      ? 'ย้อนหลัง 1 ปี'
+                      : last12MonthOptions.find((m) => m.key === personSheetMonth)?.label || personSheetMonth;
+                  return (
+                    <div className={`rounded-[26px] border p-5 ${bgCard}`}>
+                      <div className="flex items-center justify-between gap-2 mb-3.5">
+                        <h3 className="text-sm font-semibold">
+                          ประวัติรายการ ({monthlyTxs.length}) · {monthTitle}
+                        </h3>
+                      </div>
+                      {monthlyTxs.length === 0 ? (
+                        <div className={`rounded-2xl border p-6 text-center ${bgSubtle}`}>
+                          <p className="text-xs font-medium">ไม่มีรายการในเดือนที่เลือก</p>
+                        </div>
+                      ) : (
+                      <div className="space-y-2.5">
+                        {monthlyTxs.map((tx) => {
                       const meta = getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory);
                       return (
                         <button
@@ -5479,8 +5553,11 @@ export default function App() {
                         </button>
                       );
                     })}
-                  </div>
-                </div>
+                      </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             ) : (
               /* People List View */
@@ -8096,6 +8173,8 @@ slipApiProvider === p.id ? pillActive : textMuted
                     </label>
                     <input
                       type="date"
+                      min={`${new Date().getFullYear()}-01-01`}
+                      max={`${new Date().getFullYear() + 1}-12-31`}
                       value={debtForm.dueDate}
                       onChange={(e) => setDebtForm((p) => ({ ...p, dueDate: e.target.value }))}
                       className={`w-full min-w-0 max-w-full box-border appearance-none px-3 py-2 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
@@ -8394,6 +8473,8 @@ slipApiProvider === p.id ? pillActive : textMuted
                 </label>
                 <input
                   type="date"
+                  min={`${new Date().getFullYear()}-01-01`}
+                  max={`${new Date().getFullYear() + 1}-12-31`}
                   autoFocus={Boolean(editingPerson.focusDueDate)}
                   value={editingPerson.dueDate || ''}
                   onChange={(e) => setEditingPerson((p) => ({ ...p, dueDate: e.target.value }))}
