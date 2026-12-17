@@ -49,6 +49,7 @@ export default async function handler(req, res) {
         owner: body.owner || 'กฤตยะ ปั๋นแก้ว',
         transactions: Array.isArray(body.transactions) ? body.transactions : [],
         peopleMap: body.peopleMap && typeof body.peopleMap === 'object' ? body.peopleMap : {},
+        savedAccounts: Array.isArray(body.savedAccounts) ? body.savedAccounts : [],
         adminPin: typeof body.adminPin === 'string' && body.adminPin.length >= 4 ? body.adminPin : '000000',
         updatedAt: Number(body.updatedAt) || Date.now(),
       };
