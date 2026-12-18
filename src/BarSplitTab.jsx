@@ -23,7 +23,12 @@ import {
   Loader2,
   Gift,
 } from 'lucide-react';
-import { generatePaymentQrCardPng, exportBarSplitPdf } from './barSplitExport';
+import {
+  generatePaymentQrCardPng,
+  exportBarSplitPdf,
+  exportMemberReceiptPdf,
+  generateMemberReceiptPng,
+} from './barSplitExport';
 import { validateBankSlipImage } from './slipValidator';
 import BankLogo from './BankLogo';
 
@@ -43,6 +48,14 @@ export const BAR_CATEGORIES = [
     dot: 'bg-sky-500',
     badgeLight: 'bg-sky-50 text-sky-800 border-sky-200',
     badgeDark: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+  },
+  {
+    id: 'ice',
+    label: 'น้ำแข็ง',
+    unit: 'ถัง',
+    dot: 'bg-cyan-400',
+    badgeLight: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    badgeDark: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
   },
   {
     id: 'beer',
@@ -170,7 +183,7 @@ function wouldCreateTreatCycle(members, targetId, sponsorId) {
 function getGroupCalculations(group) {
   const members = Array.isArray(group.members) ? group.members : [];
   const memberIds = members.map((m) => m.id);
-  const byCat = { liquor: 0, mixer: 0, beer: 0, cocktail: 0, bucket: 0, other: 0 };
+  const byCat = { liquor: 0, mixer: 0, ice: 0, beer: 0, cocktail: 0, bucket: 0, other: 0 };
   const otherSubTotals = {};
 
   const perMemberMap = {};
@@ -356,7 +369,13 @@ function getGroupCalculations(group) {
   });
 
   const total =
-    byCat.liquor + byCat.mixer + byCat.beer + byCat.cocktail + byCat.bucket + byCat.other;
+    byCat.liquor +
+    byCat.mixer +
+    byCat.ice +
+    byCat.beer +
+    byCat.cocktail +
+    byCat.bucket +
+    byCat.other;
   const people =
     members.length > 0 ? members.length : Math.max(1, Number(group.peopleCount) || 1);
 
@@ -462,12 +481,15 @@ export default function BarSplitTab({
     consumers: [], // empty array = everyone in the group
   });
 
-  // QR Viewer ({ group, amountOverride?, memberLabel?, drinks? }) & Slip Lightbox
+  // QR Viewer ({ group, amountOverride?, memberLabel?, drinks?, memberId?, memberObj? }) & Slip Lightbox
   const [qrViewerData, setQrViewerData] = useState(null);
   const [viewingSlipImg, setViewingSlipImg] = useState(null);
   const [isSavingQrCard, setIsSavingQrCard] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isValidatingSlips, setIsValidatingSlips] = useState(false);
+  const [cardSponsorPick, setCardSponsorPick] = useState({});
+  const [receiptMemberData, setReceiptMemberData] = useState(null);
+  const [isExportingMemberReceipt, setIsExportingMemberReceipt] = useState(false);
 
   const slipUploadRef = useRef(null);
   const payerQrUploadRef = useRef(null);
@@ -530,7 +552,7 @@ export default function BarSplitTab({
     };
   }, [selectedGroup?.id]);
 
-  const isOverlayOpen = Boolean(qrViewerData || viewingSlipImg);
+  const isOverlayOpen = Boolean(qrViewerData || viewingSlipImg || receiptMemberData);
   useEffect(() => {
     if (!isOverlayOpen || typeof document === 'undefined' || typeof window === 'undefined') {
       return undefined;
@@ -782,6 +804,87 @@ export default function BarSplitTab({
     } else {
       showToastMessage(
         `ยกเลิกเลี้ยงรายการ "${item.label}" ของ ${target.name} แล้ว`,
+        'neutral'
+      );
+    }
+  };
+
+  const handleSetMultipleItemsTreatedBy = (itemIds, targetMemberId, sponsorMemberId) => {
+    if (!selectedGroup || !targetMemberId || !Array.isArray(itemIds) || itemIds.length === 0) {
+      return;
+    }
+    const members = selectedGroup.members || [];
+    const target = members.find((m) => m.id === targetMemberId);
+    if (!target) return;
+
+    const itemIdSet = new Set(itemIds);
+    const cleanSponsorId = sponsorMemberId || '';
+
+    if (cleanSponsorId) {
+      if (cleanSponsorId === targetMemberId) return;
+      const sponsor = members.find((m) => m.id === cleanSponsorId);
+      if (!sponsor) return;
+
+      const involvedResetIds = new Set([targetMemberId, cleanSponsorId]);
+      (selectedGroup.items || []).forEach((it) => {
+        if (!itemIdSet.has(it.id)) return;
+        const prevSponsorId = (it.treatedByMap || {})[targetMemberId];
+        if (prevSponsorId) involvedResetIds.add(prevSponsorId);
+      });
+
+      updateGroup(selectedGroup.id, (g) => ({
+        ...g,
+        members: (g.members || []).map((m) =>
+          involvedResetIds.has(m.id) ? { ...m, paid: false } : m
+        ),
+        items: (g.items || []).map((it) => {
+          if (!itemIdSet.has(it.id)) return it;
+          const nextConsumers =
+            Array.isArray(it.consumers) &&
+            it.consumers.length > 0 &&
+            !it.consumers.includes(targetMemberId)
+              ? [...it.consumers, targetMemberId]
+              : it.consumers;
+          const nextMap = { ...(it.treatedByMap || {}) };
+          nextMap[targetMemberId] = cleanSponsorId;
+          return {
+            ...it,
+            consumers: nextConsumers,
+            treatedByMap: nextMap,
+          };
+        }),
+      }));
+
+      showToastMessage(
+        `${sponsor.name} รับเลี้ยง ${itemIds.length} รายการให้ ${target.name} แล้ว`,
+        'success'
+      );
+    } else {
+      const involvedResetIds = new Set([targetMemberId]);
+      (selectedGroup.items || []).forEach((it) => {
+        if (!itemIdSet.has(it.id)) return;
+        const prevSponsorId = (it.treatedByMap || {})[targetMemberId];
+        if (prevSponsorId) involvedResetIds.add(prevSponsorId);
+      });
+
+      updateGroup(selectedGroup.id, (g) => ({
+        ...g,
+        members: (g.members || []).map((m) =>
+          involvedResetIds.has(m.id) ? { ...m, paid: false } : m
+        ),
+        items: (g.items || []).map((it) => {
+          if (!itemIdSet.has(it.id)) return it;
+          const nextMap = { ...(it.treatedByMap || {}) };
+          delete nextMap[targetMemberId];
+          return {
+            ...it,
+            treatedByMap: nextMap,
+          };
+        }),
+      }));
+
+      showToastMessage(
+        `ยกเลิกการเลี้ยง ${itemIds.length} รายการของ ${target.name} แล้ว`,
         'neutral'
       );
     }
@@ -1345,32 +1448,64 @@ export default function BarSplitTab({
                       </p>
                     )}
                   </div>
-                  <div className="rounded-2xl bg-[#0F172A] text-white border border-slate-800 p-4">
+                  <div
+                    className={`rounded-2xl border p-4 backdrop-blur-md transition-colors ${
+                      darkMode
+                        ? 'bg-[#0F172A]/72 text-white border-slate-700/70'
+                        : 'bg-gradient-to-br from-emerald-50/75 via-white/70 to-sky-50/75 text-slate-900 border-emerald-200/80 shadow-sm'
+                    }`}
+                  >
                     {hasMembers ? (
                       <>
                         <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                          <p className="text-xs font-medium text-slate-300">
+                          <p
+                            className={`text-xs font-medium ${
+                              darkMode ? 'text-slate-300' : 'text-slate-600'
+                            }`}
+                          >
                             ยอดที่ยังไม่ได้จ่าย ({calc.unpaidMembers.length} คน)
                           </p>
                           {calc.unpaidMembers.length === 0 && calc.total > 0 && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                darkMode
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                  : 'bg-emerald-100 text-emerald-700 border-emerald-200'
+                              }`}
+                            >
                               ครบทุกคนแล้ว ✓
                             </span>
                           )}
                         </div>
-                        <p className="text-2xl sm:text-3xl font-bold tabular-nums mt-1 text-emerald-400">
+                        <p
+                          className={`text-2xl sm:text-3xl font-bold tabular-nums mt-1 ${
+                            darkMode ? 'text-emerald-400' : 'text-emerald-600'
+                          }`}
+                        >
                           ฿{formatMoney(calc.unpaidTotal)}
                         </p>
-                        <p className="text-[11px] text-slate-400 mt-1 tabular-nums">
+                        <p
+                          className={`text-[11px] mt-1 tabular-nums ${
+                            darkMode ? 'text-slate-400' : 'text-slate-500'
+                          }`}
+                        >
                           เฉลี่ยทั้งโต๊ะ ฿{formatMoney(calc.perPerson)}/คน
                         </p>
                       </>
                     ) : (
                       <>
-                        <p className="text-xs font-medium text-slate-300">
+                        <p
+                          className={`text-xs font-medium ${
+                            darkMode ? 'text-slate-300' : 'text-slate-600'
+                          }`}
+                        >
                           ตกคนละ ({calc.people} คน)
                         </p>
-                        <p className="text-2xl sm:text-3xl font-bold tabular-nums mt-1 text-emerald-400">
+                        <p
+                          className={`text-2xl sm:text-3xl font-bold tabular-nums mt-1 ${
+                            darkMode ? 'text-emerald-400' : 'text-emerald-600'
+                          }`}
+                        >
                           ฿{formatMoney(calc.perPerson)}
                         </p>
                       </>
@@ -1579,11 +1714,13 @@ export default function BarSplitTab({
                           <option value="all">
                             {lang === 'en' ? 'Treat All Items' : 'เลี้ยงทั้งหมด (ทุกรายการ)'}
                           </option>
-                          {(selectedGroup.items || []).map((it) => (
-                            <option key={it.id} value={it.id}>
-                              {it.label} (฿{formatMoney(getItemTotal(it))})
-                            </option>
-                          ))}
+                          {(selectedGroup.items || [])
+                            .filter((it) => !(it.treatedByMap && it.treatedByMap[treatForm.targetId]))
+                            .map((it) => (
+                              <option key={it.id} value={it.id}>
+                                {getItemCategoryDisplay(it)} · {it.label} (฿{formatMoney(getItemTotal(it))})
+                              </option>
+                            ))}
                         </select>
                       </div>
                       <div className="sm:col-span-2 sm:pt-4">
@@ -1613,13 +1750,18 @@ export default function BarSplitTab({
                     {calc.unpaidMembers.length > 0 && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                         {calc.unpaidMembers.map((m) => {
+                          const payableDrinks = (m.drinks || []).filter((d) => !d.effectiveSponsorId);
+                          const remainingOwnTotal = payableDrinks.reduce(
+                            (sum, d) => sum + (Number(d.share) || 0),
+                            0
+                          );
                           const combinedDrinksForQr = [
-                            ...m.drinks.map((d) => ({
+                            ...payableDrinks.map((d) => ({
                               id: d.id,
                               label: d.label,
                               qty: d.qty,
                               share: d.share,
-                              sponsorName: d.effectiveSponsorName || '',
+                              sponsorName: '',
                             })),
                             ...(m.treatingItems || []).map((tr) => ({
                               id: `treat-${tr.memberId}-${tr.itemId || 'all'}`,
@@ -1639,6 +1781,29 @@ export default function BarSplitTab({
                             (cand) =>
                               cand.id !== m.id &&
                               !wouldCreateTreatCycle(selectedGroup.members || [], m.id, cand.id)
+                          );
+                          const selectedCardSponsorId = eligibleSponsors.some(
+                            (s) => s.id === cardSponsorPick[m.id]
+                          )
+                            ? cardSponsorPick[m.id]
+                            : '';
+                          const selectedCardSponsorObj = eligibleSponsors.find(
+                            (s) => s.id === selectedCardSponsorId
+                          );
+                          const catGroupsMap = {};
+                          payableDrinks.forEach((d) => {
+                            const catKey = d.category === 'other'
+                              ? `other:${String(d.customCategory || '').trim() || 'other'}`
+                              : d.category || 'liquor';
+                            const catLabel = getItemCategoryDisplay(d);
+                            if (!catGroupsMap[catKey]) {
+                              catGroupsMap[catKey] = { key: catKey, label: catLabel, itemIds: [], total: 0 };
+                            }
+                            catGroupsMap[catKey].itemIds.push(d.id);
+                            catGroupsMap[catKey].total += Number(d.share) || 0;
+                          });
+                          const multiCatGroups = Object.values(catGroupsMap).filter(
+                            (g) => g.itemIds.length > 1
                           );
                           return (
                             <div
@@ -1674,15 +1839,20 @@ export default function BarSplitTab({
                                   </div>
                                 </div>
 
-                                {m.drinks.length === 0 ? (
+                                {payableDrinks.length === 0 ? (
                                   <p className={`text-[11px] mt-1.5 ${textMuted}`}>
-                                    {lang === 'en' ? 'No items yet' : 'ยังไม่มีรายการที่กิน'}
+                                    {m.drinks.length > 0
+                                      ? lang === 'en'
+                                        ? 'All own items treated by others'
+                                        : 'รายการตัวเองมีคนจ่ายให้ครบแล้ว'
+                                      : lang === 'en'
+                                      ? 'No items yet'
+                                      : 'ยังไม่มีรายการที่กิน'}
                                   </p>
                                 ) : (
                                   <div className="mt-2 space-y-1">
-                                    {m.drinks.map((d, i) => {
+                                    {payableDrinks.map((d, i) => {
                                       const cat = getCategoryMeta(d.category);
-                                      const isTreatedItem = Boolean(d.effectiveSponsorName);
                                       return (
                                         <div
                                           key={`${d.id}-${i}`}
@@ -1692,41 +1862,13 @@ export default function BarSplitTab({
                                             <span
                                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`}
                                             />
-                                            <span
-                                              className={`truncate ${
-                                                isTreatedItem ? 'text-purple-700 dark:text-purple-300' : ''
-                                              }`}
-                                            >
+                                            <span className="truncate">
                                               {d.label}
                                               {d.qty > 1 ? ` ×${d.qty}` : ''}
                                             </span>
-                                            {isTreatedItem && (
-                                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-purple-600/15 text-purple-700 dark:text-purple-300 text-[9px] font-semibold shrink-0">
-                                                <span>
-                                                  {d.effectiveSponsorName}{' '}
-                                                  {lang === 'en' ? 'treats' : 'เลี้ยง'}
-                                                </span>
-                                                {d.itemSponsorId && (
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleSetItemTreatedBy(d.id, m.id, '')}
-                                                    className="ml-0.5 hover:text-rose-500 cursor-pointer"
-                                                    title="ยกเลิกเลี้ยงรายการนี้"
-                                                  >
-                                                    <X className="w-2.5 h-2.5" />
-                                                  </button>
-                                                )}
-                                              </span>
-                                            )}
                                           </span>
-                                          <span
-                                            className={`tabular-nums shrink-0 ${
-                                              isTreatedItem
-                                                ? 'text-purple-600 dark:text-purple-300 font-semibold'
-                                                : textMuted
-                                            }`}
-                                          >
-                                            {isTreatedItem ? '฿0.00' : `฿${formatMoney(d.share)}`}
+                                          <span className={`tabular-nums shrink-0 ${textMuted}`}>
+                                            ฿{formatMoney(d.share)}
                                           </span>
                                         </div>
                                       );
@@ -1778,28 +1920,95 @@ export default function BarSplitTab({
                               </div>
 
                               <div className="space-y-1.5">
-                                {eligibleSponsors.length > 0 && (
-                                  <div className="flex items-center justify-between gap-2 text-[11px]">
-                                    <span className={`shrink-0 ${textMuted}`}>
-                                      {lang === 'en' ? 'Treated by?' : 'มีคนเลี้ยงให้?'}
-                                    </span>
-                                    <select
-                                      value=""
-                                      onChange={(e) => {
-                                        if (e.target.value) {
-                                          handleSetMemberTreatedBy(m.id, e.target.value);
-                                        }
-                                      }}
-                                      aria-label={`เลือกคนเลี้ยงให้ ${m.name}`}
-                                      className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-medium outline-none cursor-pointer ${bgCard}`}
-                                    >
-                                      <option value="">{lang === 'en' ? 'Pays self' : 'จ่ายเอง'}</option>
-                                      {eligibleSponsors.map((cand) => (
-                                        <option key={cand.id} value={cand.id}>
-                                          {cand.name} {lang === 'en' ? 'treats all' : 'เลี้ยงทั้งหมด'}
+                                {eligibleSponsors.length > 0 && payableDrinks.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                                      <span className={`shrink-0 ${textMuted}`}>
+                                        {lang === 'en' ? 'Paid by?' : 'มีคนจ่ายให้?'}
+                                      </span>
+                                      <select
+                                        value={selectedCardSponsorId}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setCardSponsorPick((prev) => ({
+                                            ...prev,
+                                            [m.id]: val,
+                                          }));
+                                        }}
+                                        aria-label={`เลือกคนจ่ายให้ ${m.name}`}
+                                        className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-medium outline-none cursor-pointer ${bgCard}`}
+                                      >
+                                        <option value="">
+                                          {lang === 'en' ? 'Pays self' : 'จ่ายเอง'}
                                         </option>
-                                      ))}
-                                    </select>
+                                        {eligibleSponsors.map((cand) => (
+                                          <option key={cand.id} value={cand.id}>
+                                            {cand.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+
+                                    {selectedCardSponsorId && (
+                                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                                        <span className="shrink-0 font-semibold text-purple-600 dark:text-purple-400">
+                                          {lang === 'en' ? 'Which item?' : 'จ่ายอะไรให้?'}
+                                        </span>
+                                        <select
+                                          value=""
+                                          onChange={(e) => {
+                                            const choice = e.target.value;
+                                            if (!choice) return;
+                                            if (choice === 'all') {
+                                              handleSetMemberTreatedBy(m.id, selectedCardSponsorId);
+                                            } else if (choice.startsWith('cat:')) {
+                                              const catKey = choice.slice(4);
+                                              const ids = catGroupsMap[catKey]?.itemIds || [];
+                                              handleSetMultipleItemsTreatedBy(
+                                                ids,
+                                                m.id,
+                                                selectedCardSponsorId
+                                              );
+                                            } else if (choice.startsWith('item:')) {
+                                              const itemId = choice.slice(5);
+                                              handleSetItemTreatedBy(
+                                                itemId,
+                                                m.id,
+                                                selectedCardSponsorId
+                                              );
+                                            }
+                                            setCardSponsorPick((prev) => ({ ...prev, [m.id]: '' }));
+                                          }}
+                                          aria-label={`เลือกรายการที่ ${selectedCardSponsorObj?.name || ''} จ่ายให้ ${m.name}`}
+                                          className={`flex-1 min-w-0 px-2 py-1 rounded-lg border border-purple-400/70 text-[11px] font-semibold outline-none cursor-pointer ${bgCard} text-purple-700 dark:text-purple-300`}
+                                        >
+                                          <option value="">
+                                            {lang === 'en'
+                                              ? `-- Select item (${selectedCardSponsorObj?.name || ''}) --`
+                                              : `-- เลือกรายการที่จ่ายให้ --`}
+                                          </option>
+                                          <option value="all">
+                                            {lang === 'en'
+                                              ? `All remaining items (฿${formatMoney(remainingOwnTotal)})`
+                                              : `ทั้งหมด (${payableDrinks.length} รายการ · ฿${formatMoney(remainingOwnTotal)})`}
+                                          </option>
+                                          {multiCatGroups.map((cg) => (
+                                            <option key={cg.key} value={`cat:${cg.key}`}>
+                                              {lang === 'en'
+                                                ? `All ${cg.label} (${cg.itemIds.length} · ฿${formatMoney(cg.total)})`
+                                                : `หมวด${cg.label} ทั้งหมด (${cg.itemIds.length} · ฿${formatMoney(cg.total)})`}
+                                            </option>
+                                          ))}
+                                          {payableDrinks.map((d) => (
+                                            <option key={d.id} value={`item:${d.id}`}>
+                                              {getItemCategoryDisplay(d)} · {d.label}
+                                              {d.qty > 1 ? ` ×${d.qty}` : ''} (฿
+                                              {formatMoney(d.share)})
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    )}
                                   </div>
                                 )}
 
@@ -1811,6 +2020,8 @@ export default function BarSplitTab({
                                         group: selectedGroup,
                                         amountOverride: m.total,
                                         memberLabel: m.name,
+                                        memberId: m.id,
+                                        memberObj: m,
                                         drinks: combinedDrinksForQr,
                                       })
                                     }
@@ -1942,6 +2153,20 @@ export default function BarSplitTab({
                                 </span>
                                 <button
                                   type="button"
+                                  onClick={() =>
+                                    setReceiptMemberData({
+                                      group: selectedGroup,
+                                      member: m,
+                                    })
+                                  }
+                                  className={`px-2 py-1 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${bgCard} text-emerald-700 dark:text-emerald-300 hover:border-emerald-400`}
+                                  title="ออกใบเสร็จแยกรายการ"
+                                >
+                                  <Receipt className="w-3 h-3" />
+                                  <span>{lang === 'en' ? 'Receipt' : 'ใบเสร็จ'}</span>
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => handleRemoveMember(m.id)}
                                   className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
                                   title="ลบชื่อนี้ออกจากวง"
@@ -1965,7 +2190,7 @@ export default function BarSplitTab({
                   <h3 className="text-sm font-semibold">แยกรายการค่าใช้จ่าย</h3>
 
                   <form onSubmit={handleAddItem} className="space-y-3">
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
                       {BAR_CATEGORIES.map((cat) => {
                         const active = itemForm.category === cat.id;
                         return (
@@ -1973,7 +2198,7 @@ export default function BarSplitTab({
                             key={cat.id}
                             type="button"
                             onClick={() => setItemForm((p) => ({ ...p, category: cat.id }))}
-                            className={`min-h-[36px] px-2 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                            className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                               active ? pillActive : bgSubtle
                             }`}
                           >
@@ -1982,7 +2207,7 @@ export default function BarSplitTab({
                                 active ? 'bg-white' : cat.dot
                               }`}
                             />
-                            <span className="truncate">{cat.label}</span>
+                            <span>{cat.label}</span>
                           </button>
                         );
                       })}
@@ -2944,35 +3169,62 @@ export default function BarSplitTab({
                           </div>
                         )}
 
-                        <div className={`${canShare ? 'grid grid-cols-3 gap-2' : ''} shrink-0`}>
-                          <button
-                            type="button"
-                            disabled={isSavingQrCard}
-                            onClick={() => handleSaveQrCardImage(false)}
-                            className={`${
-                              canShare ? 'col-span-2' : 'w-full'
-                            } min-h-[42px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${btnPrimary}`}
-                          >
-                            {isSavingQrCard ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Download className="w-4 h-4" />
-                            )}
-                            <span>
-                              {isEn ? 'Save QR Image + Items' : 'บันทึกรูป QR พร้อมยอดเงิน'}
-                            </span>
-                          </button>
-                          {canShare && (
+                        <div className="space-y-2 shrink-0">
+                          {qrViewerData.memberId && !qrViewerData.memberObj?.paid && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const targetMember = qrViewerData.memberObj;
+                                const grp = qrViewerData.group;
+                                handleToggleMemberPaid(qrViewerData.memberId);
+                                setQrViewerData(null);
+                                if (targetMember && grp) {
+                                  setReceiptMemberData({
+                                    group: grp,
+                                    member: { ...targetMember, paid: true },
+                                  });
+                                }
+                              }}
+                              className="w-full min-h-[42px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <Check className="w-4 h-4" strokeWidth={2.5} />
+                              <span>
+                                {isEn
+                                  ? 'Scanned & Paid ✓ · Issue Receipt'
+                                  : 'สแกนจ่ายแล้ว ✓ · ออกใบเสร็จรับเงิน'}
+                              </span>
+                            </button>
+                          )}
+                          <div className={`${canShare ? 'grid grid-cols-3 gap-2' : ''}`}>
                             <button
                               type="button"
                               disabled={isSavingQrCard}
-                              onClick={() => handleSaveQrCardImage(true)}
-                              className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
+                              onClick={() => handleSaveQrCardImage(false)}
+                              className={`${
+                                canShare ? 'col-span-2' : 'w-full'
+                              } min-h-[42px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${btnPrimary}`}
                             >
-                              <Share2 className="w-4 h-4" />
-                              <span>{isEn ? 'Share' : 'แชร์'}</span>
+                              {isSavingQrCard ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Download className="w-4 h-4" />
+                              )}
+                              <span>
+                                {isEn ? 'Save QR Image + Items' : 'บันทึกรูป QR พร้อมยอดเงิน'}
+                              </span>
                             </button>
-                          )}
+                            {canShare && (
+                              <button
+                                type="button"
+                                disabled={isSavingQrCard}
+                                onClick={() => handleSaveQrCardImage(true)}
+                                className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
+                              >
+                                <Share2 className="w-4 h-4" />
+                                <span>{isEn ? 'Share' : 'แชร์'}</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </>
                     ) : (
@@ -2998,6 +3250,175 @@ export default function BarSplitTab({
                         </button>
                       </div>
                     )}
+                  </>
+                );
+              })()}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal: Individual Paid Receipt (PDF / PNG) */}
+      {typeof document !== 'undefined' &&
+        receiptMemberData &&
+        createPortal(
+          <div
+            onClick={() => setReceiptMemberData(null)}
+            className="fixed inset-0 h-[100dvh] w-screen z-[82] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-hidden overscroll-none"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-w-sm max-h-[90dvh] flex flex-col rounded-[26px] border p-5 shadow-2xl space-y-4 overflow-y-auto ${bgCard}`}
+            >
+              {(() => {
+                const { group: rGroup, member: rMember } = receiptMemberData;
+                const isEn = lang === 'en';
+                const ownPayable = (rMember.drinks || []).filter((d) => !d.effectiveSponsorId);
+                const treatingRows = Array.isArray(rMember.treatingItems)
+                  ? rMember.treatingItems
+                  : [];
+                const totalLines = ownPayable.length + treatingRows.length;
+
+                const runMemberPdf = async () => {
+                  if (isExportingMemberReceipt) return;
+                  setIsExportingMemberReceipt(true);
+                  try {
+                    const { filename } = await exportMemberReceiptPdf({
+                      group: rGroup,
+                      member: rMember,
+                      ownerName,
+                      formatMoney,
+                      formatThaiDateLabel,
+                      lang,
+                    });
+                    showToastMessage(
+                      isEn ? `Saved receipt "${filename}"` : `ออกใบเสร็จ PDF "${filename}" แล้ว`,
+                      'success'
+                    );
+                  } catch (err) {
+                    showToastMessage(err?.message || 'ออกใบเสร็จไม่สำเร็จ', 'error');
+                  } finally {
+                    setIsExportingMemberReceipt(false);
+                  }
+                };
+
+                const runMemberPng = async () => {
+                  if (isExportingMemberReceipt) return;
+                  setIsExportingMemberReceipt(true);
+                  try {
+                    const { filename } = await generateMemberReceiptPng({
+                      group: rGroup,
+                      member: rMember,
+                      ownerName,
+                      formatMoney,
+                      formatThaiDateLabel,
+                      lang,
+                      download: true,
+                    });
+                    showToastMessage(
+                      isEn ? `Saved receipt image "${filename}"` : `บันทึกรูปใบเสร็จ "${filename}" แล้ว`,
+                      'success'
+                    );
+                  } catch (err) {
+                    showToastMessage(err?.message || 'บันทึกรูปใบเสร็จไม่สำเร็จ', 'error');
+                  } finally {
+                    setIsExportingMemberReceipt(false);
+                  }
+                };
+
+                return (
+                  <>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                          <Check className="w-3 h-3" />
+                          <span>{isEn ? 'PAID RECEIPT' : 'ใบเสร็จรับเงิน · ชำระแล้ว'}</span>
+                        </span>
+                        <h3 className="text-base font-bold mt-1.5">
+                          {rMember.name} · {rGroup.venueName}
+                        </h3>
+                        <p className={`text-[11px] ${textMuted}`}>
+                          {formatThaiDateLabel(rGroup.date)} ·{' '}
+                          {isEn ? 'Paid to' : 'โอนให้'} {rGroup.payerName || ownerName}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setReceiptMemberData(null)}
+                        className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+                        aria-label="ปิดหน้าต่างใบเสร็จ"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className={`rounded-2xl border p-3.5 text-center ${bgSubtle}`}>
+                      <p className={`text-[11px] ${textMuted}`}>
+                        {isEn ? 'Total Amount Paid' : 'ยอดที่ชำระเรียบร้อย'}
+                      </p>
+                      <p className="text-2xl font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400">
+                        ฿{formatMoney(rMember.total)}
+                      </p>
+                    </div>
+
+                    <div className={`rounded-2xl border p-3 space-y-1.5 text-xs ${bgSubtle}`}>
+                      <p className={`text-[10px] font-semibold ${textMuted}`}>
+                        {isEn ? `Items (${totalLines})` : `รายการที่ชำระ (${totalLines} รายการ)`}
+                      </p>
+                      {ownPayable.map((d, idx) => (
+                        <div
+                          key={`${d.id}-${idx}`}
+                          className="flex items-center justify-between gap-2 py-1 border-b border-slate-200/60 dark:border-slate-800/60 last:border-0"
+                        >
+                          <span className="truncate">
+                            • {d.label}
+                            {d.qty > 1 ? ` ×${d.qty}` : ''}
+                          </span>
+                          <span className="font-semibold tabular-nums shrink-0">
+                            ฿{formatMoney(d.share)}
+                          </span>
+                        </div>
+                      ))}
+                      {treatingRows.map((tr) => (
+                        <div
+                          key={`${tr.memberId}-${tr.itemId || 'all'}`}
+                          className="flex items-center justify-between gap-2 py-1 border-b border-slate-200/60 dark:border-slate-800/60 last:border-0 text-purple-700 dark:text-purple-300"
+                        >
+                          <span className="truncate">
+                            • {isEn ? 'Treat' : 'เลี้ยง'} {tr.memberName}
+                            {tr.isFullTreat
+                              ? isEn
+                                ? ' (All)'
+                                : ' (ทั้งหมด)'
+                              : ` · ${tr.itemLabel}${tr.qty > 1 ? ` ×${tr.qty}` : ''}`}
+                          </span>
+                          <span className="font-semibold tabular-nums shrink-0">
+                            ฿{formatMoney(tr.amount)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={isExportingMemberReceipt}
+                        onClick={runMemberPdf}
+                        className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${btnPrimary}`}
+                      >
+                        <FileText className="w-4 h-4" />
+                        <span>{isEn ? 'Receipt PDF' : 'ใบเสร็จ PDF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isExportingMemberReceipt}
+                        onClick={runMemberPng}
+                        className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>{isEn ? 'Save PNG' : 'บันทึกรูป PNG'}</span>
+                      </button>
+                    </div>
                   </>
                 );
               })()}

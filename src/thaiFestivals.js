@@ -23,9 +23,9 @@ export const THAI_FESTIVAL_THEMES = {
     notchPill:
       'bg-[#1D4ED8]',
     heroDark:
-      'bg-[#0F172A] border-slate-800 text-white',
+      'bg-[#0F172A]/68 backdrop-blur-xl border-slate-700/60 text-white shadow-[0_8px_28px_-10px_rgba(2,6,23,0.45)]',
     heroLight:
-      'bg-[#0F172A] border-slate-800 text-white',
+      'bg-gradient-to-br from-white/65 via-sky-50/55 to-blue-50/60 backdrop-blur-xl border-white/80 text-slate-900 shadow-[0_10px_32px_-12px_rgba(37,99,235,0.14),0_1px_0_0_rgba(255,255,255,0.85)_inset]',
     lockAside:
       'bg-[#0F172A] border-slate-800',
     pinDotDark: 'bg-blue-400 border-blue-400 scale-110',

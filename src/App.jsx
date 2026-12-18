@@ -55,7 +55,6 @@ import {
   SlidersHorizontal,
   ArrowRight,
   Activity,
-  FileSpreadsheet,
   Loader2,
   PanelLeftClose,
   PanelLeftOpen,
@@ -111,6 +110,10 @@ import {
 import BarSplitTab, { compressImageToDataUrl } from './BarSplitTab';
 import DashboardChart from './DashboardChart';
 import AdminPanel from './AdminPanel';
+import {
+  exportPersonStatementPdf,
+  exportTransactionReceiptPdf,
+} from './statementExport';
 
 const DEFAULT_OWNER_NAME = 'กฤตยะ ปั๋นแก้ว';
 const DEFAULT_OWNER_ID = 'krittaya';
@@ -1079,7 +1082,8 @@ export default function App() {
 
   // Trash Bin (Recycle Bin for accidentally deleted transactions & people)
   const [trashItems, setTrashItems] = useState([]);
-  const [showTrashModal, setShowTrashModal] = useState(false);
+  const [isExportingStatementPdf, setIsExportingStatementPdf] = useState(false);
+  const [isExportingTxReceipt, setIsExportingTxReceipt] = useState(false);
 
   // Bar Bill Splitter & Owner QR Code
   const [barSplits, setBarSplits] = useState([]);
@@ -1102,7 +1106,7 @@ export default function App() {
   const [peopleMap, setPeopleMap] = useState(INITIAL_PEOPLE);
 
   const [selectedPerson, setSelectedPerson] = useState(null);
-  const [personSheetMonth, setPersonSheetMonth] = useState('all'); // 'all' (last 12 months) or 'YYYY-MM'
+  const [personSheetMonth, setPersonSheetMonth] = useState(() => getTodayDate().slice(0, 7)); // 'all' (last 12 months) or 'YYYY-MM'
   const [editingPerson, setEditingPerson] = useState(null);
 
   const [peopleSearch, setPeopleSearch] = useState('');
@@ -1315,7 +1319,6 @@ export default function App() {
       else if (personPickerContext) setPersonPickerContext(null);
       else if (deletePersonTarget) setDeletePersonTarget(null);
       else if (deleteTarget) setDeleteTarget(null);
-      else if (showTrashModal) setShowTrashModal(false);
       else if (showAccountsModal) setShowAccountsModal(false);
       else if (viewingTx) setViewingTx(null);
       else if (editingPerson) setEditingPerson(null);
@@ -1325,7 +1328,7 @@ export default function App() {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [mobileDrawerOpen, personPickerContext, deletePersonTarget, deleteTarget, showTrashModal, showAccountsModal, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
+  }, [mobileDrawerOpen, personPickerContext, deletePersonTarget, deleteTarget, showAccountsModal, viewingTx, editingPerson, offsetModalPerson, showDebtModal, bankDropdownOpen]);
 
   const saveOwnersList = async (nextOwners) => {
     const normalized = ensureBuiltInOwners(nextOwners);
@@ -3630,104 +3633,74 @@ export default function App() {
     });
   };
 
-  const handleExportPersonSheet = (person, monthKey = personSheetMonth) => {
-    if (!person) return;
-    const filteredTxs = getPersonTransactionsForMonth(person, monthKey);
-    const chronoTxs = [...filteredTxs].sort((a, b) => {
-      const dtA = `${a.date} ${a.time}`;
-      const dtB = `${b.date} ${b.time}`;
-      if (dtA !== dtB) return dtA.localeCompare(dtB);
-      return (a.createdAt || 0) - (b.createdAt || 0);
-    });
+  const handleExportTxReceiptPdf = async (tx) => {
+    if (!tx || isExportingTxReceipt) return;
+    setIsExportingTxReceipt(true);
+    try {
+      await exportTransactionReceiptPdf({
+        tx,
+        ownerName: OWNER_NAME,
+        formatMoney,
+        formatDateLabel: formatThaiDateLabel,
+        getTypeMeta,
+        lang,
+      });
+      showToastMessage(
+        lang === 'en'
+          ? `Exported receipt PDF for ${tx.personName || ''}`
+          : `สร้างใบเสร็จ PDF รายการของ ${tx.personName || ''} เรียบร้อยแล้ว`,
+        'success'
+      );
+    } catch (err) {
+      showToastMessage(
+        lang === 'en' ? 'Failed to export receipt PDF' : 'สร้างใบเสร็จ PDF ไม่สำเร็จ กรุณาลองใหม่',
+        'error'
+      );
+    } finally {
+      setIsExportingTxReceipt(false);
+    }
+  };
 
-    const periodLabel =
-      monthKey === 'all'
-        ? 'ย้อนหลัง 12 เดือนล่าสุด'
-        : last12MonthOptions.find((m) => m.key === monthKey)?.label || monthKey;
+  const handleExportPersonStatementPdf = async (person, monthKey = personSheetMonth) => {
+    if (!person || isExportingStatementPdf) return;
+    setIsExportingStatementPdf(true);
+    try {
+      const filteredTxs = getPersonTransactionsForMonth(person, monthKey);
+      const periodLabel =
+        monthKey === 'all'
+          ? lang === 'en'
+            ? 'Last 12 Months'
+            : 'ย้อนหลัง 12 เดือนล่าสุด'
+          : last12MonthOptions.find((m) => m.key === monthKey)?.label || monthKey;
 
-    let periodOut = 0;
-    let periodIn = 0;
-    let periodNet = 0;
-    chronoTxs.forEach((tx) => {
-      const d = getTxDelta(tx);
-      periodNet += d;
-      if (d > 0) periodOut += d;
-      else if (d < 0) periodIn += Math.abs(d);
-    });
+      await exportPersonStatementPdf({
+        person,
+        transactions: filteredTxs,
+        ownerName: OWNER_NAME,
+        monthKey,
+        periodLabel,
+        issuedAt: `${formatThaiDateLabel(getTodayDate())} ${getNowTime()}`,
+        formatMoney,
+        formatDateLabel: formatThaiDateLabel,
+        getTypeMeta,
+        getTxDelta,
+        lang,
+      });
 
-    const statusLabel =
-      periodNet > 0
-        ? 'เขาติดเรา'
-        : periodNet < 0
-        ? 'เราติดเขา'
-        : 'เคลียร์ยอดครบแล้ว';
-
-    const rows = [
-      ['สรุปบัญชีรายบุคคล', OWNER_NAME],
-      ['ชื่อ-นามสกุล', person.name],
-      ['ชื่อเล่น', person.nickname || '-'],
-      ['ช่วงเดือนที่ส่งออก', periodLabel],
-      ['หมายเหตุ', person.note || '-'],
-      ['วันที่ส่งออก', `${getTodayDate()} ${getNowTime()}`],
-      ['ยอดโอนออกให้รวมในช่วงนี้ (บาท)', periodOut.toFixed(2)],
-      ['ยอดรับโอนคืนรวมในช่วงนี้ (บาท)', periodIn.toFixed(2)],
-      ['ยอดสุทธิในช่วงนี้ (บาท)', periodNet.toFixed(2)],
-      ['สถานะในช่วงนี้', statusLabel],
-      [],
-      [
-        'ลำดับ',
-        'เดือน',
-        'วันที่',
-        'เวลา',
-        'ประเภทรายการ',
-        'ผู้โอน',
-        'ผู้รับ',
-        'บัญชีโอนแทน',
-        'ยอดเงิน (บาท)',
-        'ผลกระทบยอด (+/-)',
-        'ยอดสะสมหลังรายการ (บาท)',
-        'ธนาคาร',
-        'เลขอ้างอิง (Ref)',
-        'หมายเหตุ',
-      ],
-    ];
-
-    let running = 0;
-    chronoTxs.forEach((tx, idx) => {
-      const delta = getTxDelta(tx);
-      running += delta;
-      const meta = getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory);
-      const ym = String(tx.date || '').slice(0, 7);
-      const mLabel = last12MonthOptions.find((m) => m.key === ym)?.label || ym;
-      rows.push([
-        idx + 1,
-        mLabel,
-        tx.date || '',
-        tx.time || '',
-        meta.label,
-        tx.senderName || '',
-        tx.recipientName || '',
-        tx.isProxy ? tx.proxyAccountName || 'ใช่' : '-',
-        (Number(tx.amount) || 0).toFixed(2),
-        delta >= 0 ? `+${delta.toFixed(2)}` : delta.toFixed(2),
-        running.toFixed(2),
-        tx.bankName || '-',
-        tx.qrRef || '-',
-        tx.note || '-',
-      ]);
-    });
-
-    const csvContent = '\uFEFF' + rows.map((r) => r.map(escapeCsvCell).join(',')).join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    const safeName = person.name.replace(/[\\/:*?"<>|\s]+/g, '_');
-    const fileSuffix = monthKey === 'all' ? '12months' : monthKey;
-    a.download = `sheet_${safeName}_${fileSuffix}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToastMessage(`สร้างไฟล์ชีตของ ${person.name} (${periodLabel}) เรียบร้อยแล้ว`, 'success');
+      showToastMessage(
+        lang === 'en'
+          ? `Exported PDF Statement for ${person.name} (${periodLabel})`
+          : `สร้าง PDF Statement ของ ${person.name} (${periodLabel}) เรียบร้อยแล้ว`,
+        'success'
+      );
+    } catch (err) {
+      showToastMessage(
+        lang === 'en' ? 'Failed to create PDF Statement' : 'สร้าง PDF Statement ไม่สำเร็จ กรุณาลองใหม่',
+        'error'
+      );
+    } finally {
+      setIsExportingStatementPdf(false);
+    }
   };
 
   const openSlipForPerson = (person, defaultDir) => {
@@ -3963,9 +3936,8 @@ export default function App() {
   const handleNavClick = (tabId) => {
     if (tabId === 'trash') {
       setTrashItems((prev) => pruneExpiredTrash(prev));
-      setShowTrashModal(true);
-      return;
     }
+    setMobileDrawerOpen(false);
     const isReclick = activeTab === tabId;
     setSelectedPerson(null);
     setSettingsSection(null);
@@ -4029,15 +4001,15 @@ export default function App() {
     ? 'bg-[#0B1120] text-slate-100'
     : 'bg-[#F4F7FB] text-slate-900';
   const bgCard = darkMode
-    ? 'bg-[#111827]/88 backdrop-blur-md border-slate-800/90 text-slate-100 shadow-[0_1px_0_0_rgba(148,163,184,0.06)_inset]'
-    : 'bg-white/90 backdrop-blur-md border-slate-200/90 text-slate-900 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)]';
+    ? 'bg-[#111827]/68 backdrop-blur-xl border-slate-700/60 text-slate-100 shadow-[0_1px_0_0_rgba(148,163,184,0.06)_inset]'
+    : 'bg-white/55 backdrop-blur-xl border-white/75 text-slate-900 shadow-[0_8px_24px_-8px_rgba(15,23,42,0.08)]';
   const bgSubtle = darkMode
-    ? 'bg-slate-900/90 border-slate-800/90 text-slate-200'
-    : 'bg-slate-50/90 border-slate-200/80 text-slate-700';
+    ? 'bg-slate-900/58 backdrop-blur-md border-slate-800/80 text-slate-200'
+    : 'bg-white/48 backdrop-blur-md border-slate-200/75 text-slate-700';
   const textMuted = darkMode ? 'text-slate-400' : 'text-slate-500';
   const inputCls = darkMode
-    ? 'bg-[#0F172A] border-slate-700/80 text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25'
-    : 'bg-slate-50/70 border-slate-200 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+    ? 'bg-[#0F172A]/85 border-slate-700/80 text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25'
+    : 'bg-white/62 backdrop-blur-sm border-slate-200/80 text-slate-900 placeholder-slate-400 focus:bg-white/85 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
   const btnPrimary = activeFestivalTheme.btnPrimary;
   const pillActive = activeFestivalTheme.pillActive;
   const receivableText = darkMode ? 'text-emerald-400' : 'text-emerald-600';
@@ -4093,14 +4065,14 @@ export default function App() {
 
         <div
           data-auth-scrollable={authView !== 'login' ? 'true' : undefined}
-          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 backdrop-blur-md transition-colors duration-500 ${
+          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 backdrop-blur-xl transition-colors duration-500 ${
             authView !== 'login'
               ? 'max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain lg:max-h-none lg:overflow-visible'
               : 'overflow-hidden'
           } ${
             darkMode
-              ? 'bg-[#111827]/90 border-slate-800/90'
-              : 'bg-white/90 border-slate-200/90'
+              ? 'bg-[#111827]/72 border-slate-700/65'
+              : 'bg-white/62 border-white/80 shadow-[0_10px_32px_-12px_rgba(37,99,235,0.12)]'
           }`}
         >
           <div className="p-5 sm:p-7">
@@ -4641,8 +4613,8 @@ export default function App() {
             desktopSidebarOpen ? 'folding-drawer-open' : 'folding-drawer-closed'
           } ${
             darkMode
-              ? 'bg-[#0F172A]/92 border-slate-800/90 text-slate-100'
-              : 'bg-white/92 border-slate-200/90 text-slate-900'
+              ? 'bg-[#0F172A]/78 border-slate-800/80 text-slate-100'
+              : 'bg-white/68 border-white/80 text-slate-900'
           }`}
         >
           {/* Subtle Hinge Shadow Strip along right edge */}
@@ -4780,7 +4752,7 @@ export default function App() {
         {/* Desktop Sticky Workspace Topbar (>= 1024px ONLY) */}
         <header
           className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-xl px-8 items-center justify-between gap-4 transition-colors duration-500 ${
-            darkMode ? 'bg-[#0B1120]/82 border-slate-800/80' : 'bg-[#F4F7FB]/82 border-slate-200/80'
+            darkMode ? 'bg-[#0B1120]/72 border-slate-800/75' : 'bg-white/58 border-white/75'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -4865,6 +4837,16 @@ export default function App() {
               <Plus className="w-3.5 h-3.5" />
               <span>{t('btn_add_debt')}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setLang((prev) => (prev === 'th' ? 'en' : 'th'))}
+              className={`h-9 px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer ${bgSubtle}`}
+              aria-label="เปลี่ยนภาษา / Switch Language"
+              title="เปลี่ยนภาษา / Switch Language"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>{lang === 'en' ? 'EN' : 'ไทย'}</span>
+            </button>
           </div>
         </header>
 
@@ -4872,7 +4854,7 @@ export default function App() {
         <header
           style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
           className={`lg:hidden fixed top-0 inset-x-0 z-40 border-b backdrop-blur-xl transition-colors duration-500 ${
-            darkMode ? 'bg-[#0B1120]/85 border-slate-800/90' : 'bg-[#F4F7FB]/85 border-slate-200/90'
+            darkMode ? 'bg-[#0B1120]/75 border-slate-800/75' : 'bg-white/62 border-white/75'
           }`}
         >
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2 relative">
@@ -4940,10 +4922,20 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowDebtModal(true)}
-                className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${btnPrimary}`}
+                className={`min-h-[36px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${btnPrimary}`}
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>{t('btn_add_debt')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang((prev) => (prev === 'th' ? 'en' : 'th'))}
+                className={`h-9 px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer ${bgSubtle}`}
+                aria-label="เปลี่ยนภาษา / Switch Language"
+                title="เปลี่ยนภาษา / Switch Language"
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{lang === 'en' ? 'EN' : 'ไทย'}</span>
               </button>
             </div>
           </div>
@@ -5026,14 +5018,20 @@ export default function App() {
                 <section
                   className={`${
                     overdueOrLongStandingPeople.length > 0 ? 'lg:col-span-8' : 'lg:col-span-12'
-                  } rounded-[22px] border p-5 sm:p-6 relative overflow-hidden flex flex-col justify-between ${
+                  } rounded-[22px] border p-5 sm:p-6 relative overflow-hidden flex flex-col justify-between transition-colors duration-500 ${
                     darkMode ? activeFestivalTheme.heroDark : activeFestivalTheme.heroLight
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3 relative z-10">
                     <div>
                       <div className="flex items-center gap-2 mb-1.5">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-white/75">
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                            !darkMode && activeFestivalTheme.id === 'default'
+                              ? 'text-slate-600'
+                              : 'text-white/75'
+                          }`}
+                        >
                           <Scale className="w-3.5 h-3.5" />
                           {t('net_balance_label')}
                         </span>
@@ -5041,7 +5039,11 @@ export default function App() {
                           <span
                             className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${
                               ledgerSummary.netPosition > 0
-                                ? 'bg-emerald-400/20 text-emerald-200 border-emerald-300/30'
+                                ? !darkMode && activeFestivalTheme.id === 'default'
+                                  ? 'bg-emerald-100/85 text-emerald-800 border-emerald-200'
+                                  : 'bg-emerald-400/20 text-emerald-200 border-emerald-300/30'
+                                : !darkMode && activeFestivalTheme.id === 'default'
+                                ? 'bg-rose-100/85 text-rose-800 border-rose-200'
                                 : 'bg-rose-400/20 text-rose-200 border-rose-300/30'
                             }`}
                           >
@@ -5055,11 +5057,23 @@ export default function App() {
                           </span>
                         )}
                       </div>
-                      <p className="text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums leading-none">
+                      <p
+                        className={`text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums leading-none ${
+                          !darkMode && activeFestivalTheme.id === 'default'
+                            ? 'text-slate-900'
+                            : 'text-white'
+                        }`}
+                      >
                         {ledgerSummary.netPosition < 0 ? '-' : ''}
                         ฿{formatMoney(ledgerSummary.netPosition)}
                       </p>
-                      <p className="text-[11px] text-white/65 mt-1.5 tabular-nums">
+                      <p
+                        className={`text-[11px] mt-1.5 tabular-nums ${
+                          !darkMode && activeFestivalTheme.id === 'default'
+                            ? 'text-slate-500'
+                            : 'text-white/65'
+                        }`}
+                      >
                         {lang === 'en'
                           ? `${ledgerSummary.peopleList.length} people · ${transactions.length} records`
                           : `${ledgerSummary.peopleList.length} บุคคล · ${transactions.length} รายการ`}
@@ -5088,7 +5102,13 @@ export default function App() {
                   </div>
 
                   {/* Compact Dual KPI Strip */}
-                  <div className="mt-4 pt-3.5 border-t border-white/10 grid grid-cols-2 gap-2.5 sm:gap-3 relative z-10">
+                  <div
+                    className={`mt-4 pt-3.5 border-t grid grid-cols-2 gap-2.5 sm:gap-3 relative z-10 ${
+                      !darkMode && activeFestivalTheme.id === 'default'
+                        ? 'border-slate-200/75'
+                        : 'border-white/10'
+                    }`}
+                  >
                     <button
                       type="button"
                       onClick={() => {
@@ -5096,19 +5116,47 @@ export default function App() {
                         setSelectedPerson(null);
                         setActiveTab('people');
                       }}
-                      className="rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-3 sm:p-3.5 text-left transition-colors cursor-pointer group"
+                      className={`rounded-xl border p-3 sm:p-3.5 text-left transition-colors cursor-pointer group ${
+                        !darkMode && activeFestivalTheme.id === 'default'
+                          ? 'bg-white/60 hover:bg-white/80 border-white/90 shadow-sm'
+                          : 'bg-white/[0.06] hover:bg-white/[0.1] border-white/10'
+                      }`}
                     >
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-[11px] text-slate-300 font-medium flex items-center gap-1 truncate">
-                          <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span
+                          className={`text-[11px] font-medium flex items-center gap-1 truncate ${
+                            !darkMode && activeFestivalTheme.id === 'default'
+                              ? 'text-slate-600'
+                              : 'text-slate-300'
+                          }`}
+                        >
+                          <ArrowDownLeft
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              !darkMode && activeFestivalTheme.id === 'default'
+                                ? 'text-emerald-600'
+                                : 'text-emerald-400'
+                            }`}
+                          />
                           <span className="truncate">{t('they_owe_us')}</span>
                         </span>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
                       </div>
-                      <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums text-white">
+                      <p
+                        className={`text-lg sm:text-2xl font-semibold tracking-tight tabular-nums ${
+                          !darkMode && activeFestivalTheme.id === 'default'
+                            ? 'text-slate-900'
+                            : 'text-white'
+                        }`}
+                      >
                         ฿{formatMoney(ledgerSummary.totalReceivable)}
                       </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
+                      <p
+                        className={`text-[10px] mt-0.5 ${
+                          !darkMode && activeFestivalTheme.id === 'default'
+                            ? 'text-slate-500'
+                            : 'text-slate-400'
+                        }`}
+                      >
                         {lang === 'en'
                           ? `${ledgerSummary.peopleOwingMe} owing you`
                           : `${ledgerSummary.peopleOwingMe} คนค้างคืน`}
@@ -5122,19 +5170,47 @@ export default function App() {
                         setSelectedPerson(null);
                         setActiveTab('people');
                       }}
-                      className="rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 p-3 sm:p-3.5 text-left transition-colors cursor-pointer group"
+                      className={`rounded-xl border p-3 sm:p-3.5 text-left transition-colors cursor-pointer group ${
+                        !darkMode && activeFestivalTheme.id === 'default'
+                          ? 'bg-white/60 hover:bg-white/80 border-white/90 shadow-sm'
+                          : 'bg-white/[0.06] hover:bg-white/[0.1] border-white/10'
+                      }`}
                     >
                       <div className="flex items-center justify-between mb-1">
-                        <span className="text-[11px] text-slate-300 font-medium flex items-center gap-1 truncate">
-                          <ArrowUpRight className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        <span
+                          className={`text-[11px] font-medium flex items-center gap-1 truncate ${
+                            !darkMode && activeFestivalTheme.id === 'default'
+                              ? 'text-slate-600'
+                              : 'text-slate-300'
+                          }`}
+                        >
+                          <ArrowUpRight
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              !darkMode && activeFestivalTheme.id === 'default'
+                                ? 'text-rose-600'
+                                : 'text-rose-400'
+                            }`}
+                          />
                           <span className="truncate">{t('we_owe_them')}</span>
                         </span>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
                       </div>
-                      <p className="text-lg sm:text-2xl font-semibold tracking-tight tabular-nums text-white">
+                      <p
+                        className={`text-lg sm:text-2xl font-semibold tracking-tight tabular-nums ${
+                          !darkMode && activeFestivalTheme.id === 'default'
+                            ? 'text-slate-900'
+                            : 'text-white'
+                        }`}
+                      >
                         ฿{formatMoney(ledgerSummary.totalPayable)}
                       </p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
+                      <p
+                        className={`text-[10px] mt-0.5 ${
+                          !darkMode && activeFestivalTheme.id === 'default'
+                            ? 'text-slate-500'
+                            : 'text-slate-400'
+                        }`}
+                      >
                         {lang === 'en'
                           ? `${ledgerSummary.peopleIOwe} you owe`
                           : `${ledgerSummary.peopleIOwe} คนที่เราติด`}
@@ -5145,13 +5221,37 @@ export default function App() {
                   {/* Balance Ratio Meter: Hidden when both receivable & payable are 0 */}
                   {(ledgerSummary.totalReceivable > 0 || ledgerSummary.totalPayable > 0) && (
                     <div className="mt-3.5 relative z-10">
-                      <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5 tabular-nums">
-                        <span>ต้องได้คืน {ledgerSummary.receivableRatio}%</span>
-                        <span>ต้องจ่ายคืน {100 - ledgerSummary.receivableRatio}%</span>
+                      <div
+                        className={`flex items-center justify-between text-[11px] mb-1.5 tabular-nums ${
+                          !darkMode && activeFestivalTheme.id === 'default'
+                            ? 'text-slate-600'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        <span>
+                          {lang === 'en'
+                            ? `Receivable ${ledgerSummary.receivableRatio}%`
+                            : `ต้องได้คืน ${ledgerSummary.receivableRatio}%`}
+                        </span>
+                        <span>
+                          {lang === 'en'
+                            ? `Payable ${100 - ledgerSummary.receivableRatio}%`
+                            : `ต้องจ่ายคืน ${100 - ledgerSummary.receivableRatio}%`}
+                        </span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-rose-400/45 overflow-hidden flex">
+                      <div
+                        className={`h-1.5 rounded-full overflow-hidden flex ${
+                          !darkMode && activeFestivalTheme.id === 'default'
+                            ? 'bg-rose-200/80'
+                            : 'bg-rose-400/45'
+                        }`}
+                      >
                         <div
-                          className="h-full bg-emerald-400 rounded-l-full bar-fill"
+                          className={`h-full rounded-l-full bar-fill ${
+                            !darkMode && activeFestivalTheme.id === 'default'
+                              ? 'bg-emerald-500'
+                              : 'bg-emerald-400'
+                          }`}
                           style={{ width: `${ledgerSummary.receivableRatio}%` }}
                         />
                       </div>
@@ -5623,11 +5723,26 @@ export default function App() {
                     </select>
                     <button
                       type="button"
-                      onClick={() => handleExportPersonSheet(activePersonObj, personSheetMonth)}
-                      className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${btnPrimary}`}
+                      disabled={isExportingStatementPdf}
+                      onClick={() => handleExportPersonStatementPdf(activePersonObj, personSheetMonth)}
+                      className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${btnPrimary} ${
+                        isExportingStatementPdf ? 'opacity-75 cursor-not-allowed' : ''
+                      }`}
                     >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      <span>สร้างชีต</span>
+                      {isExportingStatementPdf ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isExportingStatementPdf
+                          ? lang === 'en'
+                            ? 'Creating...'
+                            : 'กำลังสร้าง...'
+                          : lang === 'en'
+                          ? 'Statement PDF'
+                          : 'PDF สรุปเดือน'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -5695,11 +5810,26 @@ export default function App() {
                     </select>
                     <button
                       type="button"
-                      onClick={() => handleExportPersonSheet(activePersonObj, personSheetMonth)}
-                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary}`}
+                      disabled={isExportingStatementPdf}
+                      onClick={() => handleExportPersonStatementPdf(activePersonObj, personSheetMonth)}
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary} ${
+                        isExportingStatementPdf ? 'opacity-75 cursor-not-allowed' : ''
+                      }`}
                     >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">สร้างไฟล์ชีต</span>
+                      {isExportingStatementPdf ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileText className="w-3.5 h-3.5" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {isExportingStatementPdf
+                          ? lang === 'en'
+                            ? 'Creating PDF...'
+                            : 'กำลังสร้าง PDF...'
+                          : lang === 'en'
+                          ? 'PDF Statement'
+                          : 'สร้าง PDF Statement'}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -7364,6 +7494,139 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
         )}
 
         {/* ========================== */}
+        {/* TAB: TRASH BIN (INLINE)    */}
+        {/* ========================== */}
+        {activeTab === 'trash' && (
+          <div key="tab-trash" className="space-y-4 max-w-4xl anim-view">
+            <div className={`rounded-[22px] border p-4 sm:p-6 ${bgCard}`}>
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 mb-4 border-b border-slate-200/70 dark:border-slate-800/80">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                      darkMode
+                        ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                        : 'bg-rose-50/90 border-rose-200 text-rose-600'
+                    }`}
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base sm:text-lg font-semibold truncate">
+                      {lang === 'en' ? `Trash (${trashItems.length})` : `ถังขยะ (${trashItems.length})`}
+                    </h2>
+                    <p className={`text-xs truncate ${textMuted}`}>
+                      {lang === 'en'
+                        ? `Deleted records are permanently removed after ${TRASH_RETENTION_DAYS} days.`
+                        : `รายการในถังขยะจะถูกลบถาวรอัตโนมัติหลังครบ ${TRASH_RETENTION_DAYS} วัน`}
+                    </p>
+                  </div>
+                </div>
+                {trashItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleEmptyTrash}
+                    className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 cursor-pointer transition-colors ${
+                      darkMode
+                        ? 'bg-rose-500/15 border-rose-500/30 text-rose-300 hover:bg-rose-500/25'
+                        : 'bg-rose-50/90 border-rose-200 text-rose-600 hover:bg-rose-100'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{lang === 'en' ? 'Empty Trash' : 'ล้างถังขยะ'}</span>
+                  </button>
+                )}
+              </div>
+
+              {trashItems.length === 0 ? (
+                <div className={`rounded-2xl border p-8 sm:p-12 text-center ${bgSubtle}`}>
+                  <Trash2 className={`w-8 h-8 mx-auto mb-2.5 opacity-50 ${textMuted}`} />
+                  <p className="text-sm font-semibold">
+                    {lang === 'en' ? 'Trash is empty' : 'ถังขยะว่างเปล่า'}
+                  </p>
+                  <p className={`text-xs mt-1 max-w-md mx-auto ${textMuted}`}>
+                    {lang === 'en'
+                      ? `Accidentally deleted transactions or contacts stay here for ${TRASH_RETENTION_DAYS} days before permanent deletion.`
+                      : `หากเผลอลบรายการหรือรายชื่อหนี้ ข้อมูลจะเก็บไว้ที่นี่ ${TRASH_RETENTION_DAYS} วันก่อนลบถาวรอัตโนมัติ`}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {trashItems.map((item) => {
+                    const isPerson = item.kind === 'person';
+                    const daysLeft = getTrashDaysLeft(item.deletedAt);
+                    const title = isPerson
+                      ? `${lang === 'en' ? 'Contact' : 'รายชื่อ'}: ${item.personName}`
+                      : `${item.tx?.personName || (lang === 'en' ? 'Transaction' : 'รายการ')} · ฿${formatMoney(item.tx?.amount || 0)}`;
+                    const sub = isPerson
+                      ? `${lang === 'en' ? 'History count' : 'มีประวัติ'} ${Array.isArray(item.transactions) ? item.transactions.length : 0} ${lang === 'en' ? 'records' : 'รายการ'}`
+                      : `${getTypeMeta(item.tx?.type, item.tx?.isProxy, item.tx?.offsetCategory).label} · ${formatThaiDateLabel(item.tx?.date || '')}`;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${bgSubtle}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${bgCard}`}
+                            >
+                              {isPerson
+                                ? lang === 'en'
+                                  ? 'Contact'
+                                  : 'รายชื่อ'
+                                : lang === 'en'
+                                ? 'Record'
+                                : 'รายการ'}
+                            </span>
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 tabular-nums ${
+                                daysLeft <= 3
+                                  ? darkMode
+                                    ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                                  : darkMode
+                                  ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                  : 'bg-amber-50 border-amber-200 text-amber-700'
+                              }`}
+                            >
+                              {lang === 'en' ? `${daysLeft}d left` : `เหลืออีก ${daysLeft} วัน`}
+                            </span>
+                            <p className="text-xs sm:text-sm font-semibold truncate">{title}</p>
+                          </div>
+                          <p className={`text-[11px] mt-1 truncate ${textMuted}`}>{sub}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreTrashItem(item)}
+                            className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary}`}
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>{lang === 'en' ? 'Restore' : 'กู้คืน'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePermanentDeleteTrashItem(item.id)}
+                            className={`w-9 h-9 rounded-xl border inline-flex items-center justify-center cursor-pointer ${
+                              darkMode
+                                ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
+                                : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
+                            }`}
+                            title={lang === 'en' ? 'Delete Permanently' : 'ลบถาวร'}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ========================== */}
         {/* TAB 5: SETTINGS CATEGORIES */}
         {/* ========================== */}
         {activeTab === 'sync' && (
@@ -8557,12 +8820,12 @@ slipApiProvider === p.id ? pillActive : textMuted
             paddingTop: 'env(safe-area-inset-top, 0px)',
             paddingBottom: 'env(safe-area-inset-bottom, 0px)',
           }}
-          className={`relative h-full w-[280px] max-w-[82vw] flex flex-col border-r shadow-2xl transition-transform duration-300 ease-out ${
+          className={`relative h-full w-[280px] max-w-[82vw] flex flex-col border-r backdrop-blur-xl shadow-2xl transition-transform duration-300 ease-out ${
             mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'
           } ${
             darkMode
-              ? 'bg-[#0F172A] border-slate-800 text-slate-100'
-              : 'bg-white border-slate-200 text-slate-900'
+              ? 'bg-[#0F172A]/85 border-slate-800/80 text-slate-100'
+              : 'bg-white/75 border-white/80 text-slate-900'
           }`}
         >
           {/* Drawer Header */}
@@ -9439,6 +9702,32 @@ slipApiProvider === p.id ? pillActive : textMuted
                 <span>{isSendingLine ? 'กำลังส่งเข้า LINE...' : 'ส่งแจ้งเตือนเข้า LINE'}</span>
               </button>
 
+              <button
+                type="button"
+                disabled={isExportingTxReceipt}
+                onClick={() => handleExportTxReceiptPdf(viewingTx)}
+                className={`w-full min-h-[42px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  darkMode
+                    ? 'bg-sky-500/15 border-sky-500/35 text-sky-200 hover:bg-sky-500/25'
+                    : 'bg-sky-50/90 border-sky-200 text-sky-700 hover:bg-sky-100'
+                } ${isExportingTxReceipt ? 'opacity-75 cursor-not-allowed' : ''}`}
+              >
+                {isExportingTxReceipt ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Receipt className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isExportingTxReceipt
+                    ? lang === 'en'
+                      ? 'Creating Receipt PDF...'
+                      : 'กำลังสร้างใบเสร็จ PDF...'
+                    : lang === 'en'
+                    ? 'Issue Receipt (PDF)'
+                    : 'ออกใบเสร็จรายการ (PDF)'}
+                </span>
+              </button>
+
               <div className="flex gap-2.5">
                 <button
                   type="button"
@@ -9824,141 +10113,6 @@ slipApiProvider === p.id ? pillActive : textMuted
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================== */}
-      {/* MODAL: TRASH BIN           */}
-      {/* ========================== */}
-      {showTrashModal && (
-        <div
-          onClick={() => setShowTrashModal(false)}
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
-          >
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div
-                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-                    darkMode
-                      ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-                      : 'bg-rose-50 border-rose-200 text-rose-600'
-                  }`}
-                >
-                  <Trash2 className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-base font-semibold truncate">
-                    ถังขยะ ({trashItems.length})
-                  </h3>
-                  <p className={`text-[11px] truncate ${textMuted}`}>
-                    รายการในถังขยะจะถูกลบถาวรอัตโนมัติหลังครบ {TRASH_RETENTION_DAYS} วัน
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {trashItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleEmptyTrash}
-                    className={`min-h-[34px] px-2.5 rounded-xl border text-[11px] font-semibold cursor-pointer ${
-                      darkMode
-                        ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
-                        : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
-                    }`}
-                  >
-                    ล้างถังขยะ
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowTrashModal(false)}
-                  className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {trashItems.length === 0 ? (
-              <div className={`rounded-2xl border p-8 text-center ${bgSubtle}`}>
-                <Trash2 className={`w-7 h-7 mx-auto mb-2 opacity-50 ${textMuted}`} />
-                <p className="text-xs font-semibold">ถังขยะว่างเปล่า</p>
-                <p className={`text-[11px] mt-1 ${textMuted}`}>
-                  หากเผลอลบรายการหรือรายชื่อหนี้ ข้อมูลจะเก็บไว้ที่นี่ {TRASH_RETENTION_DAYS} วันก่อนลบถาวรอัตโนมัติ
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {trashItems.map((item) => {
-                  const isPerson = item.kind === 'person';
-                  const daysLeft = getTrashDaysLeft(item.deletedAt);
-                  const title = isPerson
-                    ? `รายชื่อ: ${item.personName}`
-                    : `${item.tx?.personName || 'รายการ'} · ฿${formatMoney(item.tx?.amount || 0)}`;
-                  const sub = isPerson
-                    ? `มีประวัติ ${Array.isArray(item.transactions) ? item.transactions.length : 0} รายการ`
-                    : `${getTypeMeta(item.tx?.type, item.tx?.isProxy, item.tx?.offsetCategory).label} · ${formatThaiDateLabel(item.tx?.date || '')}`;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 ${bgSubtle}`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span
-                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 ${bgCard}`}
-                          >
-                            {isPerson ? 'รายชื่อ' : 'รายการ'}
-                          </span>
-                          <span
-                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md border shrink-0 tabular-nums ${
-                              daysLeft <= 3
-                                ? darkMode
-                                  ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-                                  : 'bg-rose-50 border-rose-200 text-rose-700'
-                                : darkMode
-                                ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
-                                : 'bg-amber-50 border-amber-200 text-amber-700'
-                            }`}
-                          >
-                            เหลืออีก {daysLeft} วัน
-                          </span>
-                          <p className="text-xs sm:text-sm font-semibold truncate">{title}</p>
-                        </div>
-                        <p className={`text-[11px] mt-0.5 truncate ${textMuted}`}>{sub}</p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleRestoreTrashItem(item)}
-                          className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${btnPrimary}`}
-                        >
-                          <RefreshCw className="w-3 h-3" />
-                          <span>กู้คืน</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handlePermanentDeleteTrashItem(item.id)}
-                          className={`w-8 h-8 rounded-xl border inline-flex items-center justify-center cursor-pointer ${
-                            darkMode
-                              ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
-                              : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
-                          }`}
-                          title="ลบถาวร"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
       )}

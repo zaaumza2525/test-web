@@ -525,6 +525,7 @@ export async function exportBarSplitPdf({
                       ? {
                           liquor: 'Liquor',
                           mixer: 'Mixer',
+                          ice: 'Ice',
                           beer: 'Beer',
                           cocktail: 'Cocktail',
                           bucket: 'Bucket',
@@ -532,6 +533,7 @@ export async function exportBarSplitPdf({
                       : {
                           liquor: 'ค่าเหล้า',
                           mixer: 'มิกเซอร์',
+                          ice: 'น้ำแข็ง',
                           beer: 'เบียร์',
                           cocktail: 'ค็อกเทล',
                           bucket: 'บัคเก็ต',
@@ -975,4 +977,359 @@ export async function exportBarSplitPdf({
       offscreen.parentNode.removeChild(offscreen);
     }
   }
+}
+
+/**
+ * Generate an individual Thai cash-receipt style PDF for a member who has paid / scanned QR.
+ */
+export async function exportMemberReceiptPdf({
+  group,
+  member,
+  ownerName,
+  formatMoney,
+  formatThaiDateLabel,
+  lang = 'th',
+}) {
+  if (!group || !member) throw new Error('Missing member receipt data');
+  const isEn = lang === 'en';
+  const payerName = group.payerName || ownerName || '-';
+  const dateLabel = formatThaiDateLabel(group.date);
+
+  const ownPayableDrinks = (member.drinks || []).filter((d) => !d.effectiveSponsorId);
+  const treatingList = Array.isArray(member.treatingItems) ? member.treatingItems : [];
+
+  const receiptLines = [
+    ...ownPayableDrinks.map((d) => ({
+      title: `${d.label || '-'}${d.qty > 1 ? ` ×${d.qty}` : ''}`,
+      sub: isEn ? `Shared bill` : `หารร่วมกันในวง`,
+      amount: Number(d.share) || 0,
+      isTreat: false,
+    })),
+    ...treatingList.map((tr) => ({
+      title: tr.isFullTreat
+        ? isEn
+          ? `Treat ${tr.memberName} (All)`
+          : `เลี้ยง ${tr.memberName} (ทั้งหมด)`
+        : `${isEn ? 'Treat' : 'เลี้ยง'} ${tr.memberName}: ${tr.itemLabel}${tr.qty > 1 ? ` ×${tr.qty}` : ''}`,
+      sub: isEn ? 'Sponsored for friend' : 'จ่ายเลี้ยงให้เพื่อน',
+      amount: Number(tr.amount) || 0,
+      isTreat: true,
+    })),
+  ];
+
+  const offscreen = document.createElement('div');
+  offscreen.style.cssText =
+    'position:fixed;left:-10000px;top:0;width:440px;background:#ffffff;color:#0f172a;font-family:Inter,system-ui,-apple-system,sans-serif;z-index:-1;';
+  document.body.appendChild(offscreen);
+
+  try {
+    const block = document.createElement('div');
+    block.style.cssText =
+      'width:440px;padding:14px 16px;background:#ffffff;color:#0f172a;box-sizing:border-box;font-family:Inter,system-ui,-apple-system,sans-serif;line-height:1.4;';
+
+    const paidPill = buildCenteredPillHtml(isEn ? 'Paid ✓' : 'ชำระแล้ว ✓', {
+      bg: '#d1fae5',
+      color: '#065f46',
+      border: '#a7f3d0',
+    });
+
+    const linesHtml =
+      receiptLines.length > 0
+        ? receiptLines
+            .map(
+              (line) => `
+          <div style="padding:5px 0;border-bottom:1px dotted #e2e8f0;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:12.5px;font-weight:700;color:${line.isTreat ? '#6b21a8' : '#0f172a'};word-break:break-word;">
+                ${escapeHtml(line.title)}
+              </div>
+              <div style="font-size:10px;color:#64748b;">${escapeHtml(line.sub)}</div>
+            </div>
+            <div style="font-size:12.5px;font-weight:700;color:${line.isTreat ? '#7e22ce' : '#0f172a'};white-space:nowrap;">
+              ฿${escapeHtml(formatMoney(line.amount))}
+            </div>
+          </div>`
+            )
+            .join('')
+        : `<div style="padding:10px 0;text-align:center;font-size:12px;color:#64748b;">${
+            isEn ? 'No payable items' : 'ไม่มีรายการที่ต้องชำระ'
+          }</div>`;
+
+    block.innerHTML = `
+      <div style="text-align:center;border-bottom:1.5px dashed #94a3b8;padding-bottom:10px;margin-bottom:10px;">
+        <div style="font-size:10.5px;font-weight:700;color:#64748b;letter-spacing:0.06em;">
+          ${isEn ? 'INDIVIDUAL RECEIPT · BAR SPLIT' : 'ใบเสร็จรับเงิน · แยกรายบุคคล'}
+        </div>
+        <div style="font-size:18px;font-weight:800;color:#0f172a;margin-top:3px;">
+          ${escapeHtml(group.venueName || '-')}
+        </div>
+        <div style="margin-top:5px;">${paidPill}</div>
+      </div>
+
+      <div style="font-size:11.5px;line-height:1.55;margin-bottom:8px;padding-bottom:8px;border-bottom:1.5px dashed #94a3b8;">
+        <div style="display:flex;justify-content:space-between;">
+          <span style="color:#64748b;">${isEn ? 'Paid By' : 'ผู้ชำระเงิน'}</span>
+          <span style="font-weight:700;">${escapeHtml(member.name)}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;">
+          <span style="color:#64748b;">${isEn ? 'Paid To' : 'โอนเข้าบัญชี'}</span>
+          <span style="font-weight:700;">${escapeHtml(payerName)}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;">
+          <span style="color:#64748b;">${isEn ? 'Bill Date' : 'วันที่บิล'}</span>
+          <span style="font-weight:600;">${escapeHtml(dateLabel)}</span>
+        </div>
+      </div>
+
+      <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;">
+        ${isEn ? `Paid Items (${receiptLines.length})` : `รายการที่ชำระ (${receiptLines.length} รายการ)`}
+      </div>
+      ${linesHtml}
+
+      <div style="border-top:1.5px solid #0f172a;margin-top:10px;padding-top:8px;display:flex;justify-content:space-between;align-items:baseline;">
+        <span style="font-size:13px;font-weight:800;color:#0f172a;">
+          ${isEn ? 'TOTAL PAID' : 'ยอดชำระสุทธิ'}
+        </span>
+        <span style="font-size:21px;font-weight:800;color:#059669;">
+          ฿${escapeHtml(formatMoney(member.total))}
+        </span>
+      </div>
+
+      <div style="text-align:center;font-size:10px;color:#64748b;margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1;">
+        ${isEn ? 'Thank you · Paid in full' : 'ขอบคุณครับ · ชำระเงินเรียบร้อยแล้ว'}
+      </div>
+    `;
+
+    offscreen.appendChild(block);
+    const canvas = await html2canvas(block, {
+      scale: 3,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false,
+    });
+
+    const pageW = 110;
+    const pad = 3;
+    const usableW = pageW - pad * 2;
+    const contentH = (canvas.height * usableW) / canvas.width;
+    const pageH = Math.max(115, contentH + pad * 2);
+
+    const pdf = new jsPDF({
+      orientation: pageW > pageH ? 'landscape' : 'portrait',
+      unit: 'mm',
+      format: [pageW, pageH],
+      compress: true,
+    });
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(0, 0, pageW, pageH, 'F');
+    pdf.setDrawColor(203, 213, 225);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(1.5, 1.5, pageW - 3, pageH - 3, 2, 2, 'S');
+    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', pad, pad, usableW, contentH, undefined, 'FAST');
+
+    const safeMember = sanitizeFilePart(member.name, 'member');
+    const safeVenue = sanitizeFilePart(group.venueName, 'bill');
+    const safeDate = sanitizeFilePart(group.date, 'date');
+    const filename = `ใบเสร็จ-${safeMember}-${safeVenue}-${safeDate}.pdf`;
+    pdf.save(filename);
+    return { filename };
+  } finally {
+    if (offscreen.parentNode) {
+      offscreen.parentNode.removeChild(offscreen);
+    }
+  }
+}
+
+/**
+ * Generate a crisp PNG image receipt for a member who has paid / scanned QR.
+ */
+export async function generateMemberReceiptPng({
+  group,
+  member,
+  ownerName,
+  formatMoney,
+  formatThaiDateLabel,
+  lang = 'th',
+  download = true,
+}) {
+  if (!group || !member) throw new Error('Missing member receipt data');
+  const isEn = lang === 'en';
+  const payerName = group.payerName || ownerName || '-';
+  const dateLabel = formatThaiDateLabel(group.date);
+
+  const ownPayableDrinks = (member.drinks || []).filter((d) => !d.effectiveSponsorId);
+  const treatingList = Array.isArray(member.treatingItems) ? member.treatingItems : [];
+
+  const rawRows = [
+    ...ownPayableDrinks.map((d) => ({
+      label: `${d.label || '-'}${d.qty > 1 ? ` ×${d.qty}` : ''}`,
+      amount: Number(d.share) || 0,
+      isTreat: false,
+    })),
+    ...treatingList.map((tr) => ({
+      label: tr.isFullTreat
+        ? isEn
+          ? `Treat ${tr.memberName} (All)`
+          : `เลี้ยง ${tr.memberName} (ทั้งหมด)`
+        : `${isEn ? 'Treat' : 'เลี้ยง'} ${tr.memberName} · ${tr.itemLabel}${tr.qty > 1 ? ` ×${tr.qty}` : ''}`,
+      amount: Number(tr.amount) || 0,
+      isTreat: true,
+    })),
+  ];
+
+  const fontStack = "Inter, 'Noto Sans Thai', 'Sarabun', system-ui, -apple-system, sans-serif";
+  const canvasW = 840;
+  const outerPad = 36;
+  const cardW = canvasW - outerPad * 2;
+  const mCanvas = document.createElement('canvas');
+  const mCtx = mCanvas.getContext('2d');
+  mCtx.font = `600 22px ${fontStack}`;
+
+  const measuredRows = rawRows.map((r) => ({
+    ...r,
+    lines: wrapCanvasText(mCtx, r.label, cardW - 240, 2),
+  }));
+
+  const rowBlockH = measuredRows.reduce((sum, r) => sum + 20 + r.lines.length * 28, 0);
+  const canvasH = Math.max(520, outerPad * 2 + 132 + 140 + 70 + Math.max(56, rowBlockH) + 120);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#F1F5F9';
+  ctx.fillRect(0, 0, canvasW, canvasH);
+
+  // Outer receipt card
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, outerPad, outerPad, cardW, canvasH - outerPad * 2, 26);
+  ctx.fill();
+  ctx.stroke();
+
+  // Emerald header banner
+  ctx.fillStyle = '#065F46';
+  drawRoundedRect(ctx, outerPad, outerPad, cardW, 132, 26, true);
+  ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `700 26px ${fontStack}`;
+  ctx.fillText(
+    `${isEn ? 'PAID RECEIPT' : 'ใบเสร็จรับเงิน'} · ${group.venueName || '-'}`,
+    canvasW / 2,
+    outerPad + 54,
+    cardW - 60
+  );
+  ctx.fillStyle = '#A7F3D0';
+  ctx.font = `600 19px ${fontStack}`;
+  ctx.fillText(
+    `${dateLabel} · ${isEn ? 'Paid to' : 'โอนให้'} ${payerName}`,
+    canvasW / 2,
+    outerPad + 94,
+    cardW - 60
+  );
+
+  // Total Paid Hero Box
+  const boxY = outerPad + 156;
+  ctx.fillStyle = '#ECFDF5';
+  ctx.strokeStyle = '#A7F3D0';
+  ctx.lineWidth = 2;
+  drawRoundedRect(ctx, outerPad + 30, boxY, cardW - 60, 128, 20);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#047857';
+  ctx.font = `600 20px ${fontStack}`;
+  ctx.fillText(
+    isEn ? `${member.name} · PAID IN FULL ✓` : `${member.name} · ชำระเงินแล้ว ✓`,
+    canvasW / 2,
+    boxY + 42
+  );
+  ctx.fillStyle = '#059669';
+  ctx.font = `800 46px ${fontStack}`;
+  ctx.fillText(`฿${formatMoney(member.total)}`, canvasW / 2, boxY + 100);
+
+  // Items List
+  let curY = boxY + 154;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#475569';
+  ctx.font = `700 21px ${fontStack}`;
+  ctx.fillText(
+    isEn ? `Items (${measuredRows.length})` : `รายการที่ชำระ (${measuredRows.length} รายการ)`,
+    outerPad + 34,
+    curY
+  );
+  curY += 20;
+
+  if (measuredRows.length === 0) {
+    ctx.fillStyle = '#64748B';
+    ctx.font = `500 20px ${fontStack}`;
+    ctx.fillText(isEn ? 'No payable items' : 'ไม่มีรายการ', outerPad + 34, curY + 26);
+    curY += 54;
+  } else {
+    measuredRows.forEach((row, idx) => {
+      if (idx > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#E2E8F0';
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(outerPad + 34, curY);
+        ctx.lineTo(canvasW - outerPad - 34, curY);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.textAlign = 'left';
+      ctx.fillStyle = row.isTreat ? '#6B21A8' : '#0F172A';
+      ctx.font = `600 21px ${fontStack}`;
+      row.lines.forEach((ln, li) => {
+        ctx.fillText(
+          li === 0 ? `• ${ln}` : `  ${ln}`,
+          outerPad + 34,
+          curY + 26 + li * 28,
+          cardW - 230
+        );
+      });
+      ctx.textAlign = 'right';
+      ctx.fillStyle = row.isTreat ? '#7E22CE' : '#059669';
+      ctx.font = `700 21px ${fontStack}`;
+      ctx.fillText(`฿${fmtCardMoney(row.amount)}`, canvasW - outerPad - 34, curY + 26);
+      curY += 20 + row.lines.length * 28;
+    });
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#64748B';
+  ctx.font = `600 19px ${fontStack}`;
+  ctx.fillText(
+    isEn ? 'Verified payment receipt' : 'ขอบคุณครับ · บันทึกการชำระเงินแล้ว',
+    canvasW / 2,
+    canvasH - outerPad - 32
+  );
+
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error('PNG export failed'))),
+      'image/png'
+    );
+  });
+
+  const safeMember = sanitizeFilePart(member.name, 'member');
+  const safeVenue = sanitizeFilePart(group.venueName, 'bill');
+  const filename = `ใบเสร็จ-${safeMember}-${safeVenue}.png`;
+
+  if (download) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  return { blob, filename };
 }

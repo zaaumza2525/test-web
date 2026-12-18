@@ -307,19 +307,19 @@ export function ThemeTransitionOverlay({
         }`}
         style={{
           background:
-            'radial-gradient(circle at 86% 12%, rgba(253, 224, 71, 0.28) 0%, rgba(251, 191, 36, 0.12) 22%, rgba(186, 230, 253, 0.24) 50%, rgba(244, 247, 251, 0) 78%)',
+            'radial-gradient(circle at 86% 12%, rgba(253, 224, 71, 0.36) 0%, rgba(251, 191, 36, 0.16) 24%, rgba(125, 211, 252, 0.30) 52%, rgba(219, 234, 254, 0.22) 78%, rgba(244, 247, 251, 0) 100%)',
         }}
       >
         <div
-          className="absolute top-[11%] right-[18%] w-40 h-11 rounded-full bg-white/55 blur-xl celestial-no-motion"
+          className="absolute top-[11%] right-[18%] w-40 h-11 rounded-full bg-white/65 blur-xl celestial-no-motion"
           style={{ animation: 'cloudDriftSlow 18s ease-in-out infinite' }}
         />
         <div
-          className="hidden sm:block absolute top-[20%] left-[12%] w-52 h-12 rounded-full bg-sky-100/50 blur-xl celestial-no-motion"
+          className="hidden sm:block absolute top-[20%] left-[12%] w-52 h-12 rounded-full bg-sky-100/60 blur-xl celestial-no-motion"
           style={{ animation: 'cloudDriftSlow 24s ease-in-out 2s infinite reverse' }}
         />
         <div
-          className="absolute bottom-[14%] left-[6%] w-64 h-16 rounded-full bg-amber-100/35 blur-2xl celestial-no-motion"
+          className="absolute bottom-[14%] left-[6%] w-64 h-16 rounded-full bg-amber-100/45 blur-2xl celestial-no-motion"
           style={{ animation: 'cloudDriftSlow 22s ease-in-out 4s infinite' }}
         />
       </div>
