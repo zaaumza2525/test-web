@@ -62,7 +62,6 @@ import {
   MessageCircle,
   Send,
   Camera,
-  Sparkles,
   Pin,
   CreditCard,
   Mail,
@@ -74,16 +73,7 @@ import {
   Globe,
   Sunset,
 } from 'lucide-react';
-import {
-  THAI_FESTIVAL_THEMES,
-  FESTIVAL_THEME_LIST,
-  getThaiFestivalStatus,
-} from './thaiFestivals';
-import {
-  FestivalMascot,
-  FestivalParticles,
-  FESTIVAL_DECOR_STYLES,
-} from './FestivalDecor';
+import { THAI_FESTIVAL_THEMES } from './thaiFestivals';
 import {
   THAI_BANK_LIST,
   THAI_BANKS,
@@ -165,8 +155,6 @@ function ensureBuiltInOwners(list) {
 
 const STORAGE_KEY = 'krittaya_private_ledger_v1';
 const OWNERS_STORAGE_KEY = 'krittaya_owners_registry_v1';
-const FESTIVAL_THEME_STORAGE_KEY = 'krittaya_festival_theme_v1';
-const FESTIVAL_PARTICLES_KEY = 'krittaya_festival_particles_v1';
 const UNLOCK_SESSION_KEY = 'krittaya_unlocked_session_v1';
 const REMEMBER_LOGIN_KEY = 'krittaya_remember_login_v1';
 const ADMIN_SESSION_PASS_KEY = 'krittaya_admin_session_pass_v1';
@@ -1046,22 +1034,6 @@ export default function App() {
     };
   }, [mobileDrawerOpen]);
 
-  const [festivalOverride, setFestivalOverride] = useState(() => {
-    try {
-      return localStorage.getItem(FESTIVAL_THEME_STORAGE_KEY) || 'auto';
-    } catch {
-      return 'auto';
-    }
-  });
-  const [festivalParticlesEnabled, setFestivalParticlesEnabled] = useState(() => {
-    try {
-      const saved = localStorage.getItem(FESTIVAL_PARTICLES_KEY);
-      return saved === null ? true : saved === '1';
-    } catch {
-      return true;
-    }
-  });
-  const [festivalNow, setFestivalNow] = useState(() => new Date());
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [isSavingSlip, setIsSavingSlip] = useState(false);
   const [showManualSlipForm, setShowManualSlipForm] = useState(false);
@@ -1101,7 +1073,6 @@ export default function App() {
   const [activeTab, setActiveTab] = useState(() =>
     isLoggedInAdmin && !adminManagingOwnerId ? 'admin' : 'dashboard'
   );
-  const [dashboardSubTab, setDashboardSubTab] = useState('exposure');
   const [settingsSection, setSettingsSection] = useState(null);
   const [transactions, setTransactions] = useState(INITIAL_TRANSACTIONS);
   const [peopleMap, setPeopleMap] = useState(INITIAL_PEOPLE);
@@ -2171,6 +2142,9 @@ export default function App() {
       if (peopleFilter === 'owed_to_me' && p.netBalance <= 0) return false;
       if (peopleFilter === 'i_owe' && p.netBalance >= 0) return false;
       if (peopleFilter === 'settled' && p.netBalance !== 0) return false;
+      if (!q && peopleFilter === 'all' && (p.txCount || 0) === 0 && p.netBalance === 0) {
+        return false;
+      }
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -2691,36 +2665,7 @@ export default function App() {
     showToastMessage('บันทึกข้อมูลบัญชี (Username / อีเมล / เบอร์โทร) เรียบร้อยแล้ว', 'success');
   };
 
-  // Persist festival theme preference and auto-refresh Thailand date across midnight
-  useEffect(() => {
-    try {
-      localStorage.setItem(FESTIVAL_THEME_STORAGE_KEY, festivalOverride);
-      localStorage.setItem(FESTIVAL_PARTICLES_KEY, festivalParticlesEnabled ? '1' : '0');
-    } catch {
-      // ignore storage errors
-    }
-  }, [festivalOverride, festivalParticlesEnabled]);
-
-  useEffect(() => {
-    const refreshDate = () => setFestivalNow(new Date());
-    const timer = setInterval(refreshDate, 10 * 60 * 1000);
-    window.addEventListener('focus', refreshDate);
-    document.addEventListener('visibilitychange', refreshDate);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener('focus', refreshDate);
-      document.removeEventListener('visibilitychange', refreshDate);
-    };
-  }, []);
-
-  const festivalStatus = useMemo(() => getThaiFestivalStatus(festivalNow), [festivalNow]);
-  const activeFestivalTheme = useMemo(() => {
-    if (festivalOverride && festivalOverride !== 'auto' && THAI_FESTIVAL_THEMES[festivalOverride]) {
-      return THAI_FESTIVAL_THEMES[festivalOverride];
-    }
-    return festivalStatus.theme;
-  }, [festivalOverride, festivalStatus]);
-  const isFestivalStyled = activeFestivalTheme.id !== 'default';
+  const activeFestivalTheme = THAI_FESTIVAL_THEMES.default;
 
   const handleSlipDirectionChange = (dir) => {
     setSlipForm((prev) => ({
@@ -3942,9 +3887,7 @@ export default function App() {
     const isReclick = activeTab === tabId;
     setSelectedPerson(null);
     setSettingsSection(null);
-    if (tabId === 'dashboard') {
-      setDashboardSubTab('exposure');
-    } else if (tabId === 'people' && isReclick) {
+    if (tabId === 'people' && isReclick) {
       setPeopleSearch('');
       setPeopleFilter('all');
     } else if (tabId === 'history' && isReclick) {
@@ -4060,8 +4003,6 @@ export default function App() {
         style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
       >
         <style>{MOTION_STYLES}</style>
-        <style>{FESTIVAL_DECOR_STYLES}</style>
-        <FestivalParticles themeId={activeFestivalTheme.id} enabled={festivalParticlesEnabled} />
         <ThemeTransitionOverlay darkMode={darkMode} date={sunNow} animSeq={celestialAnimSeq} />
 
         <div
@@ -4087,11 +4028,6 @@ export default function App() {
                 </div>
                 <div className="min-w-0">
                   <h1 className="text-base font-semibold tracking-tight truncate">{t('appTitle')}</h1>
-                  {isFestivalStyled && (
-                    <p className={`text-[11px] font-medium truncate ${textMuted}`}>
-                      {activeFestivalTheme.emoji} {activeFestivalTheme.shortName}
-                    </p>
-                  )}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -4103,14 +4039,6 @@ export default function App() {
                 >
                   <Globe className="w-3.5 h-3.5" />
                   <span>{lang === 'en' ? 'EN' : 'ไทย'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleQuickTheme}
-                  className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${bgSubtle}`}
-                  aria-label={t('settings_appearance_title')}
-                >
-                  {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
                 </button>
               </div>
             </div>
@@ -4159,7 +4087,7 @@ export default function App() {
                       setRegisterForm((p) => ({ ...p, name: e.target.value }));
                       setPinError('');
                     }}
-                    placeholder="เช่น สมชาย ใจดี"
+                    placeholder="ชื่อ-นามสกุล"
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                   />
                 </div>
@@ -4178,7 +4106,7 @@ export default function App() {
                         setRegisterForm((p) => ({ ...p, username: e.target.value.replace(/\s/g, '') }));
                         setPinError('');
                       }}
-                      placeholder="somchai99"
+                      placeholder="ชื่อผู้ใช้"
                       className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                     />
                   </div>
@@ -4537,7 +4465,7 @@ export default function App() {
                   type="submit"
                   className={`w-full min-h-[44px] rounded-xl text-sm font-semibold cursor-pointer transition-all ${btnPrimary}`}
                 >
-                  ดำเนินการต่อ
+                  {t('auth_submit_login')}
                 </button>
               </form>
             )}
@@ -4548,7 +4476,6 @@ export default function App() {
   }
 
   const activePersonObj = selectedPerson ? ledgerSummary.peopleByName[selectedPerson] : null;
-  const topExposurePeople = ledgerSummary.peopleList.filter((p) => p.netBalance !== 0).slice(0, 5);
   const todayIso = getTodayDate();
   const overdueOrLongStandingPeople = ledgerSummary.peopleList
     .filter((p) => p.netBalance !== 0)
@@ -4578,8 +4505,6 @@ export default function App() {
       style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
     >
       <style>{MOTION_STYLES}</style>
-      <style>{FESTIVAL_DECOR_STYLES}</style>
-      <FestivalParticles themeId={activeFestivalTheme.id} enabled={festivalParticlesEnabled} />
       <ThemeTransitionOverlay darkMode={darkMode} date={sunNow} animSeq={celestialAnimSeq} />
 
       {/* Toast Notification */}
@@ -4650,11 +4575,6 @@ export default function App() {
                 <div className="flex items-center gap-1.5">
                   <span className="text-sm font-semibold tracking-tight truncate">{OWNER_NAME}</span>
                 </div>
-                {isFestivalStyled && (
-                  <p className={`text-[10px] font-semibold truncate ${textMuted}`}>
-                    {activeFestivalTheme.emoji} {activeFestivalTheme.shortName}
-                  </p>
-                )}
               </div>
             </button>
           </div>
@@ -4814,24 +4734,6 @@ export default function App() {
             )}
             <button
               type="button"
-              onClick={() => setShowOwnerQrModal(true)}
-              className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
-              title={t('settings_owner_qr_title')}
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>{ownerQrImage ? t('btn_my_qr') : t('btn_put_owner_qr')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowAccountsModal(true)}
-              className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
-              title={t('settings_accounts_title')}
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>{t('btn_accounts')}</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setShowDebtModal(true)}
               className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
             >
@@ -4881,13 +4783,12 @@ export default function App() {
                 </div>
                 <div className="min-w-0">
                   <h1 className="text-sm font-semibold tracking-tight truncate leading-tight">
-                    {OWNER_NAME}
+                    {isLoggedInAdmin && !isAdminManagingOther
+                      ? lang === 'en'
+                        ? 'Admin'
+                        : 'แอดมิน'
+                      : OWNER_NAME}
                   </h1>
-                  {isFestivalStyled && (
-                    <p className={`text-[10px] font-medium truncate leading-tight ${textMuted}`}>
-                      {activeFestivalTheme.emoji} {activeFestivalTheme.shortName}
-                    </p>
-                  )}
                 </div>
               </button>
             </div>
@@ -5036,27 +4937,6 @@ export default function App() {
                           <Scale className="w-3.5 h-3.5" />
                           {t('net_balance_label')}
                         </span>
-                        {ledgerSummary.netPosition !== 0 && (
-                          <span
-                            className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                              ledgerSummary.netPosition > 0
-                                ? !darkMode && activeFestivalTheme.id === 'default'
-                                  ? 'bg-emerald-100/85 text-emerald-800 border-emerald-200'
-                                  : 'bg-emerald-400/20 text-emerald-200 border-emerald-300/30'
-                                : !darkMode && activeFestivalTheme.id === 'default'
-                                ? 'bg-rose-100/85 text-rose-800 border-rose-200'
-                                : 'bg-rose-400/20 text-rose-200 border-rose-300/30'
-                            }`}
-                          >
-                            {ledgerSummary.netPosition > 0
-                              ? lang === 'en'
-                                ? 'Net Creditor'
-                                : 'เจ้าหนี้สุทธิ'
-                              : lang === 'en'
-                              ? 'Net Debtor'
-                              : 'ลูกหนี้สุทธิ'}
-                          </span>
-                        )}
                       </div>
                       <p
                         className={`text-3xl sm:text-4xl font-semibold tracking-tight tabular-nums leading-none ${
@@ -5080,26 +4960,6 @@ export default function App() {
                           : `${ledgerSummary.peopleList.length} บุคคล · ${transactions.length} รายการ`}
                       </p>
                     </div>
-
-                    {isFestivalStyled && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        {festivalParticlesEnabled && (
-                          <FestivalMascot themeId={activeFestivalTheme.id} size={58} />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveTab('sync');
-                            setSettingsSection('theme');
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-[11px] font-semibold text-white shrink-0 transition-colors cursor-pointer"
-                          title="ตั้งค่าธีมเทศกาลตามปฏิทินไทย"
-                        >
-                          <span>{activeFestivalTheme.emoji}</span>
-                          <span>{activeFestivalTheme.shortName}</span>
-                        </button>
-                      </div>
-                    )}
                   </div>
 
                   {/* Compact Dual KPI Strip */}
@@ -5329,298 +5189,6 @@ export default function App() {
                 title={lang === 'en' ? 'Overview Summary Chart' : 'กราฟสรุปภาพรวม'}
                 dropdownAllLabel={lang === 'en' ? 'All People (Total)' : 'รวมทั้งหมด (ทุกคน)'}
               />
-
-              {/* Full-Width People Balance Table (PC) & Immediate List (Mobile) + Recent Activity */}
-              <section className={`rounded-[22px] border p-4 sm:p-5 anim-stagger-1 ${bgCard}`}>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                  <div className={`grid grid-cols-2 gap-1 p-1 rounded-xl border sm:w-[300px] ${bgSubtle}`}>
-                    <button
-                      type="button"
-                      onClick={() => setDashboardSubTab('exposure')}
-                      className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                        dashboardSubTab === 'exposure' ? pillActive : textMuted
-                      }`}
-                    >
-                      <Users className="w-3.5 h-3.5" />
-                      <span>รายชื่อค้างยอด</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDashboardSubTab('recent')}
-                      className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                        dashboardSubTab === 'recent' ? pillActive : textMuted
-                      }`}
-                    >
-                      <History className="w-3.5 h-3.5" />
-                      <span>รายการล่าสุด</span>
-                    </button>
-                  </div>
-
-                  {((dashboardSubTab === 'exposure' && ledgerSummary.peopleList.length > 0) ||
-                    (dashboardSubTab === 'recent' && transactions.length > 0)) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPeopleFilter('all');
-                        setSelectedPerson(null);
-                        setActiveTab(dashboardSubTab === 'exposure' ? 'people' : 'history');
-                      }}
-                      className={`hidden sm:inline-flex text-xs font-medium items-center gap-0.5 shrink-0 cursor-pointer ${textMuted} hover:underline`}
-                    >
-                      ดูทั้งหมด
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {dashboardSubTab === 'exposure' ? (
-                  <div key="dash-exposure" className="anim-view">
-                    {ledgerSummary.peopleList.filter((p) => p.netBalance !== 0).length === 0 ? (
-                      <div className="py-10 text-center">
-                        <p className="text-sm font-medium">ยังไม่มีรายการยอดค้าง</p>
-                        <p className={`text-xs mt-1 ${textMuted}`}>
-                          กดปุ่ม "+ บันทึกหนี้" ด้านบน หรือไปที่เมนูสแกนสลิปเพื่อเริ่มบันทึก
-                        </p>
-                      </div>
-                    ) : (
-                      <>
-                        {/* Desktop Full-Width People Table */}
-                        <div className="hidden lg:block overflow-x-auto">
-                          <table className="w-full text-left border-collapse">
-                            <thead>
-                              <tr
-                                className={`border-b text-[11px] font-semibold ${
-                                  darkMode ? 'border-zinc-800 text-zinc-400' : 'border-zinc-200 text-zinc-500'
-                                }`}
-                              >
-                                <th className="pb-2.5 pl-2">ชื่อบุคคล</th>
-                                <th className="pb-2.5">สถานะ</th>
-                                <th className="pb-2.5">รายการล่าสุด</th>
-                                <th className="pb-2.5 text-right">ยอดคงค้าง</th>
-                                <th className="pb-2.5 pr-2 text-right">รายละเอียด</th>
-                              </tr>
-                            </thead>
-                            <tbody
-                              className={`divide-y text-sm ${
-                                darkMode ? 'divide-zinc-800/80' : 'divide-zinc-200/70'
-                              }`}
-                            >
-                              {ledgerSummary.peopleList
-                                .filter((p) => p.netBalance !== 0)
-                                .map((person) => {
-                                  const isReceivable = person.netBalance > 0;
-                                  return (
-                                    <tr
-                                      key={person.name}
-                                      onClick={() => {
-                                        setSelectedPerson(person.name);
-                                        setActiveTab('people');
-                                      }}
-                                      className={`cursor-pointer transition-colors ${
-                                        darkMode ? 'hover:bg-zinc-900/70' : 'hover:bg-zinc-50'
-                                      }`}
-                                    >
-                                      <td className="py-3 pl-2">
-                                        <div className="flex items-center gap-2.5">
-                                          <div
-                                            className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-semibold shrink-0 ${
-                                              isReceivable
-                                                ? darkMode
-                                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                                  : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                                                : darkMode
-                                                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                                : 'bg-rose-100 text-rose-700 border border-rose-200'
-                                            }`}
-                                          >
-                                            {getMonogram(person.name, person.nickname)}
-                                          </div>
-                                          <div className="min-w-0">
-                                            <span className="font-semibold">{person.name}</span>
-                                            {person.nickname && person.nickname !== person.name && (
-                                              <span className={`ml-1.5 text-[10px] px-1.5 py-0.5 rounded-md border ${bgSubtle}`}>
-                                                {person.nickname}
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-                                      </td>
-                                      <td className="py-3">
-                                        <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${isReceivable ? receivableBadge : payableBadge}`}>
-                                          {isReceivable ? 'เขาติดเรา' : 'เราติดเขา'}
-                                        </span>
-                                      </td>
-                                      <td className={`py-3 text-xs ${textMuted}`}>
-                                        {person.lastDate ? formatThaiDateLabel(person.lastDate) : '-'} ({person.txCount} รายการ)
-                                      </td>
-                                      <td className={`py-3 text-right font-semibold tabular-nums ${isReceivable ? receivableText : payableText}`}>
-                                        {isReceivable ? '' : '-'}฿{formatMoney(person.netBalance)}
-                                      </td>
-                                      <td className="py-3 pr-2 text-right">
-                                        <span className={`inline-flex items-center gap-0.5 text-xs font-semibold ${textMuted}`}>
-                                          เปิดดู
-                                          <ChevronRight className="w-3.5 h-3.5" />
-                                        </span>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        {/* Mobile Compact Exposure List */}
-                        <div className="lg:hidden space-y-2.5">
-                          {topExposurePeople.map((person) => {
-                            const maxAbs = Math.max(
-                              ...topExposurePeople.map((p) => Math.abs(p.netBalance)),
-                              1
-                            );
-                            const pct = Math.max(
-                              10,
-                              Math.round((Math.abs(person.netBalance) / maxAbs) * 100)
-                            );
-                            const isReceivable = person.netBalance > 0;
-                            return (
-                              <button
-                                key={person.name}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedPerson(person.name);
-                                  setActiveTab('people');
-                                }}
-                                className={`w-full rounded-2xl border p-3 text-left transition-colors cursor-pointer ${
-                                  darkMode
-                                    ? 'bg-zinc-900/50 border-zinc-800/80 hover:bg-zinc-900'
-                                    : 'bg-zinc-50/70 border-zinc-200/70 hover:bg-zinc-100/80'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2 mb-2">
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <div
-                                      className={`w-8 h-8 rounded-xl flex items-center justify-center text-xs font-semibold shrink-0 ${
-                                        isReceivable
-                                          ? darkMode
-                                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                            : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                                          : darkMode
-                                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                          : 'bg-rose-100 text-rose-700 border border-rose-200'
-                                      }`}
-                                    >
-                                      {getMonogram(person.name, person.nickname)}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <p className="text-xs font-semibold truncate">{person.name}</p>
-                                      <p className={`text-[10px] ${textMuted}`}>
-                                        {isReceivable ? 'เขาติดเรา' : 'เราติดเขา'} · {person.txCount} รายการ
-                                      </p>
-                                    </div>
-                                  </div>
-                                  <span className={`text-sm font-semibold tabular-nums shrink-0 ${isReceivable ? receivableText : payableText}`}>
-                                    {isReceivable ? '' : '-'}฿{formatMoney(person.netBalance)}
-                                  </span>
-                                </div>
-                                <div className={`h-1.5 rounded-full overflow-hidden ${darkMode ? 'bg-zinc-800' : 'bg-zinc-200/80'}`}>
-                                  <div
-                                    className={`h-full rounded-full bar-fill ${
-                                      isReceivable
-                                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
-                                        : 'bg-gradient-to-r from-rose-500 to-pink-500'
-                                    }`}
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <div key="dash-recent" className="anim-view">
-                    {transactions.length === 0 ? (
-                      <div className="py-10 text-center">
-                        <History className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
-                        <p className="text-sm font-semibold">ยังไม่มีรายการโอนหรือบันทึกหนี้</p>
-                        <p className={`text-xs mt-1 ${textMuted}`}>
-                          รายการล่าสุดจะแสดงที่นี่ทันทีเมื่อคุณบันทึกข้อมูล
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {transactions.slice(0, 6).map((tx) => {
-                          const meta = getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory);
-                          return (
-                            <button
-                              key={tx.id}
-                              type="button"
-                              onClick={() => setViewingTx(tx)}
-                              className={`w-full rounded-2xl border p-3 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
-                                darkMode
-                                  ? 'bg-zinc-900/50 border-zinc-800/80 hover:bg-zinc-900'
-                                  : 'bg-zinc-50/70 border-zinc-200/70 hover:bg-zinc-100/80'
-                              }`}
-                            >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div
-                                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                                    meta.direction === 'out'
-                                      ? darkMode
-                                        ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                                        : 'bg-rose-50 text-rose-600 border-rose-200'
-                                      : darkMode
-                                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                                      : 'bg-emerald-50 text-emerald-600 border-emerald-200'
-                                  }`}
-                                >
-                                  {meta.direction === 'out' ? (
-                                    <ArrowUpRight className="w-4 h-4" />
-                                  ) : (
-                                    <ArrowDownLeft className="w-4 h-4" />
-                                  )}
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5">
-                                    <p className="text-xs sm:text-sm font-semibold truncate">
-                                      {tx.personName}
-                                    </p>
-                                    {tx.isProxy && (
-                                      <span
-                                        className={`text-[10px] px-1.5 py-0.5 rounded-md border shrink-0 ${bgSubtle}`}
-                                      >
-                                        โอนผ่านบัญชีคนอื่น
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className={`text-[11px] flex items-center gap-1.5 truncate ${textMuted}`}>
-                                    <span className="truncate">
-                                      {meta.short} • {formatThaiDateLabel(tx.date)} {tx.time}
-                                    </span>
-                                    {tx.bankName && (
-                                      <span className="inline-flex items-center gap-1 shrink-0">
-                                        <span>•</span>
-                                        <BankLogo bankName={tx.bankName} size="xs" />
-                                        <span className="truncate max-w-[140px]">{tx.bankName}</span>
-                                      </span>
-                                    )}
-                                  </p>
-                                </div>
-                              </div>
-                              <div className="text-right shrink-0">
-                                <p className="text-xs sm:text-sm font-semibold tabular-nums">
-                                  {meta.direction === 'out' ? '' : '-'}฿{formatMoney(tx.amount)}
-                                </p>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </section>
             </div>
           )}
 
@@ -5759,43 +5327,6 @@ export default function App() {
                     <span>กลับไปรายชื่อทั้งหมด</span>
                   </button>
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleTogglePinPerson(activePersonObj)}
-                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                        activePersonObj.pinned
-                          ? darkMode
-                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
-                            : 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100'
-                          : bgCard
-                      }`}
-                      title={activePersonObj.pinned ? 'เลิกปักหมุดรายชื่อนี้' : 'ปักหมุดรายชื่อนี้ไว้บนสุด'}
-                    >
-                      <Pin className={`w-3.5 h-3.5 ${activePersonObj.pinned ? 'fill-current' : ''}`} />
-                      <span className="hidden sm:inline">{activePersonObj.pinned ? 'ปักหมุดแล้ว' : 'ปักหมุด'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEditPersonModal(activePersonObj, true)}
-                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                        activePersonObj.earliestDue
-                          ? activePersonObj.earliestDue < todayIso
-                            ? darkMode
-                              ? 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25'
-                              : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
-                            : darkMode
-                            ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
-                            : 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
-                          : bgCard
-                      }`}
-                    >
-                      <Calendar className="w-3.5 h-3.5" />
-                      <span>
-                        {activePersonObj.earliestDue
-                          ? `ครบกำหนด ${formatThaiDateLabel(activePersonObj.earliestDue)}`
-                          : 'เพิ่มวันครบชำระ'}
-                      </span>
-                    </button>
                     <select
                       value={personSheetMonth}
                       onChange={(e) => setPersonSheetMonth(e.target.value)}
@@ -5822,36 +5353,80 @@ export default function App() {
                       ) : (
                         <FileText className="w-3.5 h-3.5" />
                       )}
-                      <span className="hidden sm:inline">
+                      <span>
                         {isExportingStatementPdf
                           ? lang === 'en'
                             ? 'Creating PDF...'
                             : 'กำลังสร้าง PDF...'
-                          : lang === 'en'
-                          ? 'PDF Statement'
-                          : 'สร้าง PDF Statement'}
+                          : 'PDF Statement'}
                       </span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => openEditPersonModal(activePersonObj, false)}
-                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${bgCard}`}
+                      onClick={() => handleTogglePinPerson(activePersonObj)}
+                      className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                        activePersonObj.pinned
+                          ? darkMode
+                            ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+                            : 'bg-amber-50 border-amber-300 text-amber-700 hover:bg-amber-100'
+                          : bgCard
+                      }`}
+                      aria-label={activePersonObj.pinned ? 'เลิกปักหมุดรายชื่อนี้' : 'ปักหมุดรายชื่อนี้ไว้บนสุด'}
+                      title={activePersonObj.pinned ? 'เลิกปักหมุดรายชื่อนี้' : 'ปักหมุดรายชื่อนี้ไว้บนสุด'}
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">แก้ไข</span>
+                      <Pin className={`w-4 h-4 ${activePersonObj.pinned ? 'fill-current' : ''}`} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditPersonModal(activePersonObj, true)}
+                      className={`h-10 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                        activePersonObj.earliestDue
+                          ? activePersonObj.earliestDue < todayIso
+                            ? darkMode
+                              ? 'px-3 bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25'
+                              : 'px-3 bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
+                            : darkMode
+                            ? 'px-3 bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
+                            : 'px-3 bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
+                          : `w-10 ${bgCard}`
+                      }`}
+                      aria-label={
+                        activePersonObj.earliestDue
+                          ? `ครบกำหนด ${formatThaiDateLabel(activePersonObj.earliestDue)}`
+                          : 'ตั้งวันครบชำระ'
+                      }
+                      title={
+                        activePersonObj.earliestDue
+                          ? `ครบกำหนด ${formatThaiDateLabel(activePersonObj.earliestDue)}`
+                          : 'ตั้งวันครบชำระ'
+                      }
+                    >
+                      <Calendar className="w-4 h-4" />
+                      {activePersonObj.earliestDue && (
+                        <span>{formatThaiDateLabel(activePersonObj.earliestDue)}</span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditPersonModal(activePersonObj, false)}
+                      className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${bgCard}`}
+                      aria-label="แก้ไขรายชื่อ"
+                      title="แก้ไขรายชื่อ"
+                    >
+                      <Edit3 className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeletePersonTarget(activePersonObj)}
-                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
                         darkMode
                           ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
                           : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
                       }`}
+                      aria-label="ลบรายชื่อและประวัติหนี้ทั้งหมดของคนนี้"
                       title="ลบรายชื่อและประวัติหนี้ทั้งหมดของคนนี้"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">ลบรายชื่อ</span>
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
@@ -5878,9 +5453,11 @@ export default function App() {
                             </span>
                           )}
                         </div>
-                        <p className={`text-xs mt-1 ${textMuted}`}>
-                          {activePersonObj.note || 'ยังไม่มีหมายเหตุสำหรับบุคคลนี้'}
-                        </p>
+                        {activePersonObj.note && (
+                          <p className={`text-xs mt-1 ${textMuted}`}>
+                            {activePersonObj.note}
+                          </p>
+                        )}
                         <div className="flex flex-wrap items-center gap-3 mt-2.5 text-xs">
                           <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
                             <span className="w-2.5 h-2.5 rounded-full bg-rose-600 shrink-0" />
@@ -5945,11 +5522,13 @@ export default function App() {
 
                   {/* Saved Bank Account Strip for this Person */}
                   <div
-                    className={`mt-4 pt-3.5 border-t flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    className={`mt-4 pt-3.5 border-t flex flex-wrap items-center gap-2 text-xs ${
+                      activePersonObj.bankAccount ? 'justify-between' : 'justify-end'
+                    } ${
                       darkMode ? 'border-slate-800' : 'border-slate-200/80'
                     }`}
                   >
-                    {activePersonObj.bankAccount ? (
+                    {activePersonObj.bankAccount && (
                       <div className="flex items-center gap-2.5 min-w-0">
                         <BankLogo bankName={activePersonObj.bankName || 'พร้อมเพย์'} size="sm" />
                         <div className="min-w-0">
@@ -5961,11 +5540,6 @@ export default function App() {
                           </p>
                         </div>
                       </div>
-                    ) : (
-                      <span className={`inline-flex items-center gap-1.5 text-xs ${textMuted}`}>
-                        <CreditCard className="w-3.5 h-3.5" />
-                        <span>ยังไม่ได้บันทึกเลขบัญชีของคนนี้</span>
-                      </span>
                     )}
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       {activePersonObj.bankAccount && (
@@ -6010,30 +5584,30 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Quick Actions: โอนออก (แดง) / โอนเข้า (เขียว) / หักค่าใช้จ่ายแทนคืนเงิน (น้ำเงิน) */}
+                  {/* Quick Actions: Primary (แนบสลิปโอนเข้า) + Secondary (โอนออก / หักค่าใช้จ่าย) */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-4 pt-4 border-t border-slate-200/70 dark:border-slate-800">
                     <button
                       type="button"
-                      onClick={() => openSlipForPerson(activePersonObj, 'transfer_out')}
-                      className="min-h-[42px] rounded-2xl px-3.5 py-2.5 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-rose-600/20 transition-all cursor-pointer"
-                    >
-                      <ArrowUpRight className="w-4 h-4" />
-                      <span>โอนออกให้คนนี้</span>
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => openSlipForPerson(activePersonObj, 'transfer_in')}
-                      className="min-h-[42px] rounded-2xl px-3.5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-600/20 transition-all cursor-pointer"
+                      className={`min-h-[42px] rounded-2xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
                     >
                       <ArrowDownLeft className="w-4 h-4" />
                       <span>แนบสลิปโอนเข้า</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => openOffsetModal(activePersonObj)}
-                      className={`min-h-[42px] rounded-2xl px-3.5 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
+                      onClick={() => openSlipForPerson(activePersonObj, 'transfer_out')}
+                      className={`min-h-[42px] rounded-2xl border px-3.5 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
                     >
-                      <Receipt className="w-4 h-4" />
+                      <ArrowUpRight className="w-4 h-4 text-rose-500" />
+                      <span>โอนออกให้คนนี้</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openOffsetModal(activePersonObj)}
+                      className={`min-h-[42px] rounded-2xl border px-3.5 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
+                    >
+                      <Receipt className="w-4 h-4 text-blue-500" />
                       <span>หักค่าอาหาร/อื่นๆ แทนคืน</span>
                     </button>
                   </div>
@@ -6221,13 +5795,21 @@ export default function App() {
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <DebtDonutChart
-                                lent={person.totalLent}
-                                repaid={person.totalRepaid}
-                                size={50}
-                                strokeWidth={6}
-                                darkMode={darkMode}
-                              />
+                              <div
+                                className={`w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-sm shrink-0 border ${
+                                  isReceivable
+                                    ? darkMode
+                                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                    : isPayable
+                                    ? darkMode
+                                      ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                                    : bgSubtle
+                                }`}
+                              >
+                                {getMonogram(person.name, person.nickname)}
+                              </div>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
                                   {person.pinned && (
@@ -6253,6 +5835,22 @@ export default function App() {
                                     <span className={textMuted}>คืน</span>
                                     <span className={receivableText}>฿{formatMoney(person.totalRepaid)}</span>
                                   </span>
+                                  {person.earliestDue && (
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border font-semibold ${
+                                        person.earliestDue < todayIso
+                                          ? darkMode
+                                            ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                                            : 'bg-rose-50 border-rose-200 text-rose-700'
+                                          : darkMode
+                                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                                          : 'bg-amber-50 border-amber-200 text-amber-700'
+                                      }`}
+                                    >
+                                      <Calendar className="w-2.5 h-2.5" />
+                                      <span>{formatThaiDateLabel(person.earliestDue)}</span>
+                                    </span>
+                                  )}
                                 </div>
                                 {person.bankAccount && (
                                   <button
@@ -6288,102 +5886,6 @@ export default function App() {
                               </p>
                             </div>
                           </div>
-
-                          <div
-                            className={`mt-4 pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] ${
-                              darkMode ? 'border-slate-800/80' : 'border-slate-200/70'
-                            }`}
-                          >
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openOffsetModal(person);
-                                }}
-                                className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                  darkMode
-                                    ? 'bg-blue-500/15 border-blue-500/30 text-blue-300 hover:bg-blue-500/25'
-                                    : 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
-                                }`}
-                              >
-                                <Receipt className="w-3 h-3" />
-                                <span>หักค่าใช้จ่าย</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEditPersonModal(person, true);
-                                }}
-                                className={`px-2.5 py-1 rounded-lg border font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                  person.earliestDue
-                                    ? person.earliestDue < todayIso
-                                      ? darkMode
-                                        ? 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25'
-                                        : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100'
-                                      : darkMode
-                                      ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 hover:bg-amber-500/25'
-                                      : 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'
-                                    : bgSubtle
-                                }`}
-                                title="ตั้งหรือแก้ไขวันครบกำหนดชำระ"
-                              >
-                                <Calendar className="w-3 h-3" />
-                                <span>
-                                  {person.earliestDue
-                                    ? formatThaiDateLabel(person.earliestDue)
-                                    : 'วันครบชำระ'}
-                                </span>
-                              </button>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleTogglePinPerson(person);
-                                }}
-                                className={`w-7 h-7 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                                  person.pinned
-                                    ? darkMode
-                                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
-                                      : 'bg-amber-50 border-amber-300 text-amber-600 hover:bg-amber-100'
-                                    : bgSubtle
-                                }`}
-                                aria-label={person.pinned ? `เลิกปักหมุด ${person.name}` : `ปักหมุด ${person.name}`}
-                                title={person.pinned ? 'เลิกปักหมุด' : 'ปักหมุดรายชื่อไว้บนสุด'}
-                              >
-                                <Pin className={`w-3.5 h-3.5 ${person.pinned ? 'fill-current' : ''}`} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openEditPersonModal(person, false);
-                                }}
-                                className={`px-2 py-1 rounded-lg border font-medium transition-colors cursor-pointer ${bgSubtle}`}
-                              >
-                                แก้ไข
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setDeletePersonTarget(person);
-                                }}
-                                className={`w-7 h-7 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                                  darkMode
-                                    ? 'bg-rose-500/10 border-rose-500/30 text-rose-300 hover:bg-rose-500/20'
-                                    : 'bg-rose-50 border-rose-200 text-rose-600 hover:bg-rose-100'
-                                }`}
-                                aria-label={`ลบรายชื่อ ${person.name}`}
-                                title="ลบรายชื่อหนี้"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
                         </div>
                       );
                     })}
@@ -6408,7 +5910,7 @@ export default function App() {
                   !slipForm.amount &&
                   !slipForm.recipientName &&
                   slipForm.qrStatus === 'idle'
-                    ? 'lg:col-span-6 lg:col-start-4'
+                    ? 'lg:col-span-12 max-w-lg mx-auto w-full'
                     : 'lg:col-span-5'
                 } space-y-4`}
               >
@@ -6481,7 +5983,7 @@ export default function App() {
                         >
                           <Upload className="w-5 h-5" />
                         </div>
-                        <p className="text-sm font-semibold">แตะหรือวางรูปสลิปที่นี่</p>
+                        <p className="text-sm font-semibold">เลือกรูปสลิปธนาคาร</p>
                         <p className={`text-xs mt-1 ${textMuted}`}>
                           รองรับสลิปทุกธนาคาร
                         </p>
@@ -7368,7 +6870,9 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                   { id: 'transfer_out', label: 'โอนออก' },
                   { id: 'transfer_in', label: 'โอนเข้า' },
                   { id: 'debt', label: 'บันทึกหนี้' },
-                  { id: 'proxy', label: 'โอนผ่านบัญชีคนอื่น' },
+                  ...(transactions.some((tx) => tx.isProxy)
+                    ? [{ id: 'proxy', label: 'โอนผ่านบัญชีคนอื่น' }]
+                    : []),
                 ].map((f) => {
                   const active = historyFilter === f.id;
                   return (
@@ -7515,10 +7019,10 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                     <h2 className="text-base sm:text-lg font-semibold truncate">
                       {lang === 'en' ? `Trash (${trashItems.length})` : `ถังขยะ (${trashItems.length})`}
                     </h2>
-                    <p className={`text-xs truncate ${textMuted}`}>
+                    <p className={`text-xs leading-snug ${textMuted}`}>
                       {lang === 'en'
-                        ? `Deleted records are permanently removed after ${TRASH_RETENTION_DAYS} days.`
-                        : `รายการในถังขยะจะถูกลบถาวรอัตโนมัติหลังครบ ${TRASH_RETENTION_DAYS} วัน`}
+                        ? `Kept for ${TRASH_RETENTION_DAYS} days before permanent deletion.`
+                        : `เก็บไว้ ${TRASH_RETENTION_DAYS} วันก่อนลบถาวร`}
                     </p>
                   </div>
                 </div>
@@ -7546,8 +7050,8 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                   </p>
                   <p className={`text-xs mt-1 max-w-md mx-auto ${textMuted}`}>
                     {lang === 'en'
-                      ? `Accidentally deleted transactions or contacts stay here for ${TRASH_RETENTION_DAYS} days before permanent deletion.`
-                      : `หากเผลอลบรายการหรือรายชื่อหนี้ ข้อมูลจะเก็บไว้ที่นี่ ${TRASH_RETENTION_DAYS} วันก่อนลบถาวรอัตโนมัติ`}
+                      ? `Deleted items stay here for ${TRASH_RETENTION_DAYS} days before permanent deletion.`
+                      : `รายการที่ลบจะเก็บไว้ ${TRASH_RETENTION_DAYS} วันก่อนลบถาวร`}
                   </p>
                 </div>
               ) : (
@@ -7648,21 +7152,6 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                         onClick: () => setSettingsSection('security'),
                       },
                       {
-                        id: 'language',
-                        icon: Globe,
-                        title: t('settings_language_title'),
-                        subtitle: t('settings_language_sub'),
-                        badge: lang === 'en' ? 'EN · English' : 'ไทย · Thai',
-                        onClick: () => {
-                          const next = lang === 'th' ? 'en' : 'th';
-                          setLang(next);
-                          showToastMessage(
-                            next === 'en' ? 'Switched language to English' : 'เปลี่ยนภาษาเป็นภาษาไทยแล้ว',
-                            'success'
-                          );
-                        },
-                      },
-                      {
                         id: 'appearance',
                         icon: darkMode ? Moon : Sun,
                         title: t('settings_appearance_title'),
@@ -7676,17 +7165,6 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                             ? t('theme_mode_dark')
                             : t('theme_mode_light'),
                         onClick: () => setSettingsSection('appearance'),
-                      },
-                      {
-                        id: 'theme',
-                        icon: Sparkles,
-                        title: t('settings_festival_title'),
-                        subtitle: t('settings_festival_sub'),
-                        badge:
-                          festivalOverride === 'auto'
-                            ? `${lang === 'en' ? 'Auto' : 'อัตโนมัติ'} · ${activeFestivalTheme.shortName}`
-                            : activeFestivalTheme.shortName,
-                        onClick: () => setSettingsSection('theme'),
                       },
                     ],
                   },
@@ -7800,9 +7278,6 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                               </div>
                               <div className="min-w-0">
                                 <p className="text-sm font-semibold truncate">{cat.title}</p>
-                                <p className={`text-xs mt-0.5 truncate ${textMuted}`}>
-                                  {cat.subtitle}
-                                </p>
                               </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
@@ -7852,9 +7327,6 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">
                             {t('btn_logout')}
-                          </p>
-                          <p className={`text-xs mt-0.5 truncate ${textMuted}`}>
-                            {t('settings_logout_sub', { name: OWNER_NAME })}
                           </p>
                         </div>
                       </div>
@@ -8474,137 +7946,6 @@ slipApiProvider === p.id ? pillActive : textMuted
                           </button>
                         );
                       })}
-                    </div>
-                  </section>
-                )}
-
-                {settingsSection === 'theme' && (
-                  <section className={`rounded-[26px] border p-5 sm:p-6 space-y-5 ${bgCard}`}>
-                    <div className="flex items-center justify-between gap-3 flex-wrap">
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${activeFestivalTheme.brandIcon}`}
-                        >
-                          <Sparkles className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <h2 className="text-sm font-semibold">ธีมเทศกาลตามปฏิทินประเทศไทย</h2>
-                          <p className={`text-xs ${textMuted}`}>
-                            ระบบจะเปลี่ยนธีมอัตโนมัติ ล่วงหน้า 3 วัน และค้างไว้หลังวันเทศกาล 3 วัน (เวลาประเทศไทย)
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setFestivalParticlesEnabled((v) => !v)}
-                          className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${
-                            festivalParticlesEnabled ? pillActive : bgSubtle
-                          }`}
-                        >
-                          {festivalParticlesEnabled ? '✨ ตัวการ์ตูน & แพตติคัล: เปิด' : 'ตัวการ์ตูน & แพตติคัล: ปิด'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFestivalOverride('auto');
-                            showToastMessage('ตั้งค่าเป็นธีมอัตโนมัติตามปฏิทินไทยแล้ว', 'success');
-                          }}
-                          className={`min-h-[36px] px-3.5 rounded-xl border text-xs font-semibold cursor-pointer transition-all ${
-                            festivalOverride === 'auto' ? pillActive : bgSubtle
-                          }`}
-                        >
-                          อัตโนมัติ (±3 วัน)
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Current Thailand Calendar Status */}
-                    <div
-                      className={`rounded-2xl border p-4 flex items-center justify-between gap-3 ${
-                        darkMode ? activeFestivalTheme.bannerDark : activeFestivalTheme.bannerLight
-                      }`}
-                    >
-                      <div className="space-y-1.5 min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <p className="text-xs font-semibold flex items-center gap-1.5">
-                          <span>{activeFestivalTheme.emoji}</span>
-                          <span>
-                            {festivalOverride === 'auto'
-                              ? `สถานะวันนี้ (${formatThaiDateLabel(festivalStatus.todayIso)}): ${festivalStatus.statusText}`
-                              : `กำลังทดลองแสดงธีม: ${activeFestivalTheme.name}`}
-                          </span>
-                        </p>
-                        {festivalOverride !== 'auto' && (
-                          <button
-                            type="button"
-                            onClick={() => setFestivalOverride('auto')}
-                            className="text-[11px] font-semibold underline cursor-pointer"
-                          >
-                            กลับเป็นอัตโนมัติ
-                          </button>
-                        )}
-                      </div>
-                      {festivalStatus.nextUpcoming && (
-                        <p className={`text-[11px] ${textMuted}`}>
-                          เทศกาลถัดไป: {festivalStatus.nextUpcoming.theme.emoji}{' '}
-                          {festivalStatus.nextUpcoming.theme.name} ({formatThaiDateLabel(festivalStatus.nextUpcoming.start)}) · เริ่มเปลี่ยนธีมอัตโนมัติ{' '}
-                          {formatThaiDateLabel(festivalStatus.nextUpcoming.windowStart)} –{' '}
-                          {formatThaiDateLabel(festivalStatus.nextUpcoming.windowEnd)}
-                        </p>
-                      )}
-                      </div>
-                      {isFestivalStyled && festivalParticlesEnabled && (
-                        <FestivalMascot themeId={activeFestivalTheme.id} size={56} />
-                      )}
-                    </div>
-
-                    {/* Preview / Select Any Thai Festival Theme */}
-                    <div className="space-y-2.5">
-                      <p className="text-xs font-semibold">
-                        ดูตัวอย่างหรือเลือกธีมเทศกาลทั้งหมด ({FESTIVAL_THEME_LIST.length} ธีม)
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                        {FESTIVAL_THEME_LIST.map((ft) => {
-                          const isSelected =
-                            (festivalOverride === 'auto' && festivalStatus.theme.id === ft.id) ||
-                            festivalOverride === ft.id;
-                          return (
-                            <button
-                              key={ft.id}
-                              type="button"
-                              onClick={() => {
-                                setFestivalOverride(ft.id);
-                                showToastMessage(`เปลี่ยนเป็น${ft.name}แล้ว`, 'success');
-                              }}
-                              className={`rounded-2xl border p-3.5 text-left transition-all cursor-pointer flex items-start gap-3 ${
-                                isSelected
-                                  ? darkMode
-                                    ? 'border-white/40 bg-slate-800/90 ring-1 ring-white/20'
-                                    : 'border-slate-900/40 bg-slate-50 ring-1 ring-slate-900/15'
-                                  : `${bgSubtle} hover:opacity-90`
-                              }`}
-                            >
-                              <div
-                                className={`w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 ${ft.brandIcon}`}
-                              >
-                                {ft.emoji}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-1">
-                                  <p className="text-xs font-semibold truncate">{ft.name}</p>
-                                  {isSelected && (
-                                    <Check className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
-                                  )}
-                                </div>
-                                <p className={`text-[10px] mt-0.5 leading-snug ${textMuted}`}>
-                                  {ft.dateSummary}
-                                </p>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
                     </div>
                   </section>
                 )}

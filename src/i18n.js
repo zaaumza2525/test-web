@@ -83,7 +83,7 @@ export const TRANSLATIONS = {
     auth_password_label: 'รหัสผ่าน',
     auth_remember: 'จดจำการเข้าระบบ',
     auth_forgot_link: 'ลืมรหัสผ่าน?',
-    auth_submit_login: 'ดำเนินการต่อ',
+    auth_submit_login: 'เข้าสู่ระบบ',
     auth_submit_register: 'สมัครสมาชิกและเข้าใช้งาน',
 
     // Overview & Person Balance
@@ -116,10 +116,10 @@ export const TRANSLATIONS = {
     theme_mode_light: 'โหมดสว่าง',
     theme_mode_dark: 'โหมดมืด',
     theme_mode_sunset: 'อัตโนมัติ (พระอาทิตย์ตก)',
-    theme_system_desc: 'เปลี่ยนสว่าง/มืดตามการตั้งค่าโทรศัพท์หรือคอมพิวเตอร์อัตโนมัติ',
-    theme_light_desc: 'ใช้ธีมสว่างสบายตาตลอดเวลา (อนิเมชันพระอาทิตย์ขึ้นบนท้องฟ้าพื้นหลัง)',
-    theme_dark_desc: 'ใช้ธีมมืดถนอมสายตา (อนิเมชันพระจันทร์ตามข้างขึ้นข้างแรมจริงของวันนี้บนพื้นหลัง)',
-    theme_sunset_desc: 'เปลี่ยนสว่าง/มืดอัตโนมัติตามเวลาพระอาทิตย์ขึ้น-ตกในประเทศไทย ({sunrise} - {sunset})',
+    theme_system_desc: 'ปรับตามการตั้งค่าเครื่องอัตโนมัติ',
+    theme_light_desc: 'ใช้ธีมสว่างตลอดเวลา',
+    theme_dark_desc: 'ใช้ธีมมืดตลอดเวลา',
+    theme_sunset_desc: 'สลับตามเวลาพระอาทิตย์ขึ้น-ตก ({sunrise} - {sunset})',
 
     settings_festival_title: 'ธีมเทศกาลปฏิทินไทย',
     settings_festival_sub: 'เปลี่ยนธีมอัตโนมัติตามวันเทศกาล (±3 วัน)',
@@ -191,7 +191,7 @@ export const TRANSLATIONS = {
     auth_password_label: 'Password',
     auth_remember: 'Remember login',
     auth_forgot_link: 'Forgot password?',
-    auth_submit_login: 'Continue',
+    auth_submit_login: 'Sign in',
     auth_submit_register: 'Create Account',
 
     // Overview & Person Balance
@@ -224,10 +224,10 @@ export const TRANSLATIONS = {
     theme_mode_light: 'Light Mode',
     theme_mode_dark: 'Dark Mode',
     theme_mode_sunset: 'Auto (Sunset)',
-    theme_system_desc: 'Automatically follows your phone or computer dark/light mode',
-    theme_light_desc: 'Always use Light mode (animated rising sun in the background sky)',
-    theme_dark_desc: 'Always use Dark mode (animated real moon-phase in the background sky)',
-    theme_sunset_desc: 'Auto switches with Thailand sunrise & sunset ({sunrise} - {sunset})',
+    theme_system_desc: 'Follow device dark or light appearance',
+    theme_light_desc: 'Always use light appearance',
+    theme_dark_desc: 'Always use dark appearance',
+    theme_sunset_desc: 'Auto by Thailand sun ({sunrise} - {sunset})',
 
     settings_festival_title: 'Thai Festival Themes',
     settings_festival_sub: 'Auto-theme around Thai holidays (±3 days)',

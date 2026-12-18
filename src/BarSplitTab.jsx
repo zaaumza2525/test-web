@@ -466,10 +466,8 @@ export default function BarSplitTab({
     useOwnerQr: Boolean(ownerQrImage),
   });
 
-  // Member input & treat-friend controls inside group detail
+  // Member input inside group detail
   const [newMemberName, setNewMemberName] = useState('');
-  const [showTreatBar, setShowTreatBar] = useState(false);
-  const [treatForm, setTreatForm] = useState({ sponsorId: '', targetId: '', scope: 'all' });
 
   // Add item form inside group detail
   const [itemForm, setItemForm] = useState({
@@ -1433,7 +1431,7 @@ export default function BarSplitTab({
                 <div className="grid grid-cols-2 gap-3">
                   <div className={`rounded-2xl border p-4 ${bgSubtle}`}>
                     <p className={`text-xs font-medium ${textMuted}`}>ยอดรวมทั้งโต๊ะ</p>
-                    <p className="text-2xl sm:text-3xl font-bold tabular-nums mt-1">
+                    <p className="text-xl sm:text-3xl font-bold tabular-nums mt-1 truncate">
                       ฿{formatMoney(calc.total)}
                     </p>
                     {hasMembers && calc.paidCount > 0 && (
@@ -1443,7 +1441,7 @@ export default function BarSplitTab({
                       </p>
                     )}
                     {hasMembers && calc.treatedMembers.length > 0 && (
-                      <p className="text-[11px] font-medium text-purple-600 dark:text-purple-400 mt-0.5 tabular-nums">
+                      <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400 mt-0.5 tabular-nums">
                         มีคนเลี้ยง {calc.treatedMembers.length} คน (หาร {calc.people} คนเท่าเดิม)
                       </p>
                     )}
@@ -1478,7 +1476,7 @@ export default function BarSplitTab({
                           )}
                         </div>
                         <p
-                          className={`text-2xl sm:text-3xl font-bold tabular-nums mt-1 ${
+                          className={`text-xl sm:text-3xl font-bold tabular-nums mt-1 truncate ${
                             darkMode ? 'text-emerald-400' : 'text-emerald-600'
                           }`}
                         >
@@ -1548,8 +1546,7 @@ export default function BarSplitTab({
                         โอนแล้ว {calc.paidCount} คน
                         {calc.treatedMembers.length > 0
                           ? ` · เลี้ยง ${calc.treatedMembers.length} คน`
-                          : ''}{' '}
-                        — ติ๊ก ✓ เพื่อย่อรายชื่อที่โอนแล้ว
+                          : ''}
                       </p>
                     ) : (
                       <p className={`text-xs mt-0.5 ${textMuted}`}>
@@ -1558,31 +1555,6 @@ export default function BarSplitTab({
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                    {calc.members.length >= 2 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowTreatBar((v) => !v);
-                          if (!treatForm.sponsorId && calc.members[0]) {
-                            setTreatForm({
-                              sponsorId: calc.members[0].id,
-                              targetId: calc.members[1]?.id || '',
-                              scope: 'all',
-                            });
-                          }
-                        }}
-                        className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
-                          showTreatBar
-                            ? 'bg-purple-600 border-purple-600 text-white'
-                            : darkMode
-                            ? 'bg-purple-500/15 border-purple-500/35 text-purple-300 hover:bg-purple-500/25'
-                            : 'bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100'
-                        }`}
-                      >
-                        <Gift className="w-3.5 h-3.5" />
-                        <span>{lang === 'en' ? 'Treat Drink' : 'เลี้ยงเหล้า'}</span>
-                      </button>
-                    )}
                     <form onSubmit={handleAddMember} className="flex items-center gap-2 flex-1 sm:flex-initial">
                       <input
                         type="text"
@@ -1605,136 +1577,6 @@ export default function BarSplitTab({
                     </form>
                   </div>
                 </div>
-
-                {/* Treat-Friend Quick Assignment Bar (Supports All Items or Specific Item) */}
-                {showTreatBar && calc.members.length >= 2 && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!treatForm.sponsorId || !treatForm.targetId) {
-                        showToastMessage(
-                          lang === 'en'
-                            ? 'Select both sponsor and treated friend'
-                            : 'กรุณาเลือกทั้งคนเลี้ยงและคนที่ถูกเลี้ยง',
-                          'error'
-                        );
-                        return;
-                      }
-                      if (treatForm.scope && treatForm.scope !== 'all') {
-                        handleSetItemTreatedBy(
-                          treatForm.scope,
-                          treatForm.targetId,
-                          treatForm.sponsorId
-                        );
-                      } else {
-                        handleSetMemberTreatedBy(treatForm.targetId, treatForm.sponsorId);
-                      }
-                    }}
-                    className={`rounded-2xl border p-3.5 space-y-2.5 ${
-                      darkMode
-                        ? 'bg-purple-500/10 border-purple-500/30'
-                        : 'bg-purple-50/70 border-purple-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold flex items-center gap-1.5 text-purple-700 dark:text-purple-300">
-                        <Gift className="w-4 h-4 shrink-0" />
-                        <span>
-                          {lang === 'en'
-                            ? 'Treat Friend (All items or per item, keeps split headcount unchanged)'
-                            : 'เลี้ยงเหล้า (เลือกเลี้ยงทั้งหมดหรือเฉพาะรายการ โดยหารจำนวนคนเท่าเดิม)'}
-                        </span>
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setShowTreatBar(false)}
-                        className={`w-6 h-6 rounded-lg border flex items-center justify-center cursor-pointer ${bgCard}`}
-                        aria-label="ปิดแถบเลี้ยงเหล้า"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                      <div className="sm:col-span-3">
-                        <label className={`block text-[10px] font-medium mb-1 ${textMuted}`}>
-                          {lang === 'en' ? 'Sponsor' : 'คนเลี้ยง'}
-                        </label>
-                        <select
-                          value={treatForm.sponsorId}
-                          onChange={(e) => {
-                            const nextSponsor = e.target.value;
-                            setTreatForm((p) => ({
-                              ...p,
-                              sponsorId: nextSponsor,
-                              targetId:
-                                p.targetId === nextSponsor
-                                  ? calc.members.find((m) => m.id !== nextSponsor)?.id || ''
-                                  : p.targetId,
-                            }));
-                          }}
-                          aria-label="เลือกคนเลี้ยง"
-                          className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold outline-none cursor-pointer ${inputCls}`}
-                        >
-                          {calc.members.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className={`block text-[10px] font-medium mb-1 ${textMuted}`}>
-                          {lang === 'en' ? 'Treated Friend' : 'คนที่ถูกเลี้ยง'}
-                        </label>
-                        <select
-                          value={treatForm.targetId}
-                          onChange={(e) => setTreatForm((p) => ({ ...p, targetId: e.target.value }))}
-                          aria-label="เลือกคนที่ถูกเลี้ยง"
-                          className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold outline-none cursor-pointer ${inputCls}`}
-                        >
-                          {calc.members
-                            .filter((m) => m.id !== treatForm.sponsorId)
-                            .map((m) => (
-                              <option key={m.id} value={m.id}>
-                                {m.name} (฿{formatMoney(m.ownTotal)})
-                              </option>
-                            ))}
-                        </select>
-                      </div>
-                      <div className="sm:col-span-4">
-                        <label className={`block text-[10px] font-medium mb-1 ${textMuted}`}>
-                          {lang === 'en' ? 'Item / Scope' : 'รายการที่เลี้ยง'}
-                        </label>
-                        <select
-                          value={treatForm.scope || 'all'}
-                          onChange={(e) => setTreatForm((p) => ({ ...p, scope: e.target.value }))}
-                          aria-label="เลือกรายการที่เลี้ยง"
-                          className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold outline-none cursor-pointer ${inputCls}`}
-                        >
-                          <option value="all">
-                            {lang === 'en' ? 'Treat All Items' : 'เลี้ยงทั้งหมด (ทุกรายการ)'}
-                          </option>
-                          {(selectedGroup.items || [])
-                            .filter((it) => !(it.treatedByMap && it.treatedByMap[treatForm.targetId]))
-                            .map((it) => (
-                              <option key={it.id} value={it.id}>
-                                {getItemCategoryDisplay(it)} · {it.label} (฿{formatMoney(getItemTotal(it))})
-                              </option>
-                            ))}
-                        </select>
-                      </div>
-                      <div className="sm:col-span-2 sm:pt-4">
-                        <button
-                          type="submit"
-                          className="w-full min-h-[38px] px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <Gift className="w-3.5 h-3.5" />
-                          <span>{lang === 'en' ? 'Confirm' : 'ยืนยันเลี้ยง'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </form>
-                )}
 
                 {calc.members.length === 0 ? (
                   <div className={`rounded-xl border p-4 text-center ${bgSubtle}`}>
@@ -1877,13 +1719,13 @@ export default function BarSplitTab({
                                 )}
 
                                 {m.treatingItems && m.treatingItems.length > 0 && (
-                                  <div className="mt-2 pt-2 border-t border-purple-200/70 dark:border-purple-500/20 space-y-1">
+                                  <div className="mt-2 pt-2 border-t border-amber-200/70 dark:border-amber-500/20 space-y-1">
                                     {m.treatingItems.map((tr) => (
                                       <div
                                         key={`${tr.memberId}-${tr.itemId || 'all'}`}
                                         className="flex items-center justify-between gap-2 text-[11px]"
                                       >
-                                        <span className="inline-flex items-center gap-1 min-w-0 text-purple-700 dark:text-purple-300 font-semibold">
+                                        <span className="inline-flex items-center gap-1 min-w-0 text-amber-700 dark:text-amber-300 font-semibold">
                                           <Gift className="w-3 h-3 shrink-0" />
                                           <span className="truncate">
                                             {tr.isFullTreat
@@ -1896,7 +1738,7 @@ export default function BarSplitTab({
                                           </span>
                                         </span>
                                         <span className="inline-flex items-center gap-1 shrink-0">
-                                          <span className="tabular-nums font-semibold text-purple-700 dark:text-purple-300">
+                                          <span className="tabular-nums font-semibold text-amber-700 dark:text-amber-300">
                                             ฿{formatMoney(tr.amount)}
                                           </span>
                                           <button
@@ -1951,7 +1793,7 @@ export default function BarSplitTab({
 
                                     {selectedCardSponsorId && (
                                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                                        <span className="shrink-0 font-semibold text-purple-600 dark:text-purple-400">
+                                        <span className="shrink-0 font-semibold text-amber-600 dark:text-amber-400">
                                           {lang === 'en' ? 'Which item?' : 'จ่ายอะไรให้?'}
                                         </span>
                                         <select
@@ -1982,8 +1824,8 @@ export default function BarSplitTab({
                                           aria-label={`เลือกรายการที่ ${selectedCardSponsorObj?.name || ''} จ่ายให้ ${m.name}`}
                                           className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-semibold outline-none cursor-pointer ${inputCls} ${
                                             darkMode
-                                              ? '!border-purple-400/75 text-purple-200'
-                                              : '!border-purple-400 text-purple-800'
+                                              ? '!border-amber-400/75 text-amber-200'
+                                              : '!border-amber-400 text-amber-800'
                                           }`}
                                         >
                                           <option value="">
@@ -2048,7 +1890,7 @@ export default function BarSplitTab({
                     {calc.treatedMembers.length > 0 && (
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between px-1">
-                          <span className="text-[11px] font-semibold text-purple-600 dark:text-purple-400">
+                          <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                             {lang === 'en'
                               ? `Treated (${calc.treatedMembers.length})`
                               : `มีคนเลี้ยงแล้ว (${calc.treatedMembers.length} คน)`}
@@ -2065,16 +1907,16 @@ export default function BarSplitTab({
                               key={m.id}
                               className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
                                 darkMode
-                                  ? 'bg-purple-500/10 border-purple-500/25'
-                                  : 'bg-purple-50/70 border-purple-200'
+                                  ? 'bg-amber-500/10 border-amber-500/25'
+                                  : 'bg-amber-50/70 border-amber-200'
                               }`}
                             >
                               <div className="flex items-center gap-2 min-w-0 flex-1">
-                                <Gift className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
+                                <Gift className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                                 <span className="text-xs sm:text-sm font-semibold truncate">
                                   {m.name}
                                 </span>
-                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-600/15 text-purple-700 dark:text-purple-300 shrink-0 truncate max-w-[140px]">
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-600/15 text-amber-700 dark:text-amber-300 shrink-0 truncate max-w-[140px]">
                                   {m.primarySponsorName || m.treatedByName}{' '}
                                   {lang === 'en' ? 'treats' : 'เลี้ยงให้'}
                                 </span>
@@ -2083,7 +1925,7 @@ export default function BarSplitTab({
                                 <span className={`hidden sm:inline text-[11px] tabular-nums ${textMuted}`}>
                                   ({lang === 'en' ? 'was' : 'เดิม'} ฿{formatMoney(m.ownTotal)})
                                 </span>
-                                <span className="text-xs font-bold tabular-nums text-purple-700 dark:text-purple-300">
+                                <span className="text-xs font-bold tabular-nums text-amber-700 dark:text-amber-300">
                                   ฿0.00
                                 </span>
                                 <button
@@ -2226,7 +2068,7 @@ export default function BarSplitTab({
                           onChange={(e) =>
                             setItemForm((p) => ({ ...p, customCategory: e.target.value }))
                           }
-                          placeholder="ระบุประเภทอื่นๆ (เช่น กับแกล้ม, น้ำแข็ง, ไวน์, โชจู)"
+                          placeholder="ระบุประเภทอื่นๆ (เช่น กับแกล้ม, ไวน์, โชจู)"
                           className={`w-full px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                         />
                       </div>
@@ -2477,8 +2319,8 @@ export default function BarSplitTab({
                                             key={targetId}
                                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
                                               darkMode
-                                                ? 'bg-purple-500/15 border-purple-500/30 text-purple-300'
-                                                : 'bg-purple-50 border-purple-200 text-purple-700'
+                                                ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                                : 'bg-amber-50 border-amber-200 text-amber-700'
                                             }`}
                                           >
                                             <Gift className="w-2.5 h-2.5 shrink-0" />
@@ -2538,7 +2380,7 @@ export default function BarSplitTab({
                               : 'กำลังตรวจสลิป...'
                             : lang === 'en'
                             ? 'Add Slips'
-                            : 'โยนสลิปเพิ่ม'}
+                            : 'เพิ่มสลิปธนาคาร'}
                         </span>
                       </button>
                       <input
@@ -2574,7 +2416,7 @@ export default function BarSplitTab({
                               : 'กำลังตรวจสอบ QR สลิปธนาคาร...'
                             : lang === 'en'
                             ? 'Tap to upload bank transfer slips'
-                            : 'แตะเพื่อโยนสลิปทั้งหมดลงในกลุ่มนี้'}
+                            : 'แตะเพื่ออัปโหลดสลิปธนาคาร'}
                         </p>
                         <p className={`text-[11px] mt-0.5 ${textMuted}`}>
                           {lang === 'en'
@@ -2750,23 +2592,10 @@ export default function BarSplitTab({
         /* Group List View (Grouped by Date) */
         <>
           <div
-            className={`rounded-[22px] border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${bgCard}`}
+            className={`rounded-[22px] border p-4 sm:p-5 flex items-center justify-between gap-3 ${bgCard}`}
           >
-            <div>
-              <h2 className="text-base font-semibold tracking-tight">หารร้านเหล้า (แยกตามวัน)</h2>
-              <p className={`text-xs mt-0.5 ${textMuted}`}>
-                โยนสลิป ใส่ชื่อคนในวง ระบุจำนวน และหารเฉพาะรายการที่แต่ละคนกิน
-              </p>
-            </div>
+            <h2 className="text-base font-semibold tracking-tight">หารร้านเหล้า</h2>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={onOpenOwnerQrModal}
-                className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${bgSubtle}`}
-              >
-                <QrCode className="w-4 h-4" />
-                <span>{ownerQrImage ? 'QR ของฉัน' : 'ใส่ QR เจ้าของ'}</span>
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -2854,7 +2683,7 @@ export default function BarSplitTab({
                                 {hasMembers && t.treatedMembers.length > 0 && (
                                   <>
                                     <span>·</span>
-                                    <span className="text-purple-600 dark:text-purple-400 font-semibold">
+                                    <span className="text-amber-600 dark:text-amber-400 font-semibold">
                                       เลี้ยง {t.treatedMembers.length} คน
                                     </span>
                                   </>
@@ -2876,44 +2705,22 @@ export default function BarSplitTab({
                           </div>
 
                           {t.activeCategoryBreakdown.length > 0 ? (
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px] tabular-nums">
-                              {t.activeCategoryBreakdown.map((cat) => (
-                                <div
-                                  key={cat.key}
-                                  className={`rounded-lg border px-2 py-1.5 ${bgSubtle}`}
-                                >
-                                  <p className={`text-[10px] truncate flex items-center gap-1 ${textMuted}`}>
-                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`} />
-                                    <span className="truncate">{cat.label}</span>
-                                  </p>
-                                  <p className="font-semibold truncate">฿{formatMoney(cat.total)}</p>
-                                </div>
-                              ))}
-                            </div>
+                            <p className={`text-[11px] tabular-nums truncate ${textMuted}`}>
+                              {t.activeCategoryBreakdown
+                                .map((cat) => `${cat.label} ฿${formatMoney(cat.total)}`)
+                                .join(' · ')}
+                            </p>
                           ) : (
-                            <div className={`rounded-lg border px-3 py-2 text-[11px] ${bgSubtle} ${textMuted}`}>
+                            <p className={`text-[11px] ${textMuted}`}>
                               ยังไม่มีรายการค่าใช้จ่าย
-                            </div>
+                            </p>
                           )}
 
                           <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
                             <span className={`text-xs tabular-nums truncate ${textMuted}`}>
                               รวม ฿{formatMoney(t.total)} · {group.payerName || ownerName}
                             </span>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setQrViewerData({ group });
-                                }}
-                                className={`min-h-[30px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${bgSubtle}`}
-                              >
-                                <QrCode className="w-3.5 h-3.5" />
-                                <span>QR รับเงิน</span>
-                              </button>
-                              <ChevronRight className={`w-4 h-4 ${textMuted}`} />
-                            </div>
+                            <ChevronRight className={`w-4 h-4 shrink-0 ${textMuted}`} />
                           </div>
                         </div>
                       );
@@ -3147,8 +2954,8 @@ export default function BarSplitTab({
                                   className={`text-[10px] px-1.5 py-0.5 rounded-md border truncate max-w-[165px] ${
                                     d.isTreat || d.sponsorName
                                       ? darkMode
-                                        ? 'bg-purple-500/15 border-purple-500/30 text-purple-300'
-                                        : 'bg-purple-50 border-purple-200 text-purple-700'
+                                        ? 'bg-amber-500/15 border-amber-500/30 text-amber-300'
+                                        : 'bg-amber-50 border-amber-200 text-amber-700'
                                       : bgCard
                                   }`}
                                 >
@@ -3386,7 +3193,7 @@ export default function BarSplitTab({
                       {treatingRows.map((tr) => (
                         <div
                           key={`${tr.memberId}-${tr.itemId || 'all'}`}
-                          className="flex items-center justify-between gap-2 py-1 border-b border-slate-200/60 dark:border-slate-800/60 last:border-0 text-purple-700 dark:text-purple-300"
+                          className="flex items-center justify-between gap-2 py-1 border-b border-slate-200/60 dark:border-slate-800/60 last:border-0 text-amber-700 dark:text-amber-300"
                         >
                           <span className="truncate">
                             • {isEn ? 'Treat' : 'เลี้ยง'} {tr.memberName}

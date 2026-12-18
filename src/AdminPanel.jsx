@@ -11,7 +11,6 @@ import {
   EyeOff,
   X,
   ArrowRight,
-  Database,
   Mail,
   Phone,
   User,
@@ -438,30 +437,7 @@ export default function AdminPanel({
                 <h2 className="text-base sm:text-lg font-semibold tracking-tight">
                   แผงควบคุมผู้ดูแลระบบ (Admin)
                 </h2>
-                <span
-                  className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1 ${
-                    storageMode === 'supabase'
-                      ? darkMode
-                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                        : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                      : bgSubtle
-                  }`}
-                >
-                  <Database className="w-3 h-3" />
-                  <span>
-                    {storageMode === 'supabase'
-                      ? 'Supabase Cloud'
-                      : storageMode === 'blob'
-                      ? 'Vercel Blob'
-                      : storageMode === 'local'
-                      ? 'Local Storage'
-                      : 'กำลังเชื่อมต่อ...'}
-                  </span>
-                </span>
               </div>
-              <p className={`text-xs mt-0.5 ${textMuted}`}>
-                ดูภาพรวมของทุกบัญชี จัดการข้อมูลเข้าสู่ระบบ และเข้าดู/แก้ไขรายการของแต่ละ User
-              </p>
             </div>
           </div>
 
@@ -481,7 +457,7 @@ export default function AdminPanel({
               className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
             >
               <Plus className="w-4 h-4" />
-              <span>เพิ่ม User ใหม่</span>
+              <span>เพิ่มผู้ใช้</span>
             </button>
           </div>
         </div>
@@ -524,8 +500,8 @@ export default function AdminPanel({
         transactions={allCombinedTransactions}
         peopleList={[]}
         scopeItems={chartScopeItems}
-        title="กราฟสรุปภาพรวมทั้งระบบ (เลือกดูรวมหรือราย User)"
-        dropdownAllLabel="รวมทุก User ในระบบ"
+        title="สรุปภาพรวมทั้งระบบ"
+        dropdownAllLabel="รวมทั้งหมด"
         darkMode={darkMode}
         bgCard={bgCard}
         bgSubtle={bgSubtle}
@@ -544,9 +520,6 @@ export default function AdminPanel({
               <Users className="w-4 h-4" />
               <span>รายชื่อผู้ใช้ทั้งหมด ({filteredSummaries.length})</span>
             </h3>
-            <p className={`text-xs mt-0.5 ${textMuted}`}>
-              แต่ละ User แยกฐานข้อมูลอิสระ · กด "ดู / แก้ไขข้อมูล" เพื่อเข้าไปจัดการสมุดหนี้ของบัญชีนั้น
-            </p>
           </div>
           <div className="relative w-full sm:w-64">
             <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`} />

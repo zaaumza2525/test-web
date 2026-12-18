@@ -363,7 +363,7 @@ export function ThemeTransitionOverlay({
         <div
           key={!isDark ? `sun-${animSeq}` : 'sun-idle'}
           className={`absolute inset-0 flex items-center justify-center transition-all duration-[950ms] ease-[cubic-bezier(0.22,1,0.36,1)] celestial-no-motion ${
-            isDark ? 'opacity-0 translate-y-40 scale-50' : 'opacity-55 translate-y-0 scale-100'
+            isDark ? 'opacity-0 translate-y-40 scale-50' : 'opacity-25 translate-y-0 scale-100'
           }`}
           style={{
             animation:
@@ -419,7 +419,7 @@ export function ThemeTransitionOverlay({
         <div
           key={isDark ? `moon-${animSeq}` : 'moon-idle'}
           className={`absolute inset-0 flex items-center justify-center transition-all duration-[1000ms] ease-[cubic-bezier(0.22,1,0.36,1)] celestial-no-motion ${
-            isDark ? 'opacity-55 translate-y-0 scale-100' : 'opacity-0 translate-y-40 scale-50'
+            isDark ? 'opacity-25 translate-y-0 scale-100' : 'opacity-0 translate-y-40 scale-50'
           }`}
           style={{
             animation:

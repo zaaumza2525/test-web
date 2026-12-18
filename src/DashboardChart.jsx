@@ -305,49 +305,12 @@ export default function DashboardChart({
         </div>
       </div>
 
-      {/* 3 Compact Scoped KPI Pills */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <div className={`rounded-xl border px-3 py-2.5 ${bgSubtle}`}>
-          <p className={`text-[10px] sm:text-xs font-medium ${textMuted}`}>ให้ยืม / จ่ายออก</p>
-          <p className={`text-sm sm:text-base font-bold tabular-nums mt-0.5 ${payableText}`}>
-            ฿{formatMoney(summary.totalLent)}
-          </p>
-        </div>
-        <div className={`rounded-xl border px-3 py-2.5 ${bgSubtle}`}>
-          <p className={`text-[10px] sm:text-xs font-medium ${textMuted}`}>ได้คืน / รับเข้า</p>
-          <p className={`text-sm sm:text-base font-bold tabular-nums mt-0.5 ${receivableText}`}>
-            ฿{formatMoney(summary.totalRepaid)}
-          </p>
-        </div>
-        <div className={`rounded-xl border px-3 py-2.5 ${bgSubtle}`}>
-          <p className={`text-[10px] sm:text-xs font-medium ${textMuted}`}>
-            {summary.netBalance > 0
-              ? 'คงค้าง (เขาติด)'
-              : summary.netBalance < 0
-              ? 'คงค้าง (เราติด)'
-              : 'ยอดสุทธิ'}
-          </p>
-          <p
-            className={`text-sm sm:text-base font-bold tabular-nums mt-0.5 ${
-              summary.netBalance > 0
-                ? receivableText
-                : summary.netBalance < 0
-                ? payableText
-                : ''
-            }`}
-          >
-            {summary.netBalance < 0 ? '-' : ''}฿
-            {formatMoney(summary.netBalance)}
-          </p>
-        </div>
-      </div>
-
       {summary.txCount === 0 ? (
         <div className={`rounded-2xl border p-8 text-center ${bgSubtle}`}>
           <BarChart3 className={`w-7 h-7 mx-auto mb-2 opacity-50 ${textMuted}`} />
           <p className="text-xs sm:text-sm font-semibold">ยังไม่มีรายการสำหรับแสดงกราฟ</p>
           <p className={`text-[11px] mt-1 ${textMuted}`}>
-            ลองเปลี่ยนตัวเลือกใน Dropdown ด้านบน หรือบันทึกรายการใหม่เพื่อดูกราฟสรุป
+            ลองเปลี่ยนตัวกรองด้านบน หรือเพิ่มรายการใหม่
           </p>
         </div>
       ) : (
