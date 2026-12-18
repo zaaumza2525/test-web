@@ -665,8 +665,8 @@ function getTypeMeta(type, isProxy, offsetCategory = '') {
 // Architectural Motion & Surface CSS (Emil Kowalski timing, GPU-only transform/opacity, prefers-reduced-motion)
 const MOTION_STYLES = `
   @keyframes ledgerViewEnter {
-    from { opacity: 0; transform: translateY(7px); }
-    to { opacity: 1; transform: none; }
+    from { opacity: 0.01; }
+    to { opacity: 1; }
   }
   @keyframes ledgerModalEnter {
     from { opacity: 0; transform: scale(0.965) translateY(8px); }
@@ -697,13 +697,13 @@ const MOTION_STYLES = `
     100% { transform: translateY(100%); opacity: 0.15; }
   }
   .anim-view {
-    animation: ledgerViewEnter 200ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation: ledgerViewEnter 130ms ease-out backwards;
   }
   .anim-stagger-1 {
-    animation: ledgerViewEnter 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms backwards;
+    animation: ledgerViewEnter 150ms ease-out 25ms backwards;
   }
   .anim-stagger-2 {
-    animation: ledgerViewEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) 80ms backwards;
+    animation: ledgerViewEnter 170ms ease-out 45ms backwards;
   }
   .anim-modal {
     animation: ledgerModalEnter 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -921,6 +921,7 @@ export default function App() {
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.classList.toggle('dark', darkMode);
+      document.documentElement.style.colorScheme = darkMode ? 'dark' : 'light';
     }
     if (prevDarkModeRef.current !== darkMode) {
       prevDarkModeRef.current = darkMode;
@@ -4001,15 +4002,15 @@ export default function App() {
     ? 'bg-[#0B1120] text-slate-100'
     : 'bg-[#F4F7FB] text-slate-900';
   const bgCard = darkMode
-    ? 'bg-[#111827]/68 backdrop-blur-xl border-slate-700/60 text-slate-100 shadow-[0_1px_0_0_rgba(148,163,184,0.06)_inset]'
-    : 'bg-white/55 backdrop-blur-xl border-white/75 text-slate-900 shadow-[0_8px_24px_-8px_rgba(15,23,42,0.08)]';
+    ? 'bg-[#111827]/92 backdrop-blur-md border-slate-700/80 text-slate-100 shadow-[0_8px_24px_-8px_rgba(2,6,23,0.45),0_1px_0_0_rgba(148,163,184,0.08)_inset]'
+    : 'bg-white/86 backdrop-blur-md border-slate-200/85 text-slate-900 shadow-[0_8px_24px_-8px_rgba(15,23,42,0.07)]';
   const bgSubtle = darkMode
-    ? 'bg-slate-900/58 backdrop-blur-md border-slate-800/80 text-slate-200'
-    : 'bg-white/48 backdrop-blur-md border-slate-200/75 text-slate-700';
-  const textMuted = darkMode ? 'text-slate-400' : 'text-slate-500';
+    ? 'bg-slate-900/90 border-slate-700/80 text-slate-100'
+    : 'bg-slate-50/88 border-slate-200/85 text-slate-800';
+  const textMuted = darkMode ? 'text-slate-300/85' : 'text-slate-500';
   const inputCls = darkMode
-    ? 'bg-[#0F172A]/85 border-slate-700/80 text-slate-100 placeholder-slate-500 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25'
-    : 'bg-white/62 backdrop-blur-sm border-slate-200/80 text-slate-900 placeholder-slate-400 focus:bg-white/85 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
+    ? 'bg-[#0F172A] border-slate-600/85 text-slate-100 placeholder-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-500/30'
+    : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15';
   const btnPrimary = activeFestivalTheme.btnPrimary;
   const pillActive = activeFestivalTheme.pillActive;
   const receivableText = darkMode ? 'text-emerald-400' : 'text-emerald-600';
@@ -4065,14 +4066,14 @@ export default function App() {
 
         <div
           data-auth-scrollable={authView !== 'login' ? 'true' : undefined}
-          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 backdrop-blur-xl transition-colors duration-500 ${
+          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 backdrop-blur-md transition-colors duration-500 ${
             authView !== 'login'
               ? 'max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain lg:max-h-none lg:overflow-visible'
               : 'overflow-hidden'
           } ${
             darkMode
-              ? 'bg-[#111827]/72 border-slate-700/65'
-              : 'bg-white/62 border-white/80 shadow-[0_10px_32px_-12px_rgba(37,99,235,0.12)]'
+              ? 'bg-[#111827]/92 border-slate-700/80'
+              : 'bg-white/88 border-slate-200/90 shadow-[0_10px_28px_-12px_rgba(37,99,235,0.10)]'
           }`}
         >
           <div className="p-5 sm:p-7">
@@ -4609,12 +4610,12 @@ export default function App() {
         <aside
           aria-label="แถบนำทางเดสก์ท็อป"
           aria-hidden={!desktopSidebarOpen}
-          className={`h-full w-[264px] flex flex-col border-r folding-drawer pointer-events-auto relative backdrop-blur-xl transition-colors duration-500 ${
+          className={`h-full w-[264px] flex flex-col border-r folding-drawer pointer-events-auto relative backdrop-blur-md transition-colors duration-500 ${
             desktopSidebarOpen ? 'folding-drawer-open' : 'folding-drawer-closed'
           } ${
             darkMode
-              ? 'bg-[#0F172A]/78 border-slate-800/80 text-slate-100'
-              : 'bg-white/68 border-white/80 text-slate-900'
+              ? 'bg-[#0F172A]/94 border-slate-800/85 text-slate-100'
+              : 'bg-white/90 border-slate-200/85 text-slate-900'
           }`}
         >
           {/* Subtle Hinge Shadow Strip along right edge */}
@@ -4751,8 +4752,8 @@ export default function App() {
       >
         {/* Desktop Sticky Workspace Topbar (>= 1024px ONLY) */}
         <header
-          className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-xl px-8 items-center justify-between gap-4 transition-colors duration-500 ${
-            darkMode ? 'bg-[#0B1120]/72 border-slate-800/75' : 'bg-white/58 border-white/75'
+          className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-md px-8 items-center justify-between gap-4 transition-colors duration-500 ${
+            darkMode ? 'bg-[#0B1120]/90 border-slate-800/85' : 'bg-white/86 border-slate-200/85'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -4853,8 +4854,8 @@ export default function App() {
         {/* Mobile Fixed Top Toolbar (< 1024px ONLY — compact so owner name is always readable) */}
         <header
           style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-          className={`lg:hidden fixed top-0 inset-x-0 z-40 border-b backdrop-blur-xl transition-colors duration-500 ${
-            darkMode ? 'bg-[#0B1120]/75 border-slate-800/75' : 'bg-white/62 border-white/75'
+          className={`lg:hidden fixed top-0 inset-x-0 z-40 border-b backdrop-blur-md transition-colors duration-500 ${
+            darkMode ? 'bg-[#0B1120]/92 border-slate-800/85' : 'bg-white/88 border-slate-200/85'
           }`}
         >
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2 relative">
@@ -5712,7 +5713,7 @@ export default function App() {
                       value={personSheetMonth}
                       onChange={(e) => setPersonSheetMonth(e.target.value)}
                       aria-label="เลือกเดือนย้อนหลังสูงสุด 1 ปี"
-                      className={`flex-1 min-w-0 min-h-[38px] px-3 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${bgCard}`}
+                      className={`flex-1 min-w-0 min-h-[38px] px-3 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${inputCls}`}
                     >
                       <option value="all">ทุกเดือน (1 ปีล่าสุด)</option>
                       {last12MonthOptions.map((m) => (
@@ -5799,7 +5800,7 @@ export default function App() {
                       value={personSheetMonth}
                       onChange={(e) => setPersonSheetMonth(e.target.value)}
                       aria-label="เลือกเดือนย้อนหลังสูงสุด 1 ปี"
-                      className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${bgCard}`}
+                      className={`min-h-[40px] px-2.5 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${inputCls}`}
                     >
                       <option value="all">ทุกเดือน (1 ปีล่าสุด)</option>
                       {last12MonthOptions.map((m) => (
@@ -8820,12 +8821,12 @@ slipApiProvider === p.id ? pillActive : textMuted
             paddingTop: 'env(safe-area-inset-top, 0px)',
             paddingBottom: 'env(safe-area-inset-bottom, 0px)',
           }}
-          className={`relative h-full w-[280px] max-w-[82vw] flex flex-col border-r backdrop-blur-xl shadow-2xl transition-transform duration-300 ease-out ${
+          className={`relative h-full w-[280px] max-w-[82vw] flex flex-col border-r backdrop-blur-md shadow-2xl transition-transform duration-300 ease-out ${
             mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'
           } ${
             darkMode
-              ? 'bg-[#0F172A]/85 border-slate-800/80 text-slate-100'
-              : 'bg-white/75 border-white/80 text-slate-900'
+              ? 'bg-[#0F172A]/94 border-slate-800/85 text-slate-100'
+              : 'bg-white/90 border-slate-200/85 text-slate-900'
           }`}
         >
           {/* Drawer Header */}

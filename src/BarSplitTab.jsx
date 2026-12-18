@@ -1451,8 +1451,8 @@ export default function BarSplitTab({
                   <div
                     className={`rounded-2xl border p-4 backdrop-blur-md transition-colors ${
                       darkMode
-                        ? 'bg-[#0F172A]/72 text-white border-slate-700/70'
-                        : 'bg-gradient-to-br from-emerald-50/75 via-white/70 to-sky-50/75 text-slate-900 border-emerald-200/80 shadow-sm'
+                        ? 'bg-[#0F172A]/92 text-white border-slate-700/80'
+                        : 'bg-gradient-to-br from-emerald-50/90 via-white/88 to-sky-50/90 text-slate-900 border-emerald-200/85 shadow-sm'
                     }`}
                   >
                     {hasMembers ? (
@@ -1936,7 +1936,7 @@ export default function BarSplitTab({
                                           }));
                                         }}
                                         aria-label={`เลือกคนจ่ายให้ ${m.name}`}
-                                        className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-medium outline-none cursor-pointer ${bgCard}`}
+                                        className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-medium outline-none cursor-pointer ${inputCls}`}
                                       >
                                         <option value="">
                                           {lang === 'en' ? 'Pays self' : 'จ่ายเอง'}
@@ -1980,7 +1980,11 @@ export default function BarSplitTab({
                                             setCardSponsorPick((prev) => ({ ...prev, [m.id]: '' }));
                                           }}
                                           aria-label={`เลือกรายการที่ ${selectedCardSponsorObj?.name || ''} จ่ายให้ ${m.name}`}
-                                          className={`flex-1 min-w-0 px-2 py-1 rounded-lg border border-purple-400/70 text-[11px] font-semibold outline-none cursor-pointer ${bgCard} text-purple-700 dark:text-purple-300`}
+                                          className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-semibold outline-none cursor-pointer ${inputCls} ${
+                                            darkMode
+                                              ? '!border-purple-400/75 text-purple-200'
+                                              : '!border-purple-400 text-purple-800'
+                                          }`}
                                         >
                                           <option value="">
                                             {lang === 'en'

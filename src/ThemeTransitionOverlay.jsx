@@ -307,20 +307,16 @@ export function ThemeTransitionOverlay({
         }`}
         style={{
           background:
-            'radial-gradient(circle at 86% 12%, rgba(253, 224, 71, 0.36) 0%, rgba(251, 191, 36, 0.16) 24%, rgba(125, 211, 252, 0.30) 52%, rgba(219, 234, 254, 0.22) 78%, rgba(244, 247, 251, 0) 100%)',
+            'radial-gradient(circle at 90% 88%, rgba(253, 224, 71, 0.24) 0%, rgba(251, 191, 36, 0.10) 24%, rgba(186, 230, 253, 0.22) 52%, rgba(244, 247, 251, 0) 80%)',
         }}
       >
         <div
-          className="absolute top-[11%] right-[18%] w-40 h-11 rounded-full bg-white/65 blur-xl celestial-no-motion"
+          className="hidden sm:block absolute bottom-[14%] right-[16%] w-36 h-10 rounded-full bg-white/45 blur-xl celestial-no-motion"
           style={{ animation: 'cloudDriftSlow 18s ease-in-out infinite' }}
         />
         <div
-          className="hidden sm:block absolute top-[20%] left-[12%] w-52 h-12 rounded-full bg-sky-100/60 blur-xl celestial-no-motion"
+          className="hidden sm:block absolute top-[20%] left-[12%] w-52 h-12 rounded-full bg-sky-100/45 blur-xl celestial-no-motion"
           style={{ animation: 'cloudDriftSlow 24s ease-in-out 2s infinite reverse' }}
-        />
-        <div
-          className="absolute bottom-[14%] left-[6%] w-64 h-16 rounded-full bg-amber-100/45 blur-2xl celestial-no-motion"
-          style={{ animation: 'cloudDriftSlow 22s ease-in-out 4s infinite' }}
         />
       </div>
 
@@ -331,20 +327,20 @@ export function ThemeTransitionOverlay({
         }`}
         style={{
           background: lunar.isFullMoon
-            ? 'radial-gradient(circle at 86% 12%, rgba(254, 240, 138, 0.18) 0%, rgba(56, 78, 148, 0.36) 28%, rgba(15, 23, 42, 0) 76%)'
-            : 'radial-gradient(circle at 86% 12%, rgba(79, 107, 196, 0.28) 0%, rgba(30, 41, 82, 0.24) 32%, rgba(11, 17, 32, 0) 76%)',
+            ? 'radial-gradient(circle at 90% 88%, rgba(254, 240, 138, 0.14) 0%, rgba(56, 78, 148, 0.22) 28%, rgba(15, 23, 42, 0) 74%)'
+            : 'radial-gradient(circle at 90% 88%, rgba(79, 107, 196, 0.20) 0%, rgba(30, 41, 82, 0.18) 32%, rgba(11, 17, 32, 0) 74%)',
         }}
       >
         {NIGHT_STARS.map((s, i) => (
           <span
             key={i}
-            className="absolute rounded-full bg-amber-100/90 celestial-no-motion"
+            className="absolute rounded-full bg-amber-100/70 celestial-no-motion"
             style={{
               top: s.top,
               left: s.left,
               width: `${s.size}px`,
               height: `${s.size}px`,
-              boxShadow: '0 0 8px rgba(254, 249, 195, 0.85)',
+              boxShadow: '0 0 6px rgba(254, 249, 195, 0.65)',
               animation: `twinkleStar ${s.dur} ease-in-out ${s.delay} infinite`,
             }}
           />
@@ -356,18 +352,18 @@ export function ThemeTransitionOverlay({
         className="absolute -bottom-24 inset-x-0 h-56 transition-opacity duration-700 celestial-no-motion"
         style={{
           background: isDark
-            ? 'radial-gradient(ellipse at 50% 100%, rgba(59, 130, 246, 0.12), transparent 72%)'
-            : 'radial-gradient(ellipse at 50% 100%, rgba(251, 191, 36, 0.18), transparent 72%)',
+            ? 'radial-gradient(ellipse at 50% 100%, rgba(59, 130, 246, 0.08), transparent 72%)'
+            : 'radial-gradient(ellipse at 50% 100%, rgba(251, 191, 36, 0.12), transparent 72%)',
         }}
       />
 
-      {/* Celestial Anchor: Upper-Right Sky (Rising Sun on Light Mode / Rising Lunar-Phase Moon on Dark Mode) */}
-      <div className="absolute top-[64px] right-[5%] sm:top-[76px] sm:right-[7%] lg:top-[82px] lg:right-[6%] w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center">
+      {/* Celestial Anchor: Bottom-Right Ambient Horizon (Clear of Top Header Cards & Buttons) */}
+      <div className="absolute bottom-5 right-5 sm:bottom-8 sm:right-8 w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center">
         {/* Sun (rises smoothly when Light mode activates) */}
         <div
           key={!isDark ? `sun-${animSeq}` : 'sun-idle'}
           className={`absolute inset-0 flex items-center justify-center transition-all duration-[950ms] ease-[cubic-bezier(0.22,1,0.36,1)] celestial-no-motion ${
-            isDark ? 'opacity-0 translate-y-40 scale-50' : 'opacity-95 translate-y-0 scale-100'
+            isDark ? 'opacity-0 translate-y-40 scale-50' : 'opacity-55 translate-y-0 scale-100'
           }`}
           style={{
             animation:
@@ -377,16 +373,16 @@ export function ThemeTransitionOverlay({
           }}
         >
           <div
-            className="absolute inset-0 rounded-full blur-2xl"
-            style={{ background: 'radial-gradient(circle, rgba(253, 224, 71, 0.55), transparent 70%)' }}
+            className="absolute inset-0 rounded-full blur-xl"
+            style={{ background: 'radial-gradient(circle, rgba(253, 224, 71, 0.28), transparent 70%)' }}
           />
           <svg
-            width="108"
-            height="108"
+            width="76"
+            height="76"
             viewBox="0 0 100 100"
             className="relative"
             style={{
-              filter: 'drop-shadow(0 0 24px rgba(245, 158, 11, 0.55))',
+              filter: 'drop-shadow(0 0 14px rgba(245, 158, 11, 0.32))',
             }}
           >
             <g
@@ -423,7 +419,7 @@ export function ThemeTransitionOverlay({
         <div
           key={isDark ? `moon-${animSeq}` : 'moon-idle'}
           className={`absolute inset-0 flex items-center justify-center transition-all duration-[1000ms] ease-[cubic-bezier(0.22,1,0.36,1)] celestial-no-motion ${
-            isDark ? 'opacity-95 translate-y-0 scale-100' : 'opacity-0 translate-y-40 scale-50'
+            isDark ? 'opacity-55 translate-y-0 scale-100' : 'opacity-0 translate-y-40 scale-50'
           }`}
           style={{
             animation:
@@ -433,14 +429,14 @@ export function ThemeTransitionOverlay({
           }}
         >
           <div
-            className="absolute inset-0 rounded-full blur-2xl"
+            className="absolute inset-0 rounded-full blur-xl"
             style={{
               background: lunar.isFullMoon
-                ? 'radial-gradient(circle, rgba(254, 240, 138, 0.45), transparent 72%)'
-                : 'radial-gradient(circle, rgba(253, 224, 71, 0.25), transparent 72%)',
+                ? 'radial-gradient(circle, rgba(254, 240, 138, 0.24), transparent 72%)'
+                : 'radial-gradient(circle, rgba(253, 224, 71, 0.15), transparent 72%)',
             }}
           />
-          <MoonPhaseSvg phase={lunar.phase} size={102} />
+          <MoonPhaseSvg phase={lunar.phase} size={72} />
         </div>
       </div>
     </div>

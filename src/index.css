@@ -14,6 +14,31 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+html:not(.dark) {
+  color-scheme: light;
+}
+html.dark select {
+  background-color: #0f172a !important;
+  color: #f8fafc !important;
+}
+html.dark select option,
+html.dark select optgroup {
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+html:not(.dark) select {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+html:not(.dark) select option,
+html:not(.dark) select optgroup {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
 @media (max-width: 1023px) {
   html.mobile-auth-locked,
   body.mobile-auth-locked {
