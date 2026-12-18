@@ -3945,11 +3945,14 @@ export default function App() {
     ? 'bg-[#0B1120] text-slate-100'
     : 'bg-[#F4F7FB] text-slate-900';
   const bgCard = darkMode
-    ? 'bg-[#111827]/92 backdrop-blur-md border-slate-700/80 text-slate-100 shadow-[0_8px_24px_-8px_rgba(2,6,23,0.45),0_1px_0_0_rgba(148,163,184,0.08)_inset]'
-    : 'bg-white/86 backdrop-blur-md border-slate-200/85 text-slate-900 shadow-[0_8px_24px_-8px_rgba(15,23,42,0.07)]';
+    ? 'bg-[#111827]/90 backdrop-blur-md border-slate-700/80 text-slate-100 shadow-[0_8px_24px_-8px_rgba(2,6,23,0.45),0_1px_0_0_rgba(148,163,184,0.08)_inset]'
+    : 'bg-white/85 backdrop-blur-md border-slate-200/85 text-slate-900 shadow-[0_8px_24px_-8px_rgba(15,23,42,0.07)]';
+  const bgModal = darkMode
+    ? 'bg-[#111827] border-slate-700 text-slate-100 shadow-2xl'
+    : 'bg-white border-slate-200 text-slate-900 shadow-2xl';
   const bgSubtle = darkMode
     ? 'bg-slate-900/90 border-slate-700/80 text-slate-100'
-    : 'bg-slate-50/88 border-slate-200/85 text-slate-800';
+    : 'bg-slate-100/90 border-slate-200/85 text-slate-800';
   const textMuted = darkMode ? 'text-slate-300/85' : 'text-slate-500';
   const inputCls = darkMode
     ? 'bg-[#0F172A] border-slate-600/85 text-slate-100 placeholder-slate-400 focus:border-blue-400 focus:ring-2 focus:ring-blue-500/30'
@@ -4013,8 +4016,8 @@ export default function App() {
               : 'overflow-hidden'
           } ${
             darkMode
-              ? 'bg-[#111827]/92 border-slate-700/80'
-              : 'bg-white/88 border-slate-200/90 shadow-[0_10px_28px_-12px_rgba(37,99,235,0.10)]'
+              ? 'bg-[#111827]/90 border-slate-700/80'
+              : 'bg-white/90 border-slate-200/90 shadow-[0_10px_28px_-12px_rgba(37,99,235,0.10)]'
           }`}
         >
           <div className="p-5 sm:p-7">
@@ -4539,7 +4542,7 @@ export default function App() {
             desktopSidebarOpen ? 'folding-drawer-open' : 'folding-drawer-closed'
           } ${
             darkMode
-              ? 'bg-[#0F172A]/94 border-slate-800/85 text-slate-100'
+              ? 'bg-[#0F172A]/95 border-slate-800/85 text-slate-100'
               : 'bg-white/90 border-slate-200/85 text-slate-900'
           }`}
         >
@@ -4673,7 +4676,7 @@ export default function App() {
         {/* Desktop Sticky Workspace Topbar (>= 1024px ONLY) */}
         <header
           className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-md px-8 items-center justify-between gap-4 transition-colors duration-500 ${
-            darkMode ? 'bg-[#0B1120]/90 border-slate-800/85' : 'bg-white/86 border-slate-200/85'
+            darkMode ? 'bg-[#0B1120]/90 border-slate-800/85' : 'bg-white/85 border-slate-200/85'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -4757,7 +4760,7 @@ export default function App() {
         <header
           style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
           className={`lg:hidden fixed top-0 inset-x-0 z-40 border-b backdrop-blur-md transition-colors duration-500 ${
-            darkMode ? 'bg-[#0B1120]/92 border-slate-800/85' : 'bg-white/88 border-slate-200/85'
+            darkMode ? 'bg-[#0B1120]/90 border-slate-800/85' : 'bg-white/90 border-slate-200/85'
           }`}
         >
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2 relative">
@@ -6770,6 +6773,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
             onOpenOwnerQrModal={() => setShowOwnerQrModal(true)}
             darkMode={darkMode}
             bgCard={bgCard}
+            bgModal={bgModal}
             bgSubtle={bgSubtle}
             textMuted={textMuted}
             inputCls={inputCls}
@@ -6801,6 +6805,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
             }}
             darkMode={darkMode}
             bgCard={bgCard}
+            bgModal={bgModal}
             bgSubtle={bgSubtle}
             textMuted={textMuted}
             inputCls={inputCls}
@@ -8166,7 +8171,7 @@ slipApiProvider === p.id ? pillActive : textMuted
             mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'
           } ${
             darkMode
-              ? 'bg-[#0F172A]/94 border-slate-800/85 text-slate-100'
+              ? 'bg-[#0F172A]/95 border-slate-800/85 text-slate-100'
               : 'bg-white/90 border-slate-200/85 text-slate-900'
           }`}
         >
@@ -8291,7 +8296,7 @@ slipApiProvider === p.id ? pillActive : textMuted
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+            className={`w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgModal}`}
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-semibold">บันทึกหนี้</h3>
@@ -8579,7 +8584,7 @@ slipApiProvider === p.id ? pillActive : textMuted
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+            className={`w-full sm:max-w-md rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgModal}`}
           >
             <div className="flex items-center justify-between mb-4">
               <div className="min-w-0">
@@ -8753,7 +8758,7 @@ slipApiProvider === p.id ? pillActive : textMuted
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+            className={`w-full max-w-sm rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgModal}`}
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-semibold truncate">{editingPerson.name}</h3>
@@ -8933,7 +8938,7 @@ slipApiProvider === p.id ? pillActive : textMuted
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-md max-h-[88vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+            className={`w-full sm:max-w-md max-h-[88vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgModal}`}
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-semibold">รายละเอียดรายการ</h3>
@@ -9102,7 +9107,7 @@ slipApiProvider === p.id ? pillActive : textMuted
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl anim-modal ${bgCard}`}
+            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl anim-modal ${bgModal}`}
           >
             <h3 className="text-base font-semibold">ยืนยันการลบรายการ</h3>
             <p className={`text-xs mt-1.5 leading-relaxed ${textMuted}`}>
@@ -9139,7 +9144,7 @@ slipApiProvider === p.id ? pillActive : textMuted
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl anim-modal ${bgCard}`}
+            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl anim-modal ${bgModal}`}
           >
             <div className="flex items-center gap-2.5 mb-2">
               <div
@@ -9191,7 +9196,7 @@ slipApiProvider === p.id ? pillActive : textMuted
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+            className={`w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgModal}`}
           >
             <div className="flex items-center justify-between gap-3 mb-4">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -9469,7 +9474,7 @@ slipApiProvider === p.id ? pillActive : textMuted
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-2xl max-h-[88vh] flex flex-col rounded-t-[28px] sm:rounded-[28px] border shadow-2xl anim-modal overflow-hidden ${bgCard}`}
+            className={`w-full sm:max-w-2xl max-h-[88vh] flex flex-col rounded-t-[28px] sm:rounded-[28px] border shadow-2xl anim-modal overflow-hidden ${bgModal}`}
           >
             {/* Picker Header */}
             <div className="p-5 pb-3.5 border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between gap-3 shrink-0">
@@ -9696,7 +9701,7 @@ slipApiProvider === p.id ? pillActive : textMuted
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-sm max-h-[90dvh] flex flex-col rounded-[24px] border p-4 sm:p-5 shadow-2xl anim-modal gap-3 overflow-hidden ${bgCard}`}
+              className={`w-full max-w-sm max-h-[90dvh] flex flex-col rounded-[24px] border p-4 sm:p-5 shadow-2xl anim-modal gap-3 overflow-hidden ${bgModal}`}
             >
               <div className="flex items-center justify-between gap-2 shrink-0">
                 <div className="min-w-0">
@@ -9784,7 +9789,7 @@ slipApiProvider === p.id ? pillActive : textMuted
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl anim-modal ${bgCard}`}
+            className={`w-full max-w-sm rounded-[26px] border p-5 shadow-2xl anim-modal ${bgModal}`}
           >
             <h3 className="text-base font-semibold">ยืนยันการล้างข้อมูลทั้งหมด</h3>
             <p className={`text-xs mt-1.5 leading-relaxed ${textMuted}`}>

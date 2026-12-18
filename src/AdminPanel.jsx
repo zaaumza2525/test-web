@@ -36,6 +36,7 @@ export default function AdminPanel({
   onManageUserLedger,
   darkMode,
   bgCard,
+  bgModal,
   bgSubtle,
   textMuted,
   inputCls,
@@ -48,6 +49,11 @@ export default function AdminPanel({
   payableText,
   getStorageKeyForOwner,
 }) {
+  const modalSurface =
+    bgModal ||
+    (darkMode
+      ? 'bg-[#111827] border-slate-700 text-slate-100 shadow-2xl'
+      : 'bg-white border-slate-200 text-slate-900 shadow-2xl');
   const [adminUsers, setAdminUsers] = useState([]);
   const [ledgersByUserId, setLedgersByUserId] = useState({});
   const [storageMode, setStorageMode] = useState('loading'); // 'supabase' | 'blob' | 'local' | 'loading'
@@ -739,7 +745,7 @@ export default function AdminPanel({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-md rounded-t-[24px] sm:rounded-[24px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+            className={`w-full sm:max-w-md rounded-t-[24px] sm:rounded-[24px] border p-5 sm:p-6 shadow-2xl anim-modal ${modalSurface}`}
           >
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -884,7 +890,7 @@ export default function AdminPanel({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-sm rounded-[24px] border p-5 shadow-2xl anim-modal space-y-4 ${bgCard}`}
+            className={`w-full max-w-sm rounded-[24px] border p-5 shadow-2xl anim-modal space-y-4 ${modalSurface}`}
           >
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">

@@ -29,7 +29,7 @@ import {
   exportMemberReceiptPdf,
   generateMemberReceiptPng,
 } from './barSplitExport';
-import { validateBankSlipImage } from './slipValidator';
+import { validateBankSlipImage, validatePaymentQrImage } from './slipValidator';
 import BankLogo from './BankLogo';
 
 export const BAR_CATEGORIES = [
@@ -445,6 +445,7 @@ export default function BarSplitTab({
   lang = 'th',
   darkMode,
   bgCard,
+  bgModal,
   bgSubtle,
   textMuted,
   inputCls,
@@ -455,6 +456,11 @@ export default function BarSplitTab({
   getTodayDate,
   showToastMessage,
 }) {
+  const modalSurface =
+    bgModal ||
+    (darkMode
+      ? 'bg-[#111827] border-slate-700 text-slate-100 shadow-2xl'
+      : 'bg-white border-slate-200 text-slate-900 shadow-2xl');
   const [selectedGroupId, setSelectedGroupId] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState({
@@ -485,6 +491,7 @@ export default function BarSplitTab({
   const [isSavingQrCard, setIsSavingQrCard] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isValidatingSlips, setIsValidatingSlips] = useState(false);
+  const [isValidatingPayerQr, setIsValidatingPayerQr] = useState(false);
   const [cardSponsorPick, setCardSponsorPick] = useState({});
   const [receiptMemberData, setReceiptMemberData] = useState(null);
   const [isExportingMemberReceipt, setIsExportingMemberReceipt] = useState(false);
@@ -549,6 +556,35 @@ export default function BarSplitTab({
       cancelled = true;
     };
   }, [selectedGroup?.id]);
+
+  // Non-destructive verification & auto-name extraction for existing/legacy Payer QR images
+  useEffect(() => {
+    if (!selectedGroup || !selectedGroup.payerQrImage || selectedGroup.payerQrVerified) {
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      const res = await validatePaymentQrImage(selectedGroup.payerQrImage);
+      if (cancelled || !res.valid) return;
+      setBarSplits((prev) =>
+        prev.map((g) => {
+          if (g.id !== selectedGroup.id) return g;
+          const currentName = String(g.payerName || '').trim();
+          const shouldAutoName =
+            Boolean(res.recipientName) && (!currentName || currentName === ownerName);
+          return {
+            ...g,
+            payerQrVerified: true,
+            payerProxyId: res.proxyId || g.payerProxyId || '',
+            ...(shouldAutoName ? { payerName: res.recipientName } : {}),
+          };
+        })
+      );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedGroup?.id, selectedGroup?.payerQrImage, selectedGroup?.payerQrVerified]);
 
   const isOverlayOpen = Boolean(qrViewerData || viewingSlipImg || receiptMemberData);
   useEffect(() => {
@@ -1113,12 +1149,42 @@ export default function BarSplitTab({
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
+    setIsValidatingPayerQr(true);
     try {
-      const dataUrl = await compressImageToDataUrl(file, 900, 0.85);
-      updateGroup(selectedGroup.id, { payerQrImage: dataUrl });
-      showToastMessage('อัปโหลด QR Code คนออกเงินก่อนเรียบร้อยแล้ว', 'success');
+      const dataUrl = await compressImageToDataUrl(file, 1100, 0.9);
+      const check = await validatePaymentQrImage(dataUrl);
+      if (!check.valid) {
+        showToastMessage(check.reason, 'error');
+        return;
+      }
+      const patch = {
+        payerQrImage: dataUrl,
+        payerQrVerified: true,
+        payerProxyId: check.proxyId || '',
+      };
+      if (check.recipientName) {
+        patch.payerName = check.recipientName;
+      }
+      updateGroup(selectedGroup.id, patch);
+      if (check.recipientName) {
+        showToastMessage(
+          lang === 'en'
+            ? `PromptPay QR verified · Payer updated to "${check.recipientName}"`
+            : `ตรวจสอบ QR รับเงินถูกต้อง · แก้ชื่อคนออกเงินก่อนเป็น "${check.recipientName}" แล้ว`,
+          'success'
+        );
+      } else {
+        showToastMessage(
+          lang === 'en'
+            ? 'PromptPay QR verified (please double check payer name)'
+            : 'ตรวจสอบ QR รับเงิน PromptPay ถูกต้องแล้ว (กรุณาตรวจชื่อคนออกเงินก่อน)',
+          'success'
+        );
+      }
     } catch {
-      showToastMessage('อัปโหลด QR Code ไม่สำเร็จ', 'error');
+      showToastMessage('ตรวจสอบหรืออัปโหลด QR Code ไม่สำเร็จ กรุณาลองใหม่', 'error');
+    } finally {
+      setIsValidatingPayerQr(false);
     }
   };
 
@@ -1312,12 +1378,12 @@ export default function BarSplitTab({
                     type="button"
                     disabled={isExportingPdf}
                     onClick={() => handleExportPdf(selectedGroup)}
-                    className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgCard}`}
+                    className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${btnPrimary}`}
                   >
                     {isExportingPdf ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <FileText className="w-3.5 h-3.5 text-rose-500" />
+                      <FileText className="w-3.5 h-3.5" />
                     )}
                     <span>
                       {isExportingPdf
@@ -1328,24 +1394,6 @@ export default function BarSplitTab({
                         ? 'Receipt PDF'
                         : 'สรุปเป็น PDF'}
                     </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setQrViewerData({
-                        group: selectedGroup,
-                        drinks: (selectedGroup.items || []).map((it) => ({
-                          id: it.id,
-                          label: it.label,
-                          qty: getItemQty(it),
-                          share: getItemTotal(it),
-                        })),
-                      })
-                    }
-                    className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
-                  >
-                    <QrCode className="w-4 h-4" />
-                    <span>{lang === 'en' ? 'Payer QR' : 'QR คนออกเงินก่อน'}</span>
                   </button>
                 </div>
               </div>
@@ -1449,8 +1497,8 @@ export default function BarSplitTab({
                   <div
                     className={`rounded-2xl border p-4 backdrop-blur-md transition-colors ${
                       darkMode
-                        ? 'bg-[#0F172A]/92 text-white border-slate-700/80'
-                        : 'bg-gradient-to-br from-emerald-50/90 via-white/88 to-sky-50/90 text-slate-900 border-emerald-200/85 shadow-sm'
+                        ? 'bg-[#0F172A]/90 text-white border-slate-700/80'
+                        : 'bg-gradient-to-br from-emerald-50/90 via-white/90 to-sky-50/90 text-slate-900 border-emerald-200/85 shadow-sm'
                     }`}
                   >
                     {hasMembers ? (
@@ -2464,13 +2512,25 @@ export default function BarSplitTab({
 
                   {/* Payer QR Code Config */}
                   <section className={`rounded-[22px] border p-5 space-y-3 ${bgCard}`}>
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <h3 className="text-sm font-semibold flex items-center gap-1.5">
                         <QrCode className="w-4 h-4" />
                         <span>
                           {lang === 'en' ? 'Payer Receiving QR' : 'QR Code คนออกค่าเหล้าก่อน'}
                         </span>
                       </h3>
+                      {selectedGroup.payerQrImage && selectedGroup.payerQrVerified && (
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${
+                            darkMode
+                              ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          }`}
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>{lang === 'en' ? 'Verified PromptPay' : 'ตรวจ QR พร้อมเพย์แล้ว'}</span>
+                        </span>
+                      )}
                       <input
                         ref={payerQrUploadRef}
                         type="file"
@@ -2482,7 +2542,7 @@ export default function BarSplitTab({
 
                     <div>
                       <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        {lang === 'en' ? 'Paid First By' : 'ชื่อคนออกเงินก่อน'}
+                        {lang === 'en' ? 'Paid First By (auto-filled from QR)' : 'ชื่อคนออกเงินก่อน (อ่านอัตโนมัติจาก QR หรือแก้เอง)'}
                       </label>
                       <input
                         type="text"
@@ -2538,10 +2598,20 @@ export default function BarSplitTab({
                           </button>
                           <button
                             type="button"
+                            disabled={isValidatingPayerQr}
                             onClick={() => payerQrUploadRef.current?.click()}
-                            className={`min-h-[38px] rounded-xl border text-xs font-semibold cursor-pointer ${bgSubtle}`}
+                            className={`min-h-[38px] rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
                           >
-                            เปลี่ยนรูป QR
+                            {isValidatingPayerQr && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                            <span>
+                              {isValidatingPayerQr
+                                ? lang === 'en'
+                                  ? 'Scanning QR...'
+                                  : 'กำลังตรวจ & อ่านชื่อ...'
+                                : lang === 'en'
+                                ? 'Change QR'
+                                : 'เปลี่ยนรูป QR'}
+                            </span>
                           </button>
                         </div>
                       </div>
@@ -2549,11 +2619,24 @@ export default function BarSplitTab({
                       <div className="space-y-2">
                         <button
                           type="button"
+                          disabled={isValidatingPayerQr}
                           onClick={() => payerQrUploadRef.current?.click()}
-                          className={`w-full min-h-[40px] rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                          className={`w-full min-h-[40px] rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
                         >
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>อัปโหลด QR คนออกเงินก่อน</span>
+                          {isValidatingPayerQr ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Upload className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {isValidatingPayerQr
+                              ? lang === 'en'
+                                ? 'Checking QR & reading account name...'
+                                : 'กำลังตรวจสอบ QR และอ่านชื่อบัญชี...'
+                              : lang === 'en'
+                              ? 'Upload Payer PromptPay QR'
+                              : 'อัปโหลด QR คนออกเงินก่อน'}
+                          </span>
                         </button>
                         {ownerQrImage && (
                           <button
@@ -2743,7 +2826,7 @@ export default function BarSplitTab({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] border p-5 sm:p-6 shadow-2xl anim-modal ${bgCard}`}
+              className={`w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] border p-5 sm:p-6 shadow-2xl anim-modal ${modalSurface}`}
             >
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-base font-semibold">สร้างวงหารร้านเหล้า</h3>
@@ -2772,17 +2855,17 @@ export default function BarSplitTab({
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="min-w-0 overflow-hidden">
                     <label className={`block text-xs font-medium mb-1 ${textMuted}`}>วันที่</label>
                     <input
                       type="date"
                       value={createForm.date}
                       onChange={(e) => setCreateForm((p) => ({ ...p, date: e.target.value }))}
-                      className={`w-full px-3 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                      className={`block w-full min-w-0 max-w-full box-border appearance-none px-3 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0 overflow-hidden">
                     <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
                       จำนวนคนหาร
                     </label>
@@ -2869,7 +2952,7 @@ export default function BarSplitTab({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-sm max-h-[92dvh] flex flex-col rounded-[24px] border p-4 sm:p-5 shadow-2xl anim-modal text-center gap-3 overflow-hidden ${bgCard}`}
+              className={`w-full max-w-sm max-h-[92dvh] flex flex-col rounded-[24px] border p-4 sm:p-5 shadow-2xl anim-modal text-center gap-3 overflow-hidden ${modalSurface}`}
             >
               <div className="flex items-center justify-between shrink-0">
                 <div className="text-left min-w-0">
@@ -3079,7 +3162,7 @@ export default function BarSplitTab({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-sm max-h-[90dvh] flex flex-col rounded-[26px] border p-5 shadow-2xl space-y-4 overflow-y-auto ${bgCard}`}
+              className={`w-full max-w-sm max-h-[90dvh] flex flex-col rounded-[26px] border p-5 shadow-2xl space-y-4 overflow-y-auto ${modalSurface}`}
             >
               {(() => {
                 const { group: rGroup, member: rMember } = receiptMemberData;
