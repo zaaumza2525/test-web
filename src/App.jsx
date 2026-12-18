@@ -2490,7 +2490,7 @@ export default function App() {
         sentMessage:
           json.delivery === 'email'
             ? `ส่งรหัสยืนยัน 6 หลักไปยัง ${cleanEmail} แล้ว กรุณาตรวจสอบกล่องจดหมาย (และโฟลเดอร์สแปม)`
-            : json.message || 'ระบบยังไม่ได้ตั้งค่าเซิร์ฟเวอร์ส่งอีเมล (RESEND_API_KEY) จึงแสดงรหัสยืนยันด้านล่างเพื่อให้รีเซ็ตได้ทันที',
+            : json.message || 'ระบบยังไม่ได้ตั้งค่าอีเมลผู้ส่ง (GMAIL_USER / GMAIL_APP_PASSWORD) จึงแสดงรหัสยืนยันด้านล่างเพื่อให้รีเซ็ตได้ทันที',
         fallbackCode: json.delivery === 'fallback' ? String(json.resetCode || resetCode) : '',
         isSending: false,
       }));
