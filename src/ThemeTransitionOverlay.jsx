@@ -230,152 +230,222 @@ export function MoonPhaseSvg({ phase = 0.5, size = 84 }) {
 }
 
 const CELESTIAL_STYLES = `
-  @keyframes celestialVeilFade {
-    0% { opacity: 0; }
-    16% { opacity: 1; }
-    72% { opacity: 1; }
-    100% { opacity: 0; }
+  @keyframes bgSunRise {
+    0% { opacity: 0; transform: translate3d(-18px, 160px, 0) scale(0.64); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
   }
-  @keyframes sunRiseArc {
-    0% { opacity: 0; transform: translateY(150px) scale(0.68); }
-    24% { opacity: 1; transform: translateY(10px) scale(1.04); }
-    68% { opacity: 1; transform: translateY(-22px) scale(1.06); }
-    100% { opacity: 0; transform: translateY(-56px) scale(0.95); }
-  }
-  @keyframes moonRiseArc {
-    0% { opacity: 0; transform: translateY(150px) scale(0.7); }
-    26% { opacity: 1; transform: translateY(10px) scale(1.03); }
-    72% { opacity: 1; transform: translateY(-20px) scale(1.05); }
-    100% { opacity: 0; transform: translateY(-54px) scale(0.96); }
+  @keyframes bgMoonRise {
+    0% { opacity: 0; transform: translate3d(-18px, 160px, 0) scale(0.64); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
   }
   @keyframes sunRaysSpin {
     from { transform: rotate(0deg); }
-    to { transform: rotate(90deg); }
+    to { transform: rotate(360deg); }
   }
   @keyframes twinkleStar {
     0%, 100% { opacity: 0.25; transform: scale(0.85); }
-    50% { opacity: 1; transform: scale(1.25); }
+    50% { opacity: 0.95; transform: scale(1.2); }
+  }
+  @keyframes cloudDriftSlow {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    50% { transform: translate3d(18px, 0, 0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .celestial-no-motion {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 `;
 
-export function ThemeTransitionOverlay({ transition, lang = 'th' }) {
-  if (!transition || typeof document === 'undefined') return null;
+const NIGHT_STARS = [
+  { top: '7%', left: '10%', size: 2.5, delay: '0s', dur: '2.6s' },
+  { top: '12%', left: '22%', size: 3.5, delay: '0.4s', dur: '3.1s' },
+  { top: '6%', left: '34%', size: 2, delay: '1.1s', dur: '2.4s' },
+  { top: '15%', left: '46%', size: 3, delay: '0.7s', dur: '2.9s' },
+  { top: '9%', left: '58%', size: 2.5, delay: '1.6s', dur: '3.3s' },
+  { top: '18%', left: '68%', size: 3.5, delay: '0.2s', dur: '2.5s' },
+  { top: '8%', left: '76%', size: 2, delay: '0.9s', dur: '3.0s' },
+  { top: '24%', left: '14%', size: 3, delay: '1.4s', dur: '2.8s' },
+  { top: '29%', left: '30%', size: 2, delay: '0.5s', dur: '3.4s' },
+  { top: '26%', left: '52%', size: 2.5, delay: '1.8s', dur: '2.7s' },
+  { top: '33%', left: '84%', size: 3, delay: '0.3s', dur: '2.6s' },
+  { top: '39%', left: '8%', size: 2.5, delay: '1.2s', dur: '3.2s' },
+  { top: '42%', left: '74%', size: 2, delay: '0.8s', dur: '2.9s' },
+  { top: '48%', left: '92%', size: 3, delay: '1.5s', dur: '2.5s' },
+  { top: '54%', left: '19%', size: 2, delay: '0.6s', dur: '3.1s' },
+  { top: '60%', left: '88%', size: 2.5, delay: '1.0s', dur: '2.8s' },
+];
 
-  const isToDark = Boolean(transition.toDark);
-  const lunar = getLunarPhaseInfo(transition.date ? new Date(transition.date) : new Date());
+export function ThemeTransitionOverlay({
+  darkMode = false,
+  date = null,
+  animSeq = 0,
+  transition = null,
+}) {
+  const isDark = transition ? Boolean(transition.toDark) : Boolean(darkMode);
+  const effectiveDate = date
+    ? new Date(date)
+    : transition?.date
+    ? new Date(transition.date)
+    : new Date();
+  const lunar = getLunarPhaseInfo(effectiveDate);
 
-  return createPortal(
+  return (
     <div
-      key={transition.id}
+      data-celestial-bg="true"
+      data-celestial-mode={isDark ? 'dark' : 'light'}
       aria-hidden="true"
-      className="fixed inset-0 z-[95] pointer-events-none flex flex-col items-center justify-center overflow-hidden"
-      style={{
-        animation: `celestialVeilFade ${isToDark ? '1100ms' : '980ms'} ease-in-out forwards`,
-        background: isToDark
-          ? 'radial-gradient(circle at 50% 42%, rgba(30, 41, 82, 0.72), rgba(2, 6, 23, 0.82))'
-          : 'radial-gradient(circle at 50% 42%, rgba(254, 243, 199, 0.72), rgba(251, 191, 36, 0.28))',
-      }}
+      className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
     >
       <style>{CELESTIAL_STYLES}</style>
 
-      {/* Twinkling stars on Moonrise */}
-      {isToDark && (
-        <div className="absolute inset-0 overflow-hidden">
-          {[
-            { top: '16%', left: '18%', size: 4, delay: '0ms' },
-            { top: '22%', left: '76%', size: 5, delay: '120ms' },
-            { top: '32%', left: '28%', size: 3, delay: '220ms' },
-            { top: '19%', left: '54%', size: 4, delay: '80ms' },
-            { top: '37%', left: '82%', size: 3.5, delay: '280ms' },
-            { top: '44%', left: '14%', size: 4.5, delay: '160ms' },
-            { top: '26%', left: '66%', size: 3, delay: '320ms' },
-            { top: '14%', left: '38%', size: 3.5, delay: '190ms' },
-          ].map((s, i) => (
-            <span
-              key={i}
-              className="absolute rounded-full bg-amber-100"
-              style={{
-                top: s.top,
-                left: s.left,
-                width: `${s.size}px`,
-                height: `${s.size}px`,
-                boxShadow: '0 0 8px rgba(254, 249, 195, 0.9)',
-                animation: `twinkleStar 650ms ease-in-out ${s.delay} infinite`,
-              }}
-            />
-          ))}
-        </div>
-      )}
-
-      {/* Horizon Glow & Rising Sun / Moon */}
+      {/* Daytime Sky Atmosphere */}
       <div
-        className="relative flex flex-col items-center gap-3"
+        className={`absolute inset-0 transition-opacity duration-700 ease-out celestial-no-motion ${
+          isDark ? 'opacity-0' : 'opacity-100'
+        }`}
         style={{
-          animation: `${isToDark ? 'moonRiseArc 1060ms' : 'sunRiseArc 940ms'} cubic-bezier(0.22, 1, 0.36, 1) forwards`,
+          background:
+            'radial-gradient(circle at 86% 12%, rgba(253, 224, 71, 0.28) 0%, rgba(251, 191, 36, 0.12) 22%, rgba(186, 230, 253, 0.24) 50%, rgba(244, 247, 251, 0) 78%)',
         }}
       >
-        {isToDark ? (
-          <MoonPhaseSvg phase={lunar.phase} size={94} />
-        ) : (
-          <div className="relative flex items-center justify-center">
-            <svg
-              width="98"
-              height="98"
-              viewBox="0 0 100 100"
+        <div
+          className="absolute top-[11%] right-[18%] w-40 h-11 rounded-full bg-white/55 blur-xl celestial-no-motion"
+          style={{ animation: 'cloudDriftSlow 18s ease-in-out infinite' }}
+        />
+        <div
+          className="hidden sm:block absolute top-[20%] left-[12%] w-52 h-12 rounded-full bg-sky-100/50 blur-xl celestial-no-motion"
+          style={{ animation: 'cloudDriftSlow 24s ease-in-out 2s infinite reverse' }}
+        />
+        <div
+          className="absolute bottom-[14%] left-[6%] w-64 h-16 rounded-full bg-amber-100/35 blur-2xl celestial-no-motion"
+          style={{ animation: 'cloudDriftSlow 22s ease-in-out 4s infinite' }}
+        />
+      </div>
+
+      {/* Nighttime Sky Atmosphere & Twinkling Stars */}
+      <div
+        className={`absolute inset-0 transition-opacity duration-700 ease-out celestial-no-motion ${
+          isDark ? 'opacity-100' : 'opacity-0'
+        }`}
+        style={{
+          background: lunar.isFullMoon
+            ? 'radial-gradient(circle at 86% 12%, rgba(254, 240, 138, 0.18) 0%, rgba(56, 78, 148, 0.36) 28%, rgba(15, 23, 42, 0) 76%)'
+            : 'radial-gradient(circle at 86% 12%, rgba(79, 107, 196, 0.28) 0%, rgba(30, 41, 82, 0.24) 32%, rgba(11, 17, 32, 0) 76%)',
+        }}
+      >
+        {NIGHT_STARS.map((s, i) => (
+          <span
+            key={i}
+            className="absolute rounded-full bg-amber-100/90 celestial-no-motion"
+            style={{
+              top: s.top,
+              left: s.left,
+              width: `${s.size}px`,
+              height: `${s.size}px`,
+              boxShadow: '0 0 8px rgba(254, 249, 195, 0.85)',
+              animation: `twinkleStar ${s.dur} ease-in-out ${s.delay} infinite`,
+            }}
+          />
+        ))}
+      </div>
+
+      {/* Background Horizon Glow */}
+      <div
+        className="absolute -bottom-24 inset-x-0 h-56 transition-opacity duration-700 celestial-no-motion"
+        style={{
+          background: isDark
+            ? 'radial-gradient(ellipse at 50% 100%, rgba(59, 130, 246, 0.12), transparent 72%)'
+            : 'radial-gradient(ellipse at 50% 100%, rgba(251, 191, 36, 0.18), transparent 72%)',
+        }}
+      />
+
+      {/* Celestial Anchor: Upper-Right Sky (Rising Sun on Light Mode / Rising Lunar-Phase Moon on Dark Mode) */}
+      <div className="absolute top-[64px] right-[5%] sm:top-[76px] sm:right-[7%] lg:top-[82px] lg:right-[6%] w-28 h-28 sm:w-32 sm:h-32 flex items-center justify-center">
+        {/* Sun (rises smoothly when Light mode activates) */}
+        <div
+          key={!isDark ? `sun-${animSeq}` : 'sun-idle'}
+          className={`absolute inset-0 flex items-center justify-center transition-all duration-[950ms] ease-[cubic-bezier(0.22,1,0.36,1)] celestial-no-motion ${
+            isDark ? 'opacity-0 translate-y-40 scale-50' : 'opacity-95 translate-y-0 scale-100'
+          }`}
+          style={{
+            animation:
+              !isDark && animSeq > 0
+                ? 'bgSunRise 950ms cubic-bezier(0.22, 1, 0.36, 1) both'
+                : undefined,
+          }}
+        >
+          <div
+            className="absolute inset-0 rounded-full blur-2xl"
+            style={{ background: 'radial-gradient(circle, rgba(253, 224, 71, 0.55), transparent 70%)' }}
+          />
+          <svg
+            width="108"
+            height="108"
+            viewBox="0 0 100 100"
+            className="relative"
+            style={{
+              filter: 'drop-shadow(0 0 24px rgba(245, 158, 11, 0.55))',
+            }}
+          >
+            <g
+              className="celestial-no-motion"
               style={{
-                filter: 'drop-shadow(0 0 24px rgba(245, 158, 11, 0.78))',
+                transformOrigin: '50px 50px',
+                animation: 'sunRaysSpin 28s linear infinite',
               }}
             >
-              <g
-                style={{
-                  transformOrigin: '50px 50px',
-                  animation: 'sunRaysSpin 1400ms linear forwards',
-                }}
-              >
-                {Array.from({ length: 12 }).map((_, idx) => {
-                  const angle = (idx * 360) / 12;
-                  return (
-                    <line
-                      key={idx}
-                      x1="50"
-                      y1="8"
-                      x2="50"
-                      y2="18"
-                      stroke="#F59E0B"
-                      strokeWidth="3.5"
-                      strokeLinecap="round"
-                      transform={`rotate(${angle} 50 50)`}
-                    />
-                  );
-                })}
-              </g>
-              <circle cx="50" cy="50" r="26" fill="#FBBF24" />
-              <circle cx="50" cy="50" r="21" fill="#FEF08A" opacity="0.65" />
-            </svg>
-          </div>
-        )}
+              {Array.from({ length: 12 }).map((_, idx) => {
+                const angle = (idx * 360) / 12;
+                return (
+                  <line
+                    key={idx}
+                    x1="50"
+                    y1="7"
+                    x2="50"
+                    y2="17"
+                    stroke="#F59E0B"
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                    opacity="0.85"
+                    transform={`rotate(${angle} 50 50)`}
+                  />
+                );
+              })}
+            </g>
+            <circle cx="50" cy="50" r="25" fill="#FBBF24" />
+            <circle cx="50" cy="50" r="20" fill="#FEF08A" opacity="0.7" />
+          </svg>
+        </div>
 
+        {/* Moon matching today's astronomical phase (rises smoothly when Dark mode activates) */}
         <div
-          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-lg border backdrop-blur-md ${
-            isToDark
-              ? 'bg-slate-900/85 border-amber-300/30 text-amber-100'
-              : 'bg-white/90 border-amber-300 text-amber-900'
+          key={isDark ? `moon-${animSeq}` : 'moon-idle'}
+          className={`absolute inset-0 flex items-center justify-center transition-all duration-[1000ms] ease-[cubic-bezier(0.22,1,0.36,1)] celestial-no-motion ${
+            isDark ? 'opacity-95 translate-y-0 scale-100' : 'opacity-0 translate-y-40 scale-50'
           }`}
+          style={{
+            animation:
+              isDark && animSeq > 0
+                ? 'bgMoonRise 1000ms cubic-bezier(0.22, 1, 0.36, 1) both'
+                : undefined,
+          }}
         >
-          {isToDark
-            ? lang === 'en'
-              ? `Dark Mode · ${lunar.nameEn} (${lunar.illumination}%)`
-              : lunar.isFullMoon
-              ? 'โหมดมืด · คืนพระจันทร์เต็มดวง'
-              : `โหมดมืด · ${lunar.nameTh} (${lunar.illumination}%)`
-            : lang === 'en'
-            ? 'Light Mode · Sunrise'
-            : 'โหมดสว่าง · พระอาทิตย์ขึ้น'}
+          <div
+            className="absolute inset-0 rounded-full blur-2xl"
+            style={{
+              background: lunar.isFullMoon
+                ? 'radial-gradient(circle, rgba(254, 240, 138, 0.45), transparent 72%)'
+                : 'radial-gradient(circle, rgba(253, 224, 71, 0.25), transparent 72%)',
+            }}
+          />
+          <MoonPhaseSvg phase={lunar.phase} size={102} />
         </div>
       </div>
-    </div>,
-    document.body
+    </div>
   );
 }
 
+export const CelestialBackground = ThemeTransitionOverlay;
 export default ThemeTransitionOverlay;

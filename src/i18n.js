@@ -117,8 +117,8 @@ export const TRANSLATIONS = {
     theme_mode_dark: 'โหมดมืด',
     theme_mode_sunset: 'อัตโนมัติ (พระอาทิตย์ตก)',
     theme_system_desc: 'เปลี่ยนสว่าง/มืดตามการตั้งค่าโทรศัพท์หรือคอมพิวเตอร์อัตโนมัติ',
-    theme_light_desc: 'ใช้ธีมสว่างสบายตาตลอดเวลา (แสดงอนิเมชันพระอาทิตย์ขึ้นเมื่อเปลี่ยน)',
-    theme_dark_desc: 'ใช้ธีมมืดถนอมสายตา (แสดงอนิเมชันพระจันทร์ตามข้างขึ้นข้างแรมจริงของวันนี้)',
+    theme_light_desc: 'ใช้ธีมสว่างสบายตาตลอดเวลา (อนิเมชันพระอาทิตย์ขึ้นบนท้องฟ้าพื้นหลัง)',
+    theme_dark_desc: 'ใช้ธีมมืดถนอมสายตา (อนิเมชันพระจันทร์ตามข้างขึ้นข้างแรมจริงของวันนี้บนพื้นหลัง)',
     theme_sunset_desc: 'เปลี่ยนสว่าง/มืดอัตโนมัติตามเวลาพระอาทิตย์ขึ้น-ตกในประเทศไทย ({sunrise} - {sunset})',
 
     settings_festival_title: 'ธีมเทศกาลปฏิทินไทย',
@@ -225,8 +225,8 @@ export const TRANSLATIONS = {
     theme_mode_dark: 'Dark Mode',
     theme_mode_sunset: 'Auto (Sunset)',
     theme_system_desc: 'Automatically follows your phone or computer dark/light mode',
-    theme_light_desc: 'Always use Light mode (plays sunrise animation on switch)',
-    theme_dark_desc: 'Always use Dark mode (plays real moon-phase animation on switch)',
+    theme_light_desc: 'Always use Light mode (animated rising sun in the background sky)',
+    theme_dark_desc: 'Always use Dark mode (animated real moon-phase in the background sky)',
     theme_sunset_desc: 'Auto switches with Thailand sunrise & sunset ({sunrise} - {sunset})',
 
     settings_festival_title: 'Thai Festival Themes',

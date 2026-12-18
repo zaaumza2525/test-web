@@ -912,17 +912,8 @@ export default function App() {
     return systemPrefersDark;
   }, [themeMode, sunTimes.isNight, systemPrefersDark]);
 
-  const [themeTransition, setThemeTransition] = useState(null);
+  const [celestialAnimSeq, setCelestialAnimSeq] = useState(0);
   const prevDarkModeRef = useRef(darkMode);
-  const themeAnimTimerRef = useRef(null);
-
-  const triggerCelestialTransition = (toDark) => {
-    if (themeAnimTimerRef.current) clearTimeout(themeAnimTimerRef.current);
-    setThemeTransition({ id: Date.now() + Math.random(), toDark: Boolean(toDark), date: Date.now() });
-    themeAnimTimerRef.current = setTimeout(() => {
-      setThemeTransition(null);
-    }, 1150);
-  };
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -930,15 +921,9 @@ export default function App() {
     }
     if (prevDarkModeRef.current !== darkMode) {
       prevDarkModeRef.current = darkMode;
-      triggerCelestialTransition(darkMode);
+      setCelestialAnimSeq((s) => s + 1);
     }
   }, [darkMode]);
-
-  useEffect(() => {
-    return () => {
-      if (themeAnimTimerRef.current) clearTimeout(themeAnimTimerRef.current);
-    };
-  }, []);
 
   const selectThemeMode = (nextMode) => {
     try {
@@ -955,7 +940,7 @@ export default function App() {
         ? sunTimes.isNight
         : systemPrefersDark;
     if (resolvedNextDark === darkMode && (nextMode === 'light' || nextMode === 'dark')) {
-      triggerCelestialTransition(resolvedNextDark);
+      setCelestialAnimSeq((s) => s + 1);
     }
     setThemeMode(nextMode);
   };
@@ -4044,8 +4029,8 @@ export default function App() {
     ? 'bg-[#0B1120] text-slate-100'
     : 'bg-[#F4F7FB] text-slate-900';
   const bgCard = darkMode
-    ? 'bg-[#111827] border-slate-800/90 text-slate-100 shadow-[0_1px_0_0_rgba(148,163,184,0.06)_inset]'
-    : 'bg-white border-slate-200/90 text-slate-900 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)]';
+    ? 'bg-[#111827]/88 backdrop-blur-md border-slate-800/90 text-slate-100 shadow-[0_1px_0_0_rgba(148,163,184,0.06)_inset]'
+    : 'bg-white/90 backdrop-blur-md border-slate-200/90 text-slate-900 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)]';
   const bgSubtle = darkMode
     ? 'bg-slate-900/90 border-slate-800/90 text-slate-200'
     : 'bg-slate-50/90 border-slate-200/80 text-slate-700';
@@ -4098,24 +4083,24 @@ export default function App() {
   if (!isUnlocked) {
     return (
       <div
-        className={`fixed inset-0 h-[100dvh] overflow-hidden overscroll-none lg:static lg:h-auto lg:min-h-screen lg:overflow-auto flex flex-col items-center justify-center p-4 sm:p-6 transition-colors duration-200 ${bgPage}`}
+        className={`fixed isolate inset-0 h-[100dvh] overflow-hidden overscroll-none lg:static lg:h-auto lg:min-h-screen lg:overflow-auto flex flex-col items-center justify-center p-4 sm:p-6 transition-colors duration-700 ${bgPage}`}
         style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
       >
         <style>{MOTION_STYLES}</style>
         <style>{FESTIVAL_DECOR_STYLES}</style>
         <FestivalParticles themeId={activeFestivalTheme.id} enabled={festivalParticlesEnabled} />
-        <ThemeTransitionOverlay transition={themeTransition} lang={lang} />
+        <ThemeTransitionOverlay darkMode={darkMode} date={sunNow} animSeq={celestialAnimSeq} />
 
         <div
           data-auth-scrollable={authView !== 'login' ? 'true' : undefined}
-          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 ${
+          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 backdrop-blur-md transition-colors duration-500 ${
             authView !== 'login'
               ? 'max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain lg:max-h-none lg:overflow-visible'
               : 'overflow-hidden'
           } ${
             darkMode
-              ? 'bg-[#111827] border-slate-800'
-              : 'bg-white border-slate-200'
+              ? 'bg-[#111827]/90 border-slate-800/90'
+              : 'bg-white/90 border-slate-200/90'
           }`}
         >
           <div className="p-5 sm:p-7">
@@ -4616,13 +4601,13 @@ export default function App() {
   // ==========================
   return (
     <div
-      className={`min-h-screen pb-8 lg:pb-10 transition-colors duration-200 ${bgPage}`}
+      className={`relative isolate min-h-screen pb-8 lg:pb-10 transition-colors duration-700 ${bgPage}`}
       style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
     >
       <style>{MOTION_STYLES}</style>
       <style>{FESTIVAL_DECOR_STYLES}</style>
       <FestivalParticles themeId={activeFestivalTheme.id} enabled={festivalParticlesEnabled} />
-      <ThemeTransitionOverlay transition={themeTransition} lang={lang} />
+      <ThemeTransitionOverlay darkMode={darkMode} date={sunNow} animSeq={celestialAnimSeq} />
 
       {/* Toast Notification */}
       {toast && (
@@ -4652,12 +4637,12 @@ export default function App() {
         <aside
           aria-label="แถบนำทางเดสก์ท็อป"
           aria-hidden={!desktopSidebarOpen}
-          className={`h-full w-[264px] flex flex-col border-r folding-drawer pointer-events-auto relative ${
+          className={`h-full w-[264px] flex flex-col border-r folding-drawer pointer-events-auto relative backdrop-blur-xl transition-colors duration-500 ${
             desktopSidebarOpen ? 'folding-drawer-open' : 'folding-drawer-closed'
           } ${
             darkMode
-              ? 'bg-[#0F172A] border-slate-800/90 text-slate-100'
-              : 'bg-white border-slate-200/90 text-slate-900'
+              ? 'bg-[#0F172A]/92 border-slate-800/90 text-slate-100'
+              : 'bg-white/92 border-slate-200/90 text-slate-900'
           }`}
         >
           {/* Subtle Hinge Shadow Strip along right edge */}
@@ -4788,14 +4773,14 @@ export default function App() {
       {/* CONTENT COLUMN (Offset for Sidebar on lg) */}
       {/* ========================================= */}
       <div
-        className={`min-h-screen flex flex-col folding-content-shift ${
+        className={`relative z-[5] min-h-screen flex flex-col folding-content-shift ${
           desktopSidebarOpen ? 'lg:pl-[264px]' : 'lg:pl-0'
         }`}
       >
         {/* Desktop Sticky Workspace Topbar (>= 1024px ONLY) */}
         <header
-          className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-xl px-8 items-center justify-between gap-4 transition-colors duration-200 ${
-            darkMode ? 'bg-[#0B1120]/90 border-slate-800/80' : 'bg-[#F4F7FB]/90 border-slate-200/80'
+          className={`hidden lg:flex sticky top-0 z-20 h-16 border-b backdrop-blur-xl px-8 items-center justify-between gap-4 transition-colors duration-500 ${
+            darkMode ? 'bg-[#0B1120]/82 border-slate-800/80' : 'bg-[#F4F7FB]/82 border-slate-200/80'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -4886,8 +4871,8 @@ export default function App() {
         {/* Mobile Fixed Top Toolbar (< 1024px ONLY — compact so owner name is always readable) */}
         <header
           style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
-          className={`lg:hidden fixed top-0 inset-x-0 z-40 border-b backdrop-blur-xl transition-colors duration-200 ${
-            darkMode ? 'bg-[#0B1120]/95 border-slate-800/90' : 'bg-[#F4F7FB]/95 border-slate-200/90'
+          className={`lg:hidden fixed top-0 inset-x-0 z-40 border-b backdrop-blur-xl transition-colors duration-500 ${
+            darkMode ? 'bg-[#0B1120]/85 border-slate-800/90' : 'bg-[#F4F7FB]/85 border-slate-200/90'
           }`}
         >
           <div className="max-w-5xl mx-auto px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2 relative">
@@ -8143,8 +8128,8 @@ slipApiProvider === p.id ? pillActive : textMuted
                           </p>
                           <p className={`text-[10px] ${textMuted}`}>
                             {lang === 'en'
-                              ? 'Switching modes triggers a sunrise or live moon-phase rise animation'
-                              : 'สลับโหมดมืด/สว่างจะเล่นอนิเมชันพระอาทิตย์ขึ้น หรือพระจันทร์ตามดวงจริงวันนี้'}
+                              ? 'Switching modes animates a sunrise or real lunar-phase moonrise in the background sky'
+                              : 'สลับโหมดมืด/สว่างจะเล่นอนิเมชันพระอาทิตย์ขึ้น หรือพระจันทร์ตามดวงจริงวันนี้บนพื้นหลัง'}
                           </p>
                         </div>
                       </div>
