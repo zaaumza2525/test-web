@@ -22,6 +22,9 @@ import {
   FileText,
   Loader2,
   Gift,
+  Banknote,
+  AlertCircle,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   generatePaymentQrCardPng,
@@ -29,7 +32,11 @@ import {
   exportMemberReceiptPdf,
   generateMemberReceiptPng,
 } from './barSplitExport';
-import { validateBankSlipImage, validatePaymentQrImage } from './slipValidator';
+import {
+  validateBankSlipImage,
+  validatePaymentQrImage,
+  extractSlipDetailsViaOcr,
+} from './slipValidator';
 import BankLogo from './BankLogo';
 
 export const BAR_CATEGORIES = [
@@ -356,9 +363,24 @@ function getGroupCalculations(group) {
     }
   });
 
+  const advanceByName = {};
+  (Array.isArray(group.advancePayments) ? group.advancePayments : []).forEach((b) => {
+    const key = String(b?.payerName || '').trim().toLowerCase();
+    const amt = Number(b?.amount) || 0;
+    if (!key || amt <= 0) return;
+    advanceByName[key] = (advanceByName[key] || 0) + amt;
+  });
+
   members.forEach((m) => {
     const entry = perMemberMap[m.id];
-    entry.total = entry.payableOwnTotal + entry.treatingTotal;
+    const grossTotal = entry.payableOwnTotal + entry.treatingTotal;
+    const advPaid = advanceByName[String(m.name || '').trim().toLowerCase()] || 0;
+    const advDeducted = Math.min(grossTotal, advPaid);
+    entry.grossTotal = grossTotal;
+    entry.advancePaid = advPaid;
+    entry.advanceDeducted = advDeducted;
+    entry.total = Math.max(0, grossTotal - advPaid);
+    entry.refundDue = Math.max(0, advPaid - grossTotal);
     entry.isFullyTreated =
       Boolean(entry.treatedById) ||
       (entry.drinks.length > 0 && entry.payableOwnTotal === 0 && entry.treatingTotal === 0);
@@ -418,6 +440,16 @@ function getGroupCalculations(group) {
   const unpaidTotal =
     members.length > 0 ? unpaidMembers.reduce((sum, m) => sum + m.total, 0) : total;
 
+  const slipsTotal = (Array.isArray(group.slips) ? group.slips : []).reduce(
+    (sum, s) => sum + (Number(s?.amount) || 0),
+    0
+  );
+  const cashTotal = (Array.isArray(group.cashPayments) ? group.cashPayments : []).reduce(
+    (sum, c) => sum + (Number(c?.amount) || 0),
+    0
+  );
+  const proofTotal = slipsTotal + cashTotal;
+
   return {
     byCat,
     activeCategoryBreakdown,
@@ -433,6 +465,9 @@ function getGroupCalculations(group) {
     paidCount,
     paidTotal,
     unpaidTotal,
+    slipsTotal,
+    cashTotal,
+    proofTotal,
   };
 }
 
@@ -492,6 +527,12 @@ export default function BarSplitTab({
     note: '',
   });
 
+  // Cash payments inside Section 2 (จ่ายเงินสดรวมกับสลิปเพื่อเทียบยอดรวมทั้งโต๊ะ)
+  const [cashForm, setCashForm] = useState({
+    amount: '',
+    note: '',
+  });
+
   // QR Viewer ({ group, amountOverride?, memberLabel?, drinks?, memberId?, memberObj? }) & Slip Lightbox
   const [qrViewerData, setQrViewerData] = useState(null);
   const [viewingSlipImg, setViewingSlipImg] = useState(null);
@@ -510,6 +551,64 @@ export default function BarSplitTab({
     () => barSplits.find((g) => g.id === selectedGroupId) || null,
     [barSplits, selectedGroupId]
   );
+
+  const handleAddCashPayment = (e) => {
+    e.preventDefault();
+    if (!selectedGroup) return;
+    const amt = parseFloat(String(cashForm.amount || '').replace(/,/g, ''));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      showToastMessage(
+        lang === 'en' ? 'Please enter cash amount greater than 0' : 'กรุณาระบุยอดเงินสดมากกว่า 0',
+        'error'
+      );
+      return;
+    }
+    const nextCash = {
+      id: `cash-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      amount: amt,
+      note: cashForm.note.trim(),
+      createdAt: Date.now(),
+    };
+    updateGroup(selectedGroup.id, (g) => ({
+      ...g,
+      cashPayments: [...(Array.isArray(g.cashPayments) ? g.cashPayments : []), nextCash],
+    }));
+    setCashForm({ amount: '', note: '' });
+    showToastMessage(
+      lang === 'en'
+        ? `Added cash payment ฿${formatMoney(amt)}`
+        : `เพิ่มยอดจ่ายเงินสด ฿${formatMoney(amt)} แล้ว`,
+      'success'
+    );
+  };
+
+  const handleRemoveCashPayment = (cashId) => {
+    if (!selectedGroup) return;
+    updateGroup(selectedGroup.id, (g) => ({
+      ...g,
+      cashPayments: (Array.isArray(g.cashPayments) ? g.cashPayments : []).filter(
+        (c) => c.id !== cashId
+      ),
+    }));
+  };
+
+  const handleUpdateSlipAmount = (slipId, rawVal) => {
+    if (!selectedGroup) return;
+    const cleaned = String(rawVal ?? '').replace(/,/g, '').trim();
+    const num = cleaned === '' ? 0 : parseFloat(cleaned);
+    updateGroup(selectedGroup.id, (g) => ({
+      ...g,
+      slips: (g.slips || []).map((s) =>
+        s.id === slipId
+          ? {
+              ...s,
+              amount: Number.isFinite(num) && num >= 0 ? num : 0,
+              amountChecked: true,
+            }
+          : s
+      ),
+    }));
+  };
 
   const handleAddAdvancePayment = (e) => {
     e.preventDefault();
@@ -558,29 +657,48 @@ export default function BarSplitTab({
     }));
   };
 
-  // Auto-check legacy unverified slips when opening a group and remove any non-bank images
+  // Auto-check legacy unverified slips (and scan missing amounts via OCR) when opening a group
   useEffect(() => {
     if (!selectedGroup) return undefined;
     const slips = Array.isArray(selectedGroup.slips) ? selectedGroup.slips : [];
-    const unverified = slips.filter((s) => s && s.bankVerified !== true);
-    if (unverified.length === 0) return undefined;
+    const needsCheck = slips.filter((s) => s && (s.bankVerified !== true || s.amountChecked !== true));
+    if (needsCheck.length === 0) return undefined;
 
     let cancelled = false;
     (async () => {
       const checkedMap = {};
       let removedCount = 0;
-      for (const s of unverified) {
-        const res = await validateBankSlipImage(s.image);
-        if (res.valid) {
+      for (const s of needsCheck) {
+        if (s.bankVerified !== true) {
+          const res = await validateBankSlipImage(s.image);
+          if (res.valid) {
+            let detectedAmt = parseFloat(res.parsed?.amount) || 0;
+            if (!(detectedAmt > 0)) {
+              const ocr = await extractSlipDetailsViaOcr(s.image);
+              detectedAmt = parseFloat(ocr?.amount) || 0;
+            }
+            checkedMap[s.id] = {
+              bankVerified: true,
+              bankCode: res.parsed?.bankCode || '',
+              bankName: res.parsed?.bankName || '',
+              qrRef: res.parsed?.refId || '',
+              amount: detectedAmt,
+              amountChecked: true,
+            };
+          } else {
+            checkedMap[s.id] = { remove: true };
+            removedCount += 1;
+          }
+        } else if (s.amountChecked !== true) {
+          let detectedAmt = Number(s.amount) || 0;
+          if (!(detectedAmt > 0)) {
+            const ocr = await extractSlipDetailsViaOcr(s.image);
+            detectedAmt = parseFloat(ocr?.amount) || 0;
+          }
           checkedMap[s.id] = {
-            bankVerified: true,
-            bankCode: res.parsed?.bankCode || '',
-            bankName: res.parsed?.bankName || '',
-            qrRef: res.parsed?.refId || '',
+            amount: detectedAmt,
+            amountChecked: true,
           };
-        } else {
-          checkedMap[s.id] = { remove: true };
-          removedCount += 1;
         }
       }
       if (cancelled) return;
@@ -1150,9 +1268,14 @@ export default function BarSplitTab({
       let rejectedCount = 0;
 
       for (const f of files) {
-        const compressedImg = await compressImageToDataUrl(f, 1100, 0.8);
+        const compressedImg = await compressImageToDataUrl(f, 1100, 0.82);
         const check = await validateBankSlipImage(compressedImg);
         if (check.valid) {
+          let detectedAmt = parseFloat(check.parsed?.amount) || 0;
+          if (!(detectedAmt > 0)) {
+            const ocr = await extractSlipDetailsViaOcr(compressedImg);
+            detectedAmt = parseFloat(ocr?.amount) || 0;
+          }
           validSlips.push({
             id: `slip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
             name: f.name,
@@ -1160,6 +1283,8 @@ export default function BarSplitTab({
             bankCode: check.parsed?.bankCode || '',
             bankName: check.parsed?.bankName || '',
             qrRef: check.parsed?.refId || '',
+            amount: detectedAmt,
+            amountChecked: true,
             bankVerified: true,
             createdAt: Date.now(),
           });
@@ -1175,14 +1300,17 @@ export default function BarSplitTab({
         }));
       }
 
+      const detectedSum = validSlips.reduce((s, sl) => s + (Number(sl.amount) || 0), 0);
+      const sumNote = detectedSum > 0 ? ` (อ่านยอดได้ ฿${formatMoney(detectedSum)})` : '';
+
       if (validSlips.length > 0 && rejectedCount > 0) {
         showToastMessage(
-          `เพิ่มสลิปธนาคาร ${validSlips.length} รูปแล้ว และปฏิเสธรูปที่ไม่ใช่สลิปธนาคาร ${rejectedCount} รูป`,
+          `เพิ่มสลิปธนาคาร ${validSlips.length} รูปแล้ว${sumNote} และปฏิเสธรูปที่ไม่ใช่สลิปธนาคาร ${rejectedCount} รูป`,
           'neutral'
         );
       } else if (validSlips.length > 0) {
         showToastMessage(
-          `ตรวจสอบและเพิ่มสลิปธนาคาร ${validSlips.length} รูปลงในกลุ่มแล้ว`,
+          `ตรวจสอบและเพิ่มสลิปธนาคาร ${validSlips.length} รูปแล้ว${sumNote}`,
           'success'
         );
       } else {
@@ -1271,7 +1399,15 @@ export default function BarSplitTab({
             m.treatingList && m.treatingList.length > 0
               ? ` + เลี้ยง ${m.treatingList.map((tr) => tr.memberName).join(', ')}`
               : '';
-          lines.push(`• ${m.name}: ฿${formatMoney(m.total)} (${drinkText}${treatText})`);
+          const advText =
+            m.advanceDeducted > 0
+              ? ` − หักจ่ายก่อน ฿${formatMoney(m.advanceDeducted)}`
+              : '';
+          const refundText =
+            m.refundDue > 0 ? ` · รอรับโอนคืน ฿${formatMoney(m.refundDue)}` : '';
+          lines.push(
+            `• ${m.name}: ฿${formatMoney(m.total)} (${drinkText}${treatText}${advText}${refundText})`
+          );
         });
       }
       if (t.treatedMembers.length > 0) {
@@ -1666,11 +1802,330 @@ export default function BarSplitTab({
                 )}
               </section>
 
-              {/* Two-Column Workspace: Left = Add Items + List, Right = Slips + Payer QR */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                {/* Left: Add Expense Item & Itemized List */}
-                <section className={`lg:col-span-7 rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
-                  <h3 className="text-sm font-semibold">แยกรายการค่าใช้จ่าย</h3>
+              {/* 2. สลิปทั้งหมด + จ่ายเงินสด + ตรวจยอดรวมเทียบราคารวมทั้งโต๊ะ */}
+              {(() => {
+                const slipsList = Array.isArray(selectedGroup.slips) ? selectedGroup.slips : [];
+                const cashList = Array.isArray(selectedGroup.cashPayments)
+                  ? selectedGroup.cashPayments
+                  : [];
+                const missingPriceCount = slipsList.filter((s) => !(Number(s?.amount) > 0)).length;
+                const diff = calc.proofTotal - calc.total;
+                const isMatched =
+                  calc.total > 0 && calc.proofTotal > 0 && Math.abs(diff) < 0.01;
+                const isShort = calc.total > 0 && diff < -0.01;
+                const isOver = calc.total > 0 && diff > 0.01;
+
+                return (
+                  <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h3 className="text-sm font-semibold flex items-center gap-1.5">
+                        <Receipt className="w-4 h-4" />
+                        <span>
+                          {lang === 'en'
+                            ? `All Slips & Cash (${slipsList.length} slips)`
+                            : `สลิปทั้งหมด (${slipsList.length} ใบ)`}
+                        </span>
+                      </h3>
+                      <button
+                        type="button"
+                        disabled={isValidatingSlips}
+                        onClick={() => slipUploadRef.current?.click()}
+                        className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
+                      >
+                        {isValidatingSlips ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {isValidatingSlips
+                            ? lang === 'en'
+                              ? 'Checking slip & amount...'
+                              : 'กำลังตรวจสลิป & อ่านราคา...'
+                            : lang === 'en'
+                            ? 'Add Slips'
+                            : 'เพิ่มสลิปธนาคาร'}
+                        </span>
+                      </button>
+                      <input
+                        ref={slipUploadRef}
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleUploadSlips}
+                        className="hidden"
+                      />
+                    </div>
+
+                    {/* Reconciliation Banner: Slips + Cash vs Grand Total */}
+                    <div
+                      className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                        isMatched
+                          ? darkMode
+                            ? 'bg-emerald-500/10 border-emerald-500/35'
+                            : 'bg-emerald-50/80 border-emerald-200'
+                          : isShort
+                          ? darkMode
+                            ? 'bg-rose-500/10 border-rose-500/35'
+                            : 'bg-rose-50/80 border-rose-200'
+                          : isOver
+                          ? darkMode
+                            ? 'bg-amber-500/10 border-amber-500/35'
+                            : 'bg-amber-50/80 border-amber-200'
+                          : bgSubtle
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold">
+                          {isMatched ? (
+                            <>
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              <span className="text-emerald-700 dark:text-emerald-300">
+                                {lang === 'en'
+                                  ? 'Slips + Cash match Grand Total ✓'
+                                  : 'ยอดสลิป + เงินสด ตรงกับราคารวมแล้ว ✓'}
+                              </span>
+                            </>
+                          ) : isShort ? (
+                            <>
+                              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                              <span className="text-rose-700 dark:text-rose-300">
+                                {lang === 'en'
+                                  ? `Short by ฿${formatMoney(Math.abs(diff))} vs Grand Total`
+                                  : `ยอดรวมสลิป+เงินสด ยังขาดอีก ฿${formatMoney(Math.abs(diff))}`}
+                              </span>
+                            </>
+                          ) : isOver ? (
+                            <>
+                              <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                              <span className="text-amber-700 dark:text-amber-300">
+                                {lang === 'en'
+                                  ? `Over Grand Total by ฿${formatMoney(diff)}`
+                                  : `ยอดรวมสลิป+เงินสด เกินราคารวม ฿${formatMoney(diff)}`}
+                              </span>
+                            </>
+                          ) : (
+                            <span className={textMuted}>
+                              {lang === 'en'
+                                ? 'Upload slips or add cash to verify against Grand Total'
+                                : 'อัปโหลดสลิปหรือใส่ยอดเงินสดเพื่อตรวจสอบให้ตรงกับราคารวมทั้งโต๊ะ'}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-xs font-bold tabular-nums">
+                          ฿{formatMoney(calc.proofTotal)} / ฿{formatMoney(calc.total)}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-[11px]">
+                        <div className={`rounded-xl border px-2.5 py-1.5 ${bgCard}`}>
+                          <p className={textMuted}>{lang === 'en' ? 'Slips' : 'ยอดสลิป'}</p>
+                          <p className="font-bold tabular-nums">฿{formatMoney(calc.slipsTotal)}</p>
+                        </div>
+                        <div className={`rounded-xl border px-2.5 py-1.5 ${bgCard}`}>
+                          <p className={textMuted}>{lang === 'en' ? 'Cash' : 'จ่ายเงินสด'}</p>
+                          <p className="font-bold tabular-nums">฿{formatMoney(calc.cashTotal)}</p>
+                        </div>
+                        <div className={`rounded-xl border px-2.5 py-1.5 ${bgCard}`}>
+                          <p className={textMuted}>{lang === 'en' ? 'Table Total' : 'ราคารวมโต๊ะ'}</p>
+                          <p className="font-bold tabular-nums">฿{formatMoney(calc.total)}</p>
+                        </div>
+                      </div>
+
+                      {missingPriceCount > 0 && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                          {lang === 'en'
+                            ? `${missingPriceCount} slip(s) could not auto-read amount — please enter amount under the slip`
+                            : `มีสลิป ${missingPriceCount} ใบที่ระบบอ่านราคาไม่ชัดเจน กรุณากรอกยอดเงินใต้รูปสลิปได้เลย`}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Bank Slips Grid with Auto-Read / Editable Price */}
+                    {slipsList.length === 0 ? (
+                      <button
+                        type="button"
+                        disabled={isValidatingSlips}
+                        onClick={() => slipUploadRef.current?.click()}
+                        className={`w-full rounded-xl border-2 border-dashed p-5 text-center cursor-pointer transition-colors disabled:opacity-60 ${
+                          darkMode
+                            ? 'border-slate-700 hover:border-slate-500 bg-slate-900/40'
+                            : 'border-slate-300 hover:border-slate-500 bg-slate-50/70'
+                        }`}
+                      >
+                        {isValidatingSlips ? (
+                          <Loader2 className="w-5 h-5 mx-auto mb-2 animate-spin text-blue-500" />
+                        ) : (
+                          <Upload className={`w-5 h-5 mx-auto mb-2 ${textMuted}`} />
+                        )}
+                        <p className="text-xs font-semibold">
+                          {isValidatingSlips
+                            ? lang === 'en'
+                              ? 'Checking Thai bank QR slips & reading amounts...'
+                              : 'กำลังตรวจสอบ QR สลิปธนาคารและอ่านยอดเงิน...'
+                            : lang === 'en'
+                            ? 'Tap to upload bank transfer slips'
+                            : 'แตะเพื่ออัปโหลดสลิปธนาคาร'}
+                        </p>
+                        <p className={`text-[11px] mt-0.5 ${textMuted}`}>
+                          {lang === 'en'
+                            ? 'Thai bank transfer slips with e-Slip QR only (auto-reads amount)'
+                            : 'รองรับเฉพาะสลิปธนาคารที่มี QR เท่านั้น (ระบบอ่านราคาและรวมยอดให้อัตโนมัติ)'}
+                        </p>
+                      </button>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                        {slipsList.map((slip) => (
+                          <div
+                            key={slip.id}
+                            className={`rounded-xl overflow-hidden border flex flex-col ${bgSubtle}`}
+                          >
+                            <div className="relative aspect-[3/4] bg-slate-100 dark:bg-slate-900">
+                              <img
+                                src={slip.image}
+                                alt={slip.name || 'สลิป'}
+                                onClick={() => setViewingSlipImg(slip.image)}
+                                className="w-full h-full object-cover cursor-pointer"
+                              />
+                              {slip.bankName && (
+                                <div className="absolute bottom-1 left-1 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[9px] font-semibold max-w-[85%]">
+                                  <BankLogo bankName={slip.bankName} size="xs" />
+                                  <span className="truncate">
+                                    {slip.bankName.replace(/.*?\(([^)]+)\).*/, '$1')}
+                                  </span>
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateGroup(selectedGroup.id, (g) => ({
+                                    ...g,
+                                    slips: (g.slips || []).filter((s) => s.id !== slip.id),
+                                  }))
+                                }
+                                className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                                aria-label="ลบรูปสลิป"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                            <div className="p-2 flex items-center gap-1">
+                              <span className={`text-[11px] font-semibold shrink-0 ${textMuted}`}>
+                                ฿
+                              </span>
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                step="0.01"
+                                min="0"
+                                value={slip.amount > 0 ? slip.amount : ''}
+                                onKeyDown={preventEnterSubmit}
+                                onChange={(e) => handleUpdateSlipAmount(slip.id, e.target.value)}
+                                placeholder={lang === 'en' ? 'Amount' : 'กรอกยอด'}
+                                className={`w-full px-2 py-1 rounded-lg border text-xs font-bold tabular-nums outline-none ${inputCls}`}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Cash Payment Section (จ่ายเงินสด) */}
+                    <div className={`rounded-2xl border p-3.5 space-y-2.5 ${bgSubtle}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold flex items-center gap-1.5">
+                          <Banknote className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          <span>{lang === 'en' ? 'Cash Payment' : 'จ่ายเงินสด'}</span>
+                        </span>
+                        {calc.cashTotal > 0 && (
+                          <span className="text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                            รวมเงินสด ฿{formatMoney(calc.cashTotal)}
+                          </span>
+                        )}
+                      </div>
+
+                      <form
+                        onSubmit={handleAddCashPayment}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+                      >
+                        <div className="sm:col-span-4">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.01"
+                            min="0"
+                            value={cashForm.amount}
+                            onKeyDown={preventEnterSubmit}
+                            onChange={(e) =>
+                              setCashForm((p) => ({ ...p, amount: e.target.value }))
+                            }
+                            placeholder={lang === 'en' ? 'Cash amount (฿)' : 'ยอดจ่ายเงินสด (฿)'}
+                            className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold tabular-nums outline-none ${inputCls}`}
+                          />
+                        </div>
+                        <div className="sm:col-span-5">
+                          <input
+                            type="text"
+                            value={cashForm.note}
+                            onKeyDown={preventEnterSubmit}
+                            onChange={(e) => setCashForm((p) => ({ ...p, note: e.target.value }))}
+                            placeholder={
+                              lang === 'en'
+                                ? 'Note (e.g. paid cash at bar)'
+                                : 'หมายเหตุ (เช่น จ่ายสดหน้าโต๊ะ)'
+                            }
+                            className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <button
+                            type="submit"
+                            className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${btnPrimary}`}
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{lang === 'en' ? 'Add Cash' : 'เพิ่มเงินสด'}</span>
+                          </button>
+                        </div>
+                      </form>
+
+                      {cashList.length > 0 && (
+                        <div className="space-y-1.5">
+                          {cashList.map((c) => (
+                            <div
+                              key={c.id}
+                              className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${bgCard}`}
+                            >
+                              <div className="min-w-0 flex items-center gap-1.5">
+                                <Banknote className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span className="font-medium truncate">
+                                  {c.note || (lang === 'en' ? 'Cash' : 'จ่ายเงินสด')}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                  ฿{formatMoney(c.amount)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCashPayment(c.id)}
+                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgSubtle}`}
+                                  title={lang === 'en' ? 'Remove cash entry' : 'ลบยอดเงินสดนี้'}
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })()}
+
+              {/* 3. แยกรายการค่าใช้จ่าย */}
+              <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
+                <h3 className="text-sm font-semibold">แยกรายการค่าใช้จ่าย</h3>
 
                   <form onSubmit={handleAddItem} className="space-y-3">
                     <div className="flex flex-wrap gap-1.5">
@@ -1986,279 +2441,7 @@ export default function BarSplitTab({
                   )}
                 </section>
 
-                {/* Right: Slips Dropzone + Payer QR Section */}
-                <div className="lg:col-span-5 space-y-4">
-                  {/* Multi-Slip Upload */}
-                  <section className={`rounded-[22px] border p-5 space-y-3 ${bgCard}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold flex items-center gap-1.5">
-                        <Receipt className="w-4 h-4" />
-                        <span>
-                          {lang === 'en'
-                            ? `Bank Slips (${(selectedGroup.slips || []).length})`
-                            : `สลิป / บิลทั้งหมด (${(selectedGroup.slips || []).length})`}
-                        </span>
-                      </h3>
-                      <button
-                        type="button"
-                        disabled={isValidatingSlips}
-                        onClick={() => slipUploadRef.current?.click()}
-                        className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
-                      >
-                        {isValidatingSlips ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
-                        ) : (
-                          <Upload className="w-3.5 h-3.5" />
-                        )}
-                        <span>
-                          {isValidatingSlips
-                            ? lang === 'en'
-                              ? 'Verifying...'
-                              : 'กำลังตรวจสลิป...'
-                            : lang === 'en'
-                            ? 'Add Slips'
-                            : 'เพิ่มสลิปธนาคาร'}
-                        </span>
-                      </button>
-                      <input
-                        ref={slipUploadRef}
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={handleUploadSlips}
-                        className="hidden"
-                      />
-                    </div>
-
-                    {(selectedGroup.slips || []).length === 0 ? (
-                      <button
-                        type="button"
-                        disabled={isValidatingSlips}
-                        onClick={() => slipUploadRef.current?.click()}
-                        className={`w-full rounded-xl border-2 border-dashed p-6 text-center cursor-pointer transition-colors disabled:opacity-60 ${
-                          darkMode
-                            ? 'border-slate-700 hover:border-slate-500 bg-slate-900/40'
-                            : 'border-slate-300 hover:border-slate-500 bg-slate-50/70'
-                        }`}
-                      >
-                        {isValidatingSlips ? (
-                          <Loader2 className="w-5 h-5 mx-auto mb-2 animate-spin text-blue-500" />
-                        ) : (
-                          <Upload className={`w-5 h-5 mx-auto mb-2 ${textMuted}`} />
-                        )}
-                        <p className="text-xs font-semibold">
-                          {isValidatingSlips
-                            ? lang === 'en'
-                              ? 'Checking Thai bank QR slips...'
-                              : 'กำลังตรวจสอบ QR สลิปธนาคาร...'
-                            : lang === 'en'
-                            ? 'Tap to upload bank transfer slips'
-                            : 'แตะเพื่ออัปโหลดสลิปธนาคาร'}
-                        </p>
-                        <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                          {lang === 'en'
-                            ? 'Thai bank transfer slips with e-Slip QR only (other images rejected)'
-                            : 'รองรับเฉพาะสลิปธนาคารที่มี QR เท่านั้น (รูปที่ไม่เกี่ยวข้องจะไม่ถูกบันทึก)'}
-                        </p>
-                      </button>
-                    ) : (
-                      <div className="grid grid-cols-3 gap-2">
-                        {(selectedGroup.slips || []).map((slip) => (
-                          <div
-                            key={slip.id}
-                            className="relative group rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 aspect-[3/4] bg-slate-100 dark:bg-slate-900"
-                          >
-                            <img
-                              src={slip.image}
-                              alt={slip.name || 'สลิป'}
-                              onClick={() => setViewingSlipImg(slip.image)}
-                              className="w-full h-full object-cover cursor-pointer"
-                            />
-                            {slip.bankName && (
-                              <div className="absolute bottom-1 left-1 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[9px] font-semibold max-w-[85%]">
-                                <BankLogo bankName={slip.bankName} size="xs" />
-                                <span className="truncate">{slip.bankName.replace(/.*?\(([^)]+)\).*/, '$1')}</span>
-                              </div>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateGroup(selectedGroup.id, (g) => ({
-                                  ...g,
-                                  slips: (g.slips || []).filter((s) => s.id !== slip.id),
-                                }))
-                              }
-                              className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
-                              aria-label="ลบรูปสลิป"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-
-                  {/* Payer QR Code Config */}
-                  <section className={`rounded-[22px] border p-5 space-y-3 ${bgCard}`}>
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <h3 className="text-sm font-semibold flex items-center gap-1.5">
-                        <QrCode className="w-4 h-4" />
-                        <span>
-                          {lang === 'en' ? 'Payer Receiving QR' : 'QR Code คนออกค่าเหล้าก่อน'}
-                        </span>
-                      </h3>
-                      {selectedGroup.payerQrImage && selectedGroup.payerQrVerified && (
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${
-                            darkMode
-                              ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                              : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                          }`}
-                        >
-                          <Check className="w-3 h-3" />
-                          <span>{lang === 'en' ? 'Verified PromptPay' : 'ตรวจ QR พร้อมเพย์แล้ว'}</span>
-                        </span>
-                      )}
-                      <input
-                        ref={payerQrUploadRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handleUploadPayerQr}
-                        className="hidden"
-                      />
-                    </div>
-
-                    <div>
-                      <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
-                        {lang === 'en' ? 'Paid First By (auto-filled from QR)' : 'ชื่อคนออกเงินก่อน (อ่านอัตโนมัติจาก QR หรือแก้เอง)'}
-                      </label>
-                      <input
-                        type="text"
-                        value={selectedGroup.payerName || ''}
-                        onKeyDown={preventEnterSubmit}
-                        onChange={(e) =>
-                          updateGroup(selectedGroup.id, { payerName: e.target.value })
-                        }
-                        placeholder={lang === 'en' ? 'Recipient name' : 'ชื่อคนรับโอน'}
-                        className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
-                      />
-                    </div>
-
-                    {selectedGroup.payerQrImage ? (
-                      <div className="space-y-2.5">
-                        <div
-                          onClick={() =>
-                            setQrViewerData({
-                              group: selectedGroup,
-                              drinks: (selectedGroup.items || []).map((it) => ({
-                                id: it.id,
-                                label: it.label,
-                                qty: getItemQty(it),
-                                share: getItemTotal(it),
-                              })),
-                            })
-                          }
-                          className="rounded-xl border border-slate-200 bg-white p-3 flex items-center justify-center overflow-hidden cursor-pointer"
-                        >
-                          <img
-                            src={selectedGroup.payerQrImage}
-                            alt="QR คนออกเงินก่อน"
-                            className="block max-h-64 max-w-full w-auto h-auto object-contain mx-auto rounded-lg"
-                          />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setQrViewerData({
-                                group: selectedGroup,
-                                drinks: (selectedGroup.items || []).map((it) => ({
-                                  id: it.id,
-                                  label: it.label,
-                                  qty: getItemQty(it),
-                                  share: getItemTotal(it),
-                                })),
-                              })
-                            }
-                            className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
-                          >
-                            {lang === 'en' ? 'Enlarge QR' : 'ขยาย QR ให้เพื่อนสแกน'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isValidatingPayerQr}
-                            onClick={() => payerQrUploadRef.current?.click()}
-                            className={`min-h-[38px] rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
-                          >
-                            {isValidatingPayerQr && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            <span>
-                              {isValidatingPayerQr
-                                ? lang === 'en'
-                                  ? 'Scanning QR...'
-                                  : 'กำลังตรวจ & อ่านชื่อ...'
-                                : lang === 'en'
-                                ? 'Change QR'
-                                : 'เปลี่ยนรูป QR'}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          disabled={isValidatingPayerQr}
-                          onClick={() => payerQrUploadRef.current?.click()}
-                          className={`w-full min-h-[40px] rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
-                        >
-                          {isValidatingPayerQr ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Upload className="w-3.5 h-3.5" />
-                          )}
-                          <span>
-                            {isValidatingPayerQr
-                              ? lang === 'en'
-                                ? 'Checking QR & reading account name...'
-                                : 'กำลังตรวจสอบ QR และอ่านชื่อบัญชี...'
-                              : lang === 'en'
-                              ? 'Upload Payer PromptPay QR'
-                              : 'อัปโหลด QR คนออกเงินก่อน'}
-                          </span>
-                        </button>
-                        {ownerQrImage && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateGroup(selectedGroup.id, {
-                                payerName: ownerName,
-                                payerQrImage: ownerQrImage,
-                              });
-                              showToastMessage('ใช้ QR เจ้าของระบบแล้ว', 'success');
-                            }}
-                            className={`w-full min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
-                          >
-                            <QrCode className="w-3.5 h-3.5" />
-                            <span>ใช้ QR ของฉัน ({ownerName})</span>
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </section>
-
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteGroup(selectedGroup.id)}
-                    className={`w-full min-h-[40px] rounded-xl border text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 cursor-pointer ${bgCard}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>ลบกลุ่มนี้</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Members Section + Treat-Friend + Paid Checkboxes + Collapsed Rows */}
+              {/* 4. รายชื่อ — Members Section + Treat-Friend + Advance Deduction + Paid Checkboxes */}
               <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div>
@@ -2483,6 +2666,29 @@ export default function BarSplitTab({
                                         </span>
                                       </div>
                                     ))}
+                                  </div>
+                                )}
+
+                                {m.advancePaid > 0 && (
+                                  <div className="mt-2 pt-2 border-t border-violet-200/70 dark:border-violet-500/25 space-y-1 text-[11px]">
+                                    <div className="flex items-center justify-between gap-2 text-violet-700 dark:text-violet-300 font-semibold">
+                                      <span className="truncate">
+                                        {lang === 'en' ? 'Pre-paid deducted' : 'หักที่จ่ายก่อนแล้ว'}
+                                      </span>
+                                      <span className="tabular-nums shrink-0">
+                                        −฿{formatMoney(m.advanceDeducted)}
+                                      </span>
+                                    </div>
+                                    {m.refundDue > 0 && (
+                                      <div className="flex items-center justify-between gap-2 text-emerald-600 dark:text-emerald-400 font-semibold">
+                                        <span className="truncate">
+                                          {lang === 'en' ? 'Refund due' : 'รอรับโอนคืนส่วนต่าง'}
+                                        </span>
+                                        <span className="tabular-nums shrink-0">
+                                          +฿{formatMoney(m.refundDue)}
+                                        </span>
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>
@@ -2755,7 +2961,7 @@ export default function BarSplitTab({
                 )}
               </section>
 
-              {/* Multiple Pre-Paid Bills & Consolidated Reimbursement (Web Only — Excluded from PDF) */}
+              {/* 5. จ่ายก่อนหลายบิล & สรุปยอดโอนคืน (หักจากค่าหารเหล้าโดยตรง) */}
               {(() => {
                 const advBills = Array.isArray(selectedGroup.advancePayments)
                   ? selectedGroup.advancePayments
@@ -2763,21 +2969,22 @@ export default function BarSplitTab({
                 const collectorName = (selectedGroup.payerName || ownerName || '').trim();
                 const byPayer = {};
                 advBills.forEach((b) => {
-                  const key = String(b.payerName || '').trim();
+                  const rawName = String(b.payerName || '').trim();
+                  const key = rawName.toLowerCase();
                   if (!key) return;
                   if (!byPayer[key]) {
-                    byPayer[key] = { name: key, advanceTotal: 0, bills: [] };
+                    byPayer[key] = { name: rawName, advanceTotal: 0, bills: [] };
                   }
                   byPayer[key].advanceTotal += Number(b.amount) || 0;
                   byPayer[key].bills.push(b);
                 });
 
                 const settlements = Object.values(byPayer).map((entry) => {
-                  // Match member share (ค่าเหล้า/ค่าใช้จ่ายของตัวเองที่ต้องหาร) to deduct from advance paid
-                  const matchedMember = calc.members.find(
+                  // Match against calculated perMemberList (grossTotal = ค่าเหล้า/ค่าใช้จ่ายก่อนหักจ่ายก่อน)
+                  const matchedMember = calc.perMemberList.find(
                     (m) => m.name.trim().toLowerCase() === entry.name.toLowerCase()
                   );
-                  const ownShare = matchedMember ? Number(matchedMember.total) || 0 : 0;
+                  const ownShare = matchedMember ? Number(matchedMember.grossTotal) || 0 : 0;
                   const netBack = entry.advanceTotal - ownShare;
                   const isCollector =
                     collectorName && entry.name.toLowerCase() === collectorName.toLowerCase();
@@ -2786,6 +2993,7 @@ export default function BarSplitTab({
                     ownShare,
                     netBack,
                     isCollector,
+                    matched: Boolean(matchedMember),
                   };
                 });
 
@@ -2803,7 +3011,7 @@ export default function BarSplitTab({
                           <span>
                             {lang === 'en'
                               ? 'Pre-Paid Bills & Reimbursement Settlement'
-                              : 'บิลจ่ายก่อนหลายบิล & สรุปยอดโอนคืน'}
+                              : 'จ่ายก่อนหลายบิล & สรุปยอดโอนคืน'}
                           </span>
                           <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${bgSubtle}`}>
                             {lang === 'en' ? 'Not shown in PDF' : 'ไม่แสดงในบิล PDF'}
@@ -2811,8 +3019,8 @@ export default function BarSplitTab({
                         </h3>
                         <p className={`text-xs mt-0.5 ${textMuted}`}>
                           {lang === 'en'
-                            ? `Collect all payments at ${collectorName || 'main collector'}, deduct each payer's share, then transfer back the net difference`
-                            : `รวมยอดเก็บไว้ที่ ${collectorName || 'คนรับโอนหลัก'} คนเดียว แล้วหักค่าใช้จ่าย/ค่าเหล้าของคนออกก่อน ก่อนโอนคืนส่วนต่าง`}
+                            ? `Deducted directly from each person's split above — ${collectorName || 'main collector'} only transfers back any remaining difference`
+                            : `หักออกจากยอดหารค่าเหล้าด้านบนให้อัตโนมัติ และสรุปยอดที่ ${collectorName || 'คนรับโอนหลัก'} ต้องโอนคืนส่วนต่าง`}
                         </p>
                       </div>
                       {totalAdvanceAll > 0 && (
@@ -2826,6 +3034,33 @@ export default function BarSplitTab({
                         </div>
                       )}
                     </div>
+
+                    {calc.members.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`text-[11px] font-medium ${textMuted}`}>
+                          {lang === 'en' ? 'Quick pick:' : 'เลือกชื่อจากในวง:'}
+                        </span>
+                        {calc.members.map((m) => {
+                          const active =
+                            advanceForm.payerName.trim().toLowerCase() ===
+                            m.name.trim().toLowerCase();
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() =>
+                                setAdvanceForm((p) => ({ ...p, payerName: m.name }))
+                              }
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                                active ? pillActive : bgSubtle
+                              }`}
+                            >
+                              {m.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     <form onSubmit={handleAddAdvancePayment} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                       <div className="sm:col-span-4">
@@ -2926,8 +3161,8 @@ export default function BarSplitTab({
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="font-semibold text-violet-700 dark:text-violet-300">
                               {lang === 'en'
-                                ? `Transfer Summary from ${collectorName || 'Collector'} (after deducting share)`
-                                : `สรุปยอดโอนคืนจาก ${collectorName || 'คนรับโอนหลัก'} (หักค่าใช้จ่าย/ค่าเหล้าแล้ว)`}
+                                ? `Transfer Summary from ${collectorName || 'Collector'} (after deducting split)`
+                                : `สรุปยอดโอนคืนจาก ${collectorName || 'คนรับโอนหลัก'} (หักค่าหารเหล้าแล้ว)`}
                             </span>
                             {totalToTransferBack > 0 && (
                               <span className="font-bold tabular-nums text-violet-700 dark:text-violet-300">
@@ -2951,8 +3186,8 @@ export default function BarSplitTab({
                                   )}
                                   <p className={`text-[11px] tabular-nums ${textMuted}`}>
                                     {lang === 'en'
-                                      ? `Pre-paid ฿${formatMoney(s.advanceTotal)} − Own share ฿${formatMoney(s.ownShare)}`
-                                      : `จ่ายก่อน ฿${formatMoney(s.advanceTotal)} − หักค่าเหล้า/ส่วนของตัวเอง ฿${formatMoney(s.ownShare)}`}
+                                      ? `Pre-paid ฿${formatMoney(s.advanceTotal)} − Drink split ฿${formatMoney(s.ownShare)}`
+                                      : `จ่ายก่อน ฿${formatMoney(s.advanceTotal)} − หักค่าหารเหล้า ฿${formatMoney(s.ownShare)}`}
                                   </p>
                                 </div>
                                 <div className="shrink-0 sm:text-right">
@@ -2969,11 +3204,11 @@ export default function BarSplitTab({
                                     <span className="text-xs font-bold tabular-nums text-rose-600 dark:text-rose-400">
                                       {lang === 'en'
                                         ? `Still owes ฿${formatMoney(Math.abs(s.netBack))}`
-                                        : `โอนเพิ่มอีก ฿${formatMoney(Math.abs(s.netBack))}`}
+                                        : `หักแล้วเหลือโอนเพิ่ม ฿${formatMoney(Math.abs(s.netBack))}`}
                                     </span>
                                   ) : (
                                     <span className={`text-xs font-bold tabular-nums ${textMuted}`}>
-                                      {lang === 'en' ? 'Even (฿0.00)' : 'พอดีกัน (฿0.00)'}
+                                      {lang === 'en' ? 'Even (฿0.00)' : 'หักพอดีกัน (฿0.00)'}
                                     </span>
                                   )}
                                 </div>
@@ -2986,6 +3221,166 @@ export default function BarSplitTab({
                   </section>
                 );
               })()}
+
+              {/* 6. สลิปคนออกก่อน (QR Code รับเงินคนออกเงินก่อน) */}
+              <section className={`rounded-[22px] border p-5 space-y-3 ${bgCard}`}>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-sm font-semibold flex items-center gap-1.5">
+                    <QrCode className="w-4 h-4" />
+                    <span>
+                      {lang === 'en' ? 'Payer Receiving QR' : 'สลิป / QR คนออกก่อน'}
+                    </span>
+                  </h3>
+                  {selectedGroup.payerQrImage && selectedGroup.payerQrVerified && (
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 ${
+                        darkMode
+                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      }`}
+                    >
+                      <Check className="w-3 h-3" />
+                      <span>{lang === 'en' ? 'Verified PromptPay' : 'ตรวจ QR พร้อมเพย์แล้ว'}</span>
+                    </span>
+                  )}
+                  <input
+                    ref={payerQrUploadRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleUploadPayerQr}
+                    className="hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className={`block text-[11px] font-medium mb-1 ${textMuted}`}>
+                    {lang === 'en'
+                      ? 'Paid First By (auto-filled from QR)'
+                      : 'ชื่อคนออกเงินก่อน (อ่านอัตโนมัติจาก QR หรือแก้เอง)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={selectedGroup.payerName || ''}
+                    onKeyDown={preventEnterSubmit}
+                    onChange={(e) =>
+                      updateGroup(selectedGroup.id, { payerName: e.target.value })
+                    }
+                    placeholder={lang === 'en' ? 'Recipient name' : 'ชื่อคนรับโอน'}
+                    className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                  />
+                </div>
+
+                {selectedGroup.payerQrImage ? (
+                  <div className="space-y-2.5">
+                    <div
+                      onClick={() =>
+                        setQrViewerData({
+                          group: selectedGroup,
+                          drinks: (selectedGroup.items || []).map((it) => ({
+                            id: it.id,
+                            label: it.label,
+                            qty: getItemQty(it),
+                            share: getItemTotal(it),
+                          })),
+                        })
+                      }
+                      className="rounded-xl border border-slate-200 bg-white p-3 flex items-center justify-center overflow-hidden cursor-pointer"
+                    >
+                      <img
+                        src={selectedGroup.payerQrImage}
+                        alt="QR คนออกเงินก่อน"
+                        className="block max-h-64 max-w-full w-auto h-auto object-contain mx-auto rounded-lg"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQrViewerData({
+                            group: selectedGroup,
+                            drinks: (selectedGroup.items || []).map((it) => ({
+                              id: it.id,
+                              label: it.label,
+                              qty: getItemQty(it),
+                              share: getItemTotal(it),
+                            })),
+                          })
+                        }
+                        className={`min-h-[38px] rounded-xl text-xs font-semibold cursor-pointer ${btnPrimary}`}
+                      >
+                        {lang === 'en' ? 'Enlarge QR' : 'ขยาย QR ให้เพื่อนสแกน'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isValidatingPayerQr}
+                        onClick={() => payerQrUploadRef.current?.click()}
+                        className={`min-h-[38px] rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
+                      >
+                        {isValidatingPayerQr && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>
+                          {isValidatingPayerQr
+                            ? lang === 'en'
+                              ? 'Scanning QR...'
+                              : 'กำลังตรวจ & อ่านชื่อ...'
+                            : lang === 'en'
+                            ? 'Change QR'
+                            : 'เปลี่ยนรูป QR'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      disabled={isValidatingPayerQr}
+                      onClick={() => payerQrUploadRef.current?.click()}
+                      className={`w-full min-h-[40px] rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 ${bgSubtle}`}
+                    >
+                      {isValidatingPayerQr ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {isValidatingPayerQr
+                          ? lang === 'en'
+                            ? 'Checking QR & reading account name...'
+                            : 'กำลังตรวจสอบ QR และอ่านชื่อบัญชี...'
+                          : lang === 'en'
+                          ? 'Upload Payer PromptPay QR'
+                          : 'อัปโหลด QR คนออกเงินก่อน'}
+                      </span>
+                    </button>
+                    {ownerQrImage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateGroup(selectedGroup.id, {
+                            payerName: ownerName,
+                            payerQrImage: ownerQrImage,
+                          });
+                          showToastMessage('ใช้ QR เจ้าของระบบแล้ว', 'success');
+                        }}
+                        className={`w-full min-h-[40px] rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>ใช้ QR ของฉัน ({ownerName})</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* ลบกลุ่มนี้ — ย้ายมาไว้ล่างสุด */}
+              <button
+                type="button"
+                onClick={() => handleDeleteGroup(selectedGroup.id)}
+                className={`w-full min-h-[44px] rounded-2xl border text-xs font-semibold text-rose-600 dark:text-rose-400 inline-flex items-center justify-center gap-1.5 cursor-pointer ${bgCard}`}
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{lang === 'en' ? 'Delete This Group' : 'ลบกลุ่มนี้'}</span>
+              </button>
 
             </div>
           );
