@@ -25,6 +25,10 @@ import {
   Banknote,
   AlertCircle,
   CheckCircle2,
+  UtensilsCrossed,
+  Shirt,
+  BedDouble,
+  Compass,
 } from 'lucide-react';
 import {
   generatePaymentQrCardPng,
@@ -98,8 +102,255 @@ export const BAR_CATEGORIES = [
   },
 ];
 
+const OTHER_CAT_META = BAR_CATEGORIES[BAR_CATEGORIES.length - 1];
+
+export const SPLIT_GROUP_TYPES = [
+  {
+    id: 'drinks',
+    label: 'หารค่าเหล้า',
+    labelEn: 'Drinks & Bar',
+    shortLabel: 'ค่าเหล้า',
+    icon: Wine,
+    venuePlaceholder: 'เช่น ท่าช้าง / วงวันศุกร์',
+    itemPlaceholder: 'ชื่อรายการ (เช่น ช้าง, แสงโสม)',
+    otherPlaceholder: 'ระบุประเภทอื่นๆ (เช่น กับแกล้ม, ไวน์, โชจู)',
+    badgeLight: 'bg-amber-50 text-amber-800 border-amber-200',
+    badgeDark: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    categories: BAR_CATEGORIES,
+  },
+  {
+    id: 'food',
+    label: 'ค่าอาหาร',
+    labelEn: 'Food & Dining',
+    shortLabel: 'ค่าอาหาร',
+    icon: UtensilsCrossed,
+    venuePlaceholder: 'เช่น หมูกระทะ / ตี๋น้อย / ร้านข้าว',
+    itemPlaceholder: 'ชื่อรายการ (เช่น ข้าวผัด, หมูสามชั้น, น้ำเปล่า)',
+    otherPlaceholder: 'ระบุประเภทอื่นๆ (เช่น ค่าเปิดโต๊ะ, ทิป)',
+    badgeLight: 'bg-orange-50 text-orange-800 border-orange-200',
+    badgeDark: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
+    categories: [
+      {
+        id: 'food_rice',
+        label: 'ค่าข้าว / อาหาร',
+        unit: 'จาน',
+        dot: 'bg-orange-500',
+        badgeLight: 'bg-orange-50 text-orange-800 border-orange-200',
+        badgeDark: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
+      },
+      {
+        id: 'food_drink',
+        label: 'ค่าน้ำ / เครื่องดื่ม',
+        unit: 'แก้ว',
+        dot: 'bg-sky-500',
+        badgeLight: 'bg-sky-50 text-sky-800 border-sky-200',
+        badgeDark: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+      },
+      {
+        id: 'food_ice',
+        label: 'ค่าน้ำแข็ง',
+        unit: 'ถัง',
+        dot: 'bg-cyan-400',
+        badgeLight: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+        badgeDark: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+      },
+      {
+        id: 'food_dessert',
+        label: 'ของหวาน / ขนม',
+        unit: 'จาน',
+        dot: 'bg-pink-500',
+        badgeLight: 'bg-pink-50 text-pink-800 border-pink-200',
+        badgeDark: 'bg-pink-500/15 text-pink-300 border-pink-500/30',
+      },
+      {
+        id: 'food_service',
+        label: 'เซอร์วิส / VAT',
+        unit: 'รายการ',
+        dot: 'bg-slate-500',
+        badgeLight: 'bg-slate-100 text-slate-700 border-slate-200',
+        badgeDark: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+      },
+      OTHER_CAT_META,
+    ],
+  },
+  {
+    id: 'outfit',
+    label: 'ค่าชุด',
+    labelEn: 'Outfits',
+    shortLabel: 'ค่าชุด',
+    icon: Shirt,
+    venuePlaceholder: 'เช่น ชุดทีม / ชุดงานแต่ง / ซื้อชุดร่วมกัน',
+    itemPlaceholder: 'ชื่อรายการ (เช่น เสื้อทีม, กางเกง, รองเท้า)',
+    otherPlaceholder: 'ระบุประเภทอื่นๆ (เช่น ค่าส่ง, ค่าแก้ทรง)',
+    badgeLight: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
+    badgeDark: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30',
+    categories: [
+      {
+        id: 'outfit_top',
+        label: 'เสื้อ / ชุดหลัก',
+        unit: 'ตัว',
+        dot: 'bg-fuchsia-500',
+        badgeLight: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
+        badgeDark: 'bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30',
+      },
+      {
+        id: 'outfit_bottom',
+        label: 'กางเกง / กระโปรง',
+        unit: 'ตัว',
+        dot: 'bg-indigo-500',
+        badgeLight: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+        badgeDark: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+      },
+      {
+        id: 'outfit_shoes',
+        label: 'รองเท้า',
+        unit: 'คู่',
+        dot: 'bg-amber-500',
+        badgeLight: 'bg-amber-50 text-amber-800 border-amber-200',
+        badgeDark: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+      },
+      {
+        id: 'outfit_acc',
+        label: 'เครื่องประดับ / กระเป๋า',
+        unit: 'ชิ้น',
+        dot: 'bg-rose-500',
+        badgeLight: 'bg-rose-50 text-rose-800 border-rose-200',
+        badgeDark: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+      },
+      {
+        id: 'outfit_rent',
+        label: 'ค่าเช่าชุด / ซักรีด',
+        unit: 'ชุด',
+        dot: 'bg-violet-500',
+        badgeLight: 'bg-violet-50 text-violet-800 border-violet-200',
+        badgeDark: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+      },
+      OTHER_CAT_META,
+    ],
+  },
+  {
+    id: 'stay',
+    label: 'ค่าที่พัก',
+    labelEn: 'Accommodation',
+    shortLabel: 'ค่าที่พัก',
+    icon: BedDouble,
+    venuePlaceholder: 'เช่น พูลวิลล่าพัทยา / โรงแรม / รีสอร์ต',
+    itemPlaceholder: 'ชื่อรายการ (เช่น ค่าห้อง 2 คืน, เตียงเสริม)',
+    otherPlaceholder: 'ระบุประเภทอื่นๆ (เช่น ค่าจอดรถ, อาหารเช้า)',
+    badgeLight: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    badgeDark: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+    categories: [
+      {
+        id: 'stay_room',
+        label: 'ค่าห้อง / ที่พัก',
+        unit: 'คืน',
+        dot: 'bg-indigo-500',
+        badgeLight: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+        badgeDark: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+      },
+      {
+        id: 'stay_extra',
+        label: 'เตียงเสริม / คนเพิ่ม',
+        unit: 'คน',
+        dot: 'bg-sky-500',
+        badgeLight: 'bg-sky-50 text-sky-800 border-sky-200',
+        badgeDark: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+      },
+      {
+        id: 'stay_deposit',
+        label: 'ค่าประกัน / มัดจำ',
+        unit: 'รายการ',
+        dot: 'bg-amber-500',
+        badgeLight: 'bg-amber-50 text-amber-800 border-amber-200',
+        badgeDark: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+      },
+      {
+        id: 'stay_util',
+        label: 'ค่าน้ำ / ไฟ / ทำความสะอาด',
+        unit: 'รายการ',
+        dot: 'bg-emerald-500',
+        badgeLight: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        badgeDark: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+      },
+      OTHER_CAT_META,
+    ],
+  },
+  {
+    id: 'trip',
+    label: 'ค่าทริป',
+    labelEn: 'Trip & Travel',
+    shortLabel: 'ค่าทริป',
+    icon: Compass,
+    venuePlaceholder: 'เช่น ทริปเชียงใหม่ / ทริปทะเล / แคมป์ปิ้ง',
+    itemPlaceholder: 'ชื่อรายการ (เช่น ค่าน้ำมัน, ค่าทางด่วน, ค่าเรือ)',
+    otherPlaceholder: 'ระบุประเภทอื่นๆ (เช่น ของฝาก, ประกันเดินทาง)',
+    badgeLight: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    badgeDark: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    categories: [
+      {
+        id: 'trip_transport',
+        label: 'ค่าเดินทาง / ค่าน้ำมัน',
+        unit: 'เที่ยว',
+        dot: 'bg-emerald-500',
+        badgeLight: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+        badgeDark: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+      },
+      {
+        id: 'trip_stay',
+        label: 'ค่าที่พัก',
+        unit: 'คืน',
+        dot: 'bg-indigo-500',
+        badgeLight: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+        badgeDark: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+      },
+      {
+        id: 'trip_food',
+        label: 'ค่าอาหาร / เครื่องดื่ม',
+        unit: 'มื้อ',
+        dot: 'bg-orange-500',
+        badgeLight: 'bg-orange-50 text-orange-800 border-orange-200',
+        badgeDark: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
+      },
+      {
+        id: 'trip_ticket',
+        label: 'ค่าเข้า / กิจกรรม',
+        unit: 'ใบ',
+        dot: 'bg-rose-500',
+        badgeLight: 'bg-rose-50 text-rose-800 border-rose-200',
+        badgeDark: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+      },
+      {
+        id: 'trip_toll',
+        label: 'ค่าทางด่วน / ที่จอดรถ',
+        unit: 'ครั้ง',
+        dot: 'bg-sky-500',
+        badgeLight: 'bg-sky-50 text-sky-800 border-sky-200',
+        badgeDark: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+      },
+      OTHER_CAT_META,
+    ],
+  },
+];
+
+const ALL_CATEGORIES_BY_ID = {};
+SPLIT_GROUP_TYPES.forEach((t) => {
+  t.categories.forEach((c) => {
+    if (!ALL_CATEGORIES_BY_ID[c.id]) {
+      ALL_CATEGORIES_BY_ID[c.id] = c;
+    }
+  });
+});
+
+export function getSplitGroupTypeMeta(typeId) {
+  return SPLIT_GROUP_TYPES.find((t) => t.id === typeId) || SPLIT_GROUP_TYPES[0];
+}
+
+export function getCategoriesForGroup(group) {
+  return getSplitGroupTypeMeta(group?.splitType).categories;
+}
+
 export function getCategoryMeta(catId) {
-  return BAR_CATEGORIES.find((c) => c.id === catId) || BAR_CATEGORIES[0];
+  return ALL_CATEGORIES_BY_ID[catId] || BAR_CATEGORIES[0];
 }
 
 export function getItemCategoryDisplay(item) {
@@ -190,7 +441,14 @@ function wouldCreateTreatCycle(members, targetId, sponsorId) {
 function getGroupCalculations(group) {
   const members = Array.isArray(group.members) ? group.members : [];
   const memberIds = members.map((m) => m.id);
+  const groupCategories = getCategoriesForGroup(group);
+  const defaultCatId = groupCategories[0]?.id || 'liquor';
   const byCat = { liquor: 0, mixer: 0, ice: 0, beer: 0, cocktail: 0, bucket: 0, other: 0 };
+  groupCategories.forEach((c) => {
+    if (!Object.prototype.hasOwnProperty.call(byCat, c.id)) {
+      byCat[c.id] = 0;
+    }
+  });
   const otherSubTotals = {};
 
   const perMemberMap = {};
@@ -242,11 +500,8 @@ function getGroupCalculations(group) {
   (group.items || []).forEach((it) => {
     const qty = getItemQty(it);
     const total = getItemTotal(it);
-    if (Object.prototype.hasOwnProperty.call(byCat, it.category)) {
-      byCat[it.category] += total;
-    } else {
-      byCat.liquor += total;
-    }
+    const catKey = it.category && ALL_CATEGORIES_BY_ID[it.category] ? it.category : defaultCatId;
+    byCat[catKey] = (byCat[catKey] || 0) + total;
 
     if (it.category === 'other' && total > 0) {
       const customLabel = String(it.customCategory || '').trim() || 'อื่นๆ';
@@ -390,30 +645,41 @@ function getGroupCalculations(group) {
       '';
   });
 
-  const total =
-    byCat.liquor +
-    byCat.mixer +
-    byCat.ice +
-    byCat.beer +
-    byCat.cocktail +
-    byCat.bucket +
-    byCat.other;
+  const total = Object.values(byCat).reduce((sum, val) => sum + (Number(val) || 0), 0);
   const people =
     members.length > 0 ? members.length : Math.max(1, Number(group.peopleCount) || 1);
 
   const activeCategoryBreakdown = [];
-  BAR_CATEGORIES.filter((c) => c.id !== 'other').forEach((cat) => {
-    const amt = byCat[cat.id] || 0;
-    if (amt > 0) {
-      activeCategoryBreakdown.push({
-        key: cat.id,
-        id: cat.id,
-        label: cat.label,
-        dot: cat.dot,
-        total: amt,
-        perPerson: amt / people,
-      });
-    }
+  const seenBreakdownIds = new Set();
+  groupCategories
+    .filter((c) => c.id !== 'other')
+    .forEach((cat) => {
+      seenBreakdownIds.add(cat.id);
+      const amt = byCat[cat.id] || 0;
+      if (amt > 0) {
+        activeCategoryBreakdown.push({
+          key: cat.id,
+          id: cat.id,
+          label: cat.label,
+          dot: cat.dot,
+          total: amt,
+          perPerson: amt / people,
+        });
+      }
+    });
+
+  // Include any legacy/extra non-zero categories not in the active group type
+  Object.entries(byCat).forEach(([catId, amt]) => {
+    if (catId === 'other' || seenBreakdownIds.has(catId) || !(amt > 0)) return;
+    const meta = getCategoryMeta(catId);
+    activeCategoryBreakdown.push({
+      key: catId,
+      id: catId,
+      label: meta.label,
+      dot: meta.dot,
+      total: amt,
+      perPerson: amt / people,
+    });
   });
 
   const otherMeta = getCategoryMeta('other');
@@ -497,8 +763,10 @@ export default function BarSplitTab({
       ? 'bg-[#111827] border-slate-700 text-slate-100 shadow-2xl'
       : 'bg-white border-slate-200 text-slate-900 shadow-2xl');
   const [selectedGroupId, setSelectedGroupId] = useState(null);
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState({
+    splitType: 'drinks',
     venueName: '',
     date: getTodayDate(),
     peopleCount: '4',
@@ -797,9 +1065,25 @@ export default function BarSplitTab({
     };
   }, [isOverlayOpen]);
 
-  // Group sessions by date (descending)
+  // Reset itemForm category to the group's first sub-category whenever switching groups or splitType
+  useEffect(() => {
+    if (!selectedGroup) return;
+    const cats = getCategoriesForGroup(selectedGroup);
+    const firstCatId = cats[0]?.id || 'liquor';
+    setItemForm((prev) =>
+      cats.some((c) => c.id === prev.category)
+        ? prev
+        : { ...prev, category: firstCatId, customCategory: '' }
+    );
+  }, [selectedGroup?.id, selectedGroup?.splitType]);
+
+  // Group sessions by date (descending), filtered by selected split category
   const groupedByDate = useMemo(() => {
-    const sorted = [...barSplits].sort((a, b) => {
+    const filtered =
+      selectedTypeFilter === 'all'
+        ? barSplits
+        : barSplits.filter((g) => (g.splitType || 'drinks') === selectedTypeFilter);
+    const sorted = [...filtered].sort((a, b) => {
       const dCmp = (b.date || '').localeCompare(a.date || '');
       if (dCmp !== 0) return dCmp;
       return (b.createdAt || 0) - (a.createdAt || 0);
@@ -815,7 +1099,7 @@ export default function BarSplitTab({
       map[key].groups.push(g);
     });
     return list;
-  }, [barSplits, formatThaiDateLabel]);
+  }, [barSplits, selectedTypeFilter, formatThaiDateLabel]);
 
   const updateGroup = (groupId, updater) => {
     setBarSplits((prev) =>
@@ -827,7 +1111,8 @@ export default function BarSplitTab({
 
   const handleCreateGroup = (e) => {
     e.preventDefault();
-    const venue = createForm.venueName.trim() || 'วงหารค่าใช้จ่าย';
+    const chosenType = getSplitGroupTypeMeta(createForm.splitType);
+    const venue = createForm.venueName.trim() || chosenType.label;
     const rawNames = createForm.memberNamesInput
       .split(/[,\n]+/)
       .map((s) => s.trim())
@@ -843,6 +1128,7 @@ export default function BarSplitTab({
 
     const newGroup = {
       id: `bar-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      splitType: chosenType.id,
       venueName: venue,
       date: createForm.date || getTodayDate(),
       peopleCount: people,
@@ -850,6 +1136,7 @@ export default function BarSplitTab({
       payerName: createForm.payerName.trim() || ownerName,
       payerQrImage: createForm.useOwnerQr && ownerQrImage ? ownerQrImage : '',
       slips: [],
+      cashPayments: [],
       items: [],
       createdAt: Date.now(),
     };
@@ -857,6 +1144,7 @@ export default function BarSplitTab({
     setShowCreateModal(false);
     setSelectedGroupId(newGroup.id);
     setCreateForm({
+      splitType: selectedTypeFilter === 'all' ? 'drinks' : selectedTypeFilter,
       venueName: '',
       date: getTodayDate(),
       peopleCount: '4',
@@ -864,7 +1152,7 @@ export default function BarSplitTab({
       payerName: ownerName,
       useOwnerQr: Boolean(ownerQrImage),
     });
-    showToastMessage(`สร้างกลุ่ม "${venue}" เรียบร้อยแล้ว`, 'success');
+    showToastMessage(`สร้างกลุ่ม "${venue}" (${chosenType.label}) เรียบร้อยแล้ว`, 'success');
   };
 
   const handleDeleteGroup = (groupId) => {
@@ -1543,6 +1831,9 @@ export default function BarSplitTab({
         (() => {
           const calc = getGroupCalculations(selectedGroup);
           const hasMembers = calc.members.length > 0;
+          const activeGroupType = getSplitGroupTypeMeta(selectedGroup.splitType);
+          const activeCategories = activeGroupType.categories;
+          const ActiveTypeIcon = activeGroupType.icon;
           return (
             <div className="space-y-4">
               {/* Top Navigation Bar */}
@@ -1588,7 +1879,7 @@ export default function BarSplitTab({
                 </div>
               </div>
 
-              {/* Hero Summary & Non-Zero Category Breakdown Card */}
+              {/* 1. ภาพรวม — Hero Summary & Non-Zero Category Breakdown Card */}
               <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div>
@@ -1596,6 +1887,16 @@ export default function BarSplitTab({
                       <h2 className="text-lg font-semibold tracking-tight">
                         {selectedGroup.venueName}
                       </h2>
+                      <span
+                        className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1 ${
+                          darkMode ? activeGroupType.badgeDark : activeGroupType.badgeLight
+                        }`}
+                      >
+                        <ActiveTypeIcon className="w-3 h-3 shrink-0" />
+                        <span>
+                          {lang === 'en' ? activeGroupType.labelEn : activeGroupType.label}
+                        </span>
+                      </span>
                       <span
                         className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${bgSubtle}`}
                       >
@@ -1614,7 +1915,7 @@ export default function BarSplitTab({
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border self-start text-xs font-semibold ${bgSubtle}`}
                     >
                       <Users className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
-                      <span>สมาชิก {calc.members.length} คน (หารตามรายการที่กิน)</span>
+                      <span>สมาชิก {calc.members.length} คน (หารตามรายการ)</span>
                     </div>
                   ) : (
                     <div
@@ -2125,11 +2426,16 @@ export default function BarSplitTab({
 
               {/* 3. แยกรายการค่าใช้จ่าย */}
               <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
-                <h3 className="text-sm font-semibold">แยกรายการค่าใช้จ่าย</h3>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-sm font-semibold">แยกรายการค่าใช้จ่าย</h3>
+                  <span className={`text-[11px] font-medium ${textMuted}`}>
+                    {lang === 'en' ? activeGroupType.labelEn : `หมวด: ${activeGroupType.label}`}
+                  </span>
+                </div>
 
                   <form onSubmit={handleAddItem} className="space-y-3">
                     <div className="flex flex-wrap gap-1.5">
-                      {BAR_CATEGORIES.map((cat) => {
+                      {activeCategories.map((cat) => {
                         const active = itemForm.category === cat.id;
                         return (
                           <button
@@ -2160,7 +2466,7 @@ export default function BarSplitTab({
                           onChange={(e) =>
                             setItemForm((p) => ({ ...p, customCategory: e.target.value }))
                           }
-                          placeholder="ระบุประเภทอื่นๆ (เช่น กับแกล้ม, ไวน์, โชจู)"
+                          placeholder={activeGroupType.otherPlaceholder}
                           className={`w-full px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                         />
                       </div>
@@ -2173,7 +2479,7 @@ export default function BarSplitTab({
                           value={itemForm.label}
                           onKeyDown={preventEnterSubmit}
                           onChange={(e) => setItemForm((p) => ({ ...p, label: e.target.value }))}
-                          placeholder="ชื่อรายการ (เช่น ช้าง, แสงโสม)"
+                          placeholder={activeGroupType.itemPlaceholder}
                           className={`w-full px-3 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                         />
                       </div>
@@ -3386,48 +3692,137 @@ export default function BarSplitTab({
           );
         })()
       ) : (
-        /* Group List View (Grouped by Date) */
+        /* Group List View (Grouped by Date + Category Filter) */
         <>
-          <div
-            className={`rounded-[22px] border p-4 sm:p-5 flex items-center justify-between gap-3 ${bgCard}`}
-          >
-            <h2 className="text-base font-semibold tracking-tight">
-              {lang === 'en' ? 'Split Expenses' : 'หารค่าใช้จ่าย'}
-            </h2>
-            <div className="flex items-center gap-2 shrink-0">
+          <div className={`rounded-[22px] border p-4 sm:p-5 space-y-3.5 ${bgCard}`}>
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold tracking-tight">
+                  {lang === 'en' ? 'Split Expenses' : 'หารค่าใช้จ่าย'}
+                </h2>
+                <p className={`text-[11px] mt-0.5 ${textMuted}`}>
+                  {lang === 'en'
+                    ? 'Choose a category first, then calculate with tailored items'
+                    : 'เลือกหมวดค่าใช้จ่ายก่อน แล้วสร้างวงเพื่อคำนวณตามรายการของแต่ละหมวด'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateForm({
+                      splitType: selectedTypeFilter === 'all' ? 'drinks' : selectedTypeFilter,
+                      venueName: '',
+                      date: getTodayDate(),
+                      peopleCount: '4',
+                      memberNamesInput: '',
+                      payerName: ownerName,
+                      useOwnerQr: Boolean(ownerQrImage),
+                    });
+                    setShowCreateModal(true);
+                  }}
+                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{lang === 'en' ? 'New Split Group' : 'สร้างวงหารใหม่'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Category Selector Pills (เลือกหมวดก่อนสร้าง/ดูรายการ) */}
+            <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  setCreateForm({
-                    venueName: '',
-                    date: getTodayDate(),
-                    peopleCount: '4',
-                    memberNamesInput: '',
-                    payerName: ownerName,
-                    useOwnerQr: Boolean(ownerQrImage),
-                  });
-                  setShowCreateModal(true);
-                }}
-                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                onClick={() => setSelectedTypeFilter('all')}
+                className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                  selectedTypeFilter === 'all' ? pillActive : bgSubtle
+                }`}
               >
-                <Plus className="w-4 h-4" />
-                <span>{lang === 'en' ? 'New Split Group' : 'สร้างวงหารใหม่'}</span>
+                <span>{lang === 'en' ? 'All' : 'ทั้งหมด'}</span>
+                <span className="text-[10px] opacity-80 tabular-nums">({barSplits.length})</span>
               </button>
+              {SPLIT_GROUP_TYPES.map((tMeta) => {
+                const IconComp = tMeta.icon;
+                const count = barSplits.filter((g) => (g.splitType || 'drinks') === tMeta.id).length;
+                const active = selectedTypeFilter === tMeta.id;
+                return (
+                  <button
+                    key={tMeta.id}
+                    type="button"
+                    onClick={() => setSelectedTypeFilter(tMeta.id)}
+                    className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                      active ? pillActive : bgSubtle
+                    }`}
+                  >
+                    <IconComp className="w-3.5 h-3.5 shrink-0" />
+                    <span>{lang === 'en' ? tMeta.labelEn : tMeta.label}</span>
+                    {count > 0 && (
+                      <span className="text-[10px] opacity-80 tabular-nums">({count})</span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           {groupedByDate.length === 0 ? (
-            <div className={`rounded-[22px] border p-10 text-center ${bgCard}`}>
-              <Wine className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
-              <p className="text-sm font-semibold">
-                {lang === 'en' ? 'No expense split groups yet' : 'ยังไม่มีกลุ่มหารค่าใช้จ่าย'}
-              </p>
-              <p className={`text-xs mt-1 ${textMuted}`}>
-                {lang === 'en'
-                  ? 'Tap "+ New Split Group" to split bills by date and per person'
-                  : 'กดปุ่ม "+ สร้างวงหารใหม่" เพื่อแยกบิลตามวันและคำนวณยอดแยกคน'}
-              </p>
-            </div>
+            (() => {
+              const filterMeta =
+                selectedTypeFilter === 'all'
+                  ? null
+                  : getSplitGroupTypeMeta(selectedTypeFilter);
+              const EmptyIcon = filterMeta ? filterMeta.icon : Wine;
+              return (
+                <div className={`rounded-[22px] border p-10 text-center space-y-2.5 ${bgCard}`}>
+                  <EmptyIcon className={`w-8 h-8 mx-auto ${textMuted}`} />
+                  <p className="text-sm font-semibold">
+                    {filterMeta
+                      ? lang === 'en'
+                        ? `No "${filterMeta.labelEn}" groups yet`
+                        : `ยังไม่มีกลุ่มหมวด "${filterMeta.label}"`
+                      : lang === 'en'
+                      ? 'No expense split groups yet'
+                      : 'ยังไม่มีกลุ่มหารค่าใช้จ่าย'}
+                  </p>
+                  <p className={`text-xs ${textMuted}`}>
+                    {filterMeta
+                      ? lang === 'en'
+                        ? `Tap below to start calculating ${filterMeta.labelEn}`
+                        : `กดปุ่มด้านล่างเพื่อสร้างวงหาร "${filterMeta.label}" พร้อมรายการเฉพาะหมวด`
+                      : lang === 'en'
+                      ? 'Tap "+ New Split Group" to choose a category and split bills'
+                      : 'กดปุ่ม "+ สร้างวงหารใหม่" เพื่อเลือกหมวดและคำนวณยอดแยกคน'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreateForm({
+                        splitType: filterMeta ? filterMeta.id : 'drinks',
+                        venueName: '',
+                        date: getTodayDate(),
+                        peopleCount: '4',
+                        memberNamesInput: '',
+                        payerName: ownerName,
+                        useOwnerQr: Boolean(ownerQrImage),
+                      });
+                      setShowCreateModal(true);
+                    }}
+                    className={`mt-1 min-h-[38px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>
+                      {filterMeta
+                        ? lang === 'en'
+                          ? `New ${filterMeta.labelEn} Group`
+                          : `สร้างกลุ่ม${filterMeta.label}`
+                        : lang === 'en'
+                        ? 'New Split Group'
+                        : 'สร้างวงหารใหม่'}
+                    </span>
+                  </button>
+                </div>
+              );
+            })()
           ) : (
             <div className="space-y-4">
               {groupedByDate.map((dateGroup) => (
@@ -3448,6 +3843,8 @@ export default function BarSplitTab({
                     {dateGroup.groups.map((group) => {
                       const t = getGroupCalculations(group);
                       const hasMembers = t.members.length > 0;
+                      const gType = getSplitGroupTypeMeta(group.splitType);
+                      const GTypeIcon = gType.icon;
                       return (
                         <div
                           key={group.id}
@@ -3458,9 +3855,19 @@ export default function BarSplitTab({
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
-                              <h3 className="text-sm sm:text-base font-semibold truncate">
-                                {group.venueName}
-                              </h3>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <h3 className="text-sm sm:text-base font-semibold truncate">
+                                  {group.venueName}
+                                </h3>
+                                <span
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border inline-flex items-center gap-1 shrink-0 ${
+                                    darkMode ? gType.badgeDark : gType.badgeLight
+                                  }`}
+                                >
+                                  <GTypeIcon className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{lang === 'en' ? gType.labelEn : gType.shortLabel}</span>
+                                </span>
+                              </div>
                               <p
                                 className={`text-xs mt-0.5 flex items-center gap-2 flex-wrap ${textMuted}`}
                               >
@@ -3559,21 +3966,62 @@ export default function BarSplitTab({
                 </button>
               </div>
 
-              <form onSubmit={handleCreateGroup} className="space-y-3.5">
-                <div>
-                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                    ชื่อร้าน / ชื่อกลุ่ม
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={createForm.venueName}
-                    onKeyDown={preventEnterSubmit}
-                    onChange={(e) => setCreateForm((p) => ({ ...p, venueName: e.target.value }))}
-                    placeholder="เช่น ท่าช้าง / วงวันศุกร์"
-                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-                  />
-                </div>
+              {(() => {
+                const chosenCreateType = getSplitGroupTypeMeta(createForm.splitType);
+                const previewCats = chosenCreateType.categories
+                  .filter((c) => c.id !== 'other')
+                  .map((c) => c.label)
+                  .join(' · ');
+                return (
+                  <form onSubmit={handleCreateGroup} className="space-y-3.5">
+                    {/* Step 1: Choose Expense Split Category */}
+                    <div className="space-y-1.5">
+                      <label className={`block text-xs font-medium ${textMuted}`}>
+                        {lang === 'en' ? '1. Choose Expense Category' : '1. เลือกหมวดค่าใช้จ่าย'}
+                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {SPLIT_GROUP_TYPES.map((tMeta) => {
+                          const IconComp = tMeta.icon;
+                          const active = (createForm.splitType || 'drinks') === tMeta.id;
+                          return (
+                            <button
+                              key={tMeta.id}
+                              type="button"
+                              onClick={() =>
+                                setCreateForm((p) => ({ ...p, splitType: tMeta.id }))
+                              }
+                              className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                                active ? pillActive : bgSubtle
+                              }`}
+                            >
+                              <IconComp className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">
+                                {lang === 'en' ? tMeta.labelEn : tMeta.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className={`text-[11px] leading-relaxed ${textMuted}`}>
+                        {lang === 'en' ? 'Items included: ' : 'รายการในหมวดนี้: '}
+                        <span className="font-medium">{previewCats}</span>
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                        ชื่อร้าน / ชื่อกลุ่ม
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={createForm.venueName}
+                        onKeyDown={preventEnterSubmit}
+                        onChange={(e) => setCreateForm((p) => ({ ...p, venueName: e.target.value }))}
+                        placeholder={chosenCreateType.venuePlaceholder}
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                      />
+                    </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="min-w-0 overflow-hidden">
@@ -3621,7 +4069,7 @@ export default function BarSplitTab({
 
                 <div>
                   <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                    ชื่อคนที่ออกค่าเหล้าก่อน
+                    ชื่อคนที่ออกเงินก่อน
                   </label>
                   <input
                     type="text"
@@ -3654,6 +4102,8 @@ export default function BarSplitTab({
                   สร้างกลุ่ม
                 </button>
               </form>
+                );
+              })()}
             </div>
           </div>,
           document.body
