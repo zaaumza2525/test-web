@@ -16,6 +16,21 @@ const THAI_MONTHS_SHORT = [
   'ธ.ค.',
 ];
 
+const EN_MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
 function isLentType(type) {
   return type === 'transfer_out' || type === 'debt_they_owe' || type === 'offset_we_pay';
 }
@@ -45,25 +60,54 @@ export default function DashboardChart({
   title = 'กราฟสรุปภาพรวม',
   dropdownAllLabel = 'รวมทั้งหมด (ทุกคน)',
   scopeItems = null,
+  lang = 'th',
 }) {
+  const isEn = lang === 'en';
   const [selectedScope, setSelectedScope] = useState('all');
   const [chartViewMode, setChartViewMode] = useState('monthly'); // 'monthly' | 'compare'
   const [activeMonthIdx, setActiveMonthIdx] = useState(null);
+  const [nameSort, setNameSort] = useState('latest'); // 'latest' | 'az' | 'za' | 'newest' | 'oldest'
 
   const isCustomScopeMode = Array.isArray(scopeItems);
 
   const dropdownOptions = useMemo(() => {
-    if (isCustomScopeMode) {
-      return scopeItems.map((item) => ({
-        id: item.id,
-        label: item.sublabel ? `${item.label} (${item.sublabel})` : item.label,
-      }));
+    const raw = isCustomScopeMode
+      ? scopeItems.map((item, idx) => ({
+          id: item.id,
+          label: item.sublabel ? `${item.label} (${item.sublabel})` : item.label,
+          sortName: item.label || '',
+          lastDate: '',
+          firstDate: '',
+          idx,
+        }))
+      : (peopleList || []).map((p, idx) => {
+          const txs = Array.isArray(p.transactions) ? p.transactions : [];
+          const dates = txs.map((t) => `${t.date || ''} ${t.time || ''}`).filter(Boolean).sort();
+          return {
+            id: p.name,
+            label: p.nickname && p.nickname !== p.name ? `${p.name} (${p.nickname})` : p.name,
+            sortName: p.name || '',
+            lastDate: p.lastDate || dates[dates.length - 1] || '',
+            firstDate: dates[0] || p.lastDate || '',
+            idx,
+          };
+        });
+
+    const sorted = [...raw];
+    if (nameSort === 'az') {
+      sorted.sort((a, b) => a.sortName.localeCompare(b.sortName, 'th'));
+    } else if (nameSort === 'za') {
+      sorted.sort((a, b) => b.sortName.localeCompare(a.sortName, 'th'));
+    } else if (nameSort === 'newest') {
+      sorted.sort((a, b) => (b.lastDate || '').localeCompare(a.lastDate || ''));
+    } else if (nameSort === 'oldest') {
+      sorted.sort((a, b) => (a.firstDate || '9999').localeCompare(b.firstDate || '9999'));
+    } else {
+      // 'latest': by latest activity
+      sorted.sort((a, b) => (b.lastDate || '').localeCompare(a.lastDate || '') || a.idx - b.idx);
     }
-    return (peopleList || []).map((p) => ({
-      id: p.name,
-      label: p.nickname && p.nickname !== p.name ? `${p.name} (${p.nickname})` : p.name,
-    }));
-  }, [isCustomScopeMode, scopeItems, peopleList]);
+    return sorted;
+  }, [isCustomScopeMode, scopeItems, peopleList, nameSort]);
 
   const activeScope = useMemo(() => {
     if (selectedScope === 'all') return 'all';
@@ -103,11 +147,12 @@ export default function DashboardChart({
       const y = d.getFullYear();
       const m = d.getMonth();
       const key = `${y}-${String(m + 1).padStart(2, '0')}`;
-      const shortBe = String((y + 543) % 100).padStart(2, '0');
+      const shortYear = isEn ? String(y).slice(-2) : String((y + 543) % 100).padStart(2, '0');
+      const monthLabel = isEn ? EN_MONTHS_SHORT[m] : THAI_MONTHS_SHORT[m];
       const bucket = {
         key,
-        label: `${THAI_MONTHS_SHORT[m]} ${shortBe}`,
-        shortLabel: THAI_MONTHS_SHORT[m],
+        label: `${monthLabel} ${shortYear}`,
+        shortLabel: monthLabel,
         lent: 0,
         repaid: 0,
       };
@@ -155,7 +200,7 @@ export default function DashboardChart({
       maxMonthVal,
       txCount: scopedTxs.length,
     };
-  }, [scopedTxs]);
+  }, [scopedTxs, isEn]);
 
   const compareItems = useMemo(() => {
     if (isCustomScopeMode) {
@@ -245,8 +290,9 @@ export default function DashboardChart({
             <h2 className="text-sm sm:text-base font-semibold tracking-tight truncate">{title}</h2>
           </div>
           <p className={`text-xs mt-0.5 truncate ${textMuted}`}>
-            แสดงข้อมูล: <span className="font-semibold">{activeScopeLabel}</span> ·{' '}
-            {summary.txCount} รายการ
+            {isEn ? 'Showing: ' : 'แสดงข้อมูล: '}
+            <span className="font-semibold">{activeScopeLabel}</span> · {summary.txCount}{' '}
+            {isEn ? 'records' : 'รายการ'}
           </p>
         </div>
 
@@ -265,7 +311,7 @@ export default function DashboardChart({
                 }`}
               >
                 <Calendar className="w-3 h-3" />
-                <span>รายเดือน</span>
+                <span>{isEn ? 'Monthly' : 'รายเดือน'}</span>
               </button>
               <button
                 type="button"
@@ -279,16 +325,43 @@ export default function DashboardChart({
                 }`}
               >
                 <Users className="w-3 h-3" />
-                <span>{isCustomScopeMode ? 'เทียบผู้ใช้' : 'เทียบบุคคล'}</span>
+                <span>
+                  {isCustomScopeMode
+                    ? isEn
+                      ? 'Compare Users'
+                      : 'เทียบผู้ใช้'
+                    : isEn
+                    ? 'Compare'
+                    : 'เทียบบุคคล'}
+                </span>
               </button>
             </div>
           )}
 
-          <div className="relative flex-1 sm:flex-initial min-w-[180px] sm:min-w-[220px]">
+          {/* Sort dropdown (matching History) */}
+          <div className="relative shrink-0">
+            <select
+              value={nameSort}
+              onChange={(e) => setNameSort(e.target.value)}
+              aria-label={isEn ? 'Sort names' : 'เรียงลำดับรายชื่อ'}
+              className={`appearance-none pl-3 pr-8 py-2 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${inputCls}`}
+            >
+              <option value="latest">{isEn ? 'Latest' : 'ล่าสุด'}</option>
+              <option value="az">{isEn ? 'A-Z' : 'ก-ฮ'}</option>
+              <option value="za">{isEn ? 'Z-A' : 'ฮ-ก'}</option>
+              <option value="newest">{isEn ? 'Newest' : 'ใหม่'}</option>
+              <option value="oldest">{isEn ? 'Oldest' : 'เก่า'}</option>
+            </select>
+            <ChevronDown
+              className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${textMuted}`}
+            />
+          </div>
+
+          <div className="relative flex-1 sm:flex-initial min-w-[160px] sm:min-w-[200px]">
             <select
               value={activeScope}
               onChange={(e) => setSelectedScope(e.target.value)}
-              aria-label="เลือกขอบเขตกราฟสรุป"
+              aria-label={isEn ? 'Select summary scope' : 'เลือกขอบเขตกราฟสรุป'}
               className={`w-full appearance-none pl-3.5 pr-9 py-2 rounded-xl border text-xs sm:text-sm font-semibold outline-none cursor-pointer ${inputCls}`}
             >
               <option value="all">{dropdownAllLabel}</option>
@@ -308,14 +381,18 @@ export default function DashboardChart({
       {summary.txCount === 0 ? (
         <div className={`rounded-2xl border p-8 text-center ${bgSubtle}`}>
           <BarChart3 className={`w-7 h-7 mx-auto mb-2 opacity-50 ${textMuted}`} />
-          <p className="text-xs sm:text-sm font-semibold">ยังไม่มีรายการสำหรับแสดงกราฟ</p>
+          <p className="text-xs sm:text-sm font-semibold">
+            {isEn ? 'No records to display in chart' : 'ยังไม่มีรายการสำหรับแสดงกราฟ'}
+          </p>
           <p className={`text-[11px] mt-1 ${textMuted}`}>
-            ลองเปลี่ยนตัวกรองด้านบน หรือเพิ่มรายการใหม่
+            {isEn
+              ? 'Try changing the filter above or adding a new record'
+              : 'ลองเปลี่ยนตัวกรองด้านบน หรือเพิ่มรายการใหม่'}
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-          {/* Left: Donut Ratio Ring */}
+          {/* Left: Donut Ratio Ring (Green = ให้ยืม / Red = ต้องคืน) */}
           <div
             className={`lg:col-span-4 rounded-2xl border p-4 flex sm:flex-row lg:flex-col items-center justify-between lg:justify-center gap-4 ${bgSubtle}`}
           >
@@ -335,7 +412,7 @@ export default function DashboardChart({
                     cy={donutSize / 2}
                     r={donutRadius}
                     fill="none"
-                    stroke="#E11D48"
+                    stroke="#10B981"
                     strokeWidth={donutStroke}
                     strokeDasharray={`${lentLen} ${donutCirc}`}
                     strokeDashoffset={0}
@@ -347,7 +424,7 @@ export default function DashboardChart({
                     cy={donutSize / 2}
                     r={donutRadius}
                     fill="none"
-                    stroke="#10B981"
+                    stroke="#E11D48"
                     strokeWidth={donutStroke}
                     strokeDasharray={`${repaidLen} ${donutCirc}`}
                     strokeDashoffset={-lentLen}
@@ -356,30 +433,36 @@ export default function DashboardChart({
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center leading-none">
                 <span className="text-lg font-bold tabular-nums">{summary.pctRepaid}%</span>
-                <span className={`text-[10px] mt-1 font-medium ${textMuted}`}>สัดส่วนคืน</span>
+                <span className={`text-[10px] mt-1 font-medium ${textMuted}`}>
+                  {isEn ? 'Return Ratio' : 'สัดส่วนคืน'}
+                </span>
               </div>
             </div>
 
             <div className="space-y-1.5 text-xs w-full max-w-[200px]">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-600 shrink-0" />
-                  <span className={textMuted}>ให้ยืม</span>
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                  <span className={textMuted}>{isEn ? 'Lent' : 'ให้ยืม'}</span>
                 </span>
-                <span className="font-semibold tabular-nums">฿{formatMoney(summary.totalLent)}</span>
+                <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                  ฿{formatMoney(summary.totalLent)}
+                </span>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-                  <span className={textMuted}>ได้คืน</span>
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-600 shrink-0" />
+                  <span className={textMuted}>{isEn ? 'Must Return' : 'ต้องคืน'}</span>
                 </span>
-                <span className="font-semibold tabular-nums">฿{formatMoney(summary.totalRepaid)}</span>
+                <span className="font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                  ฿{formatMoney(summary.totalRepaid)}
+                </span>
               </div>
               {summary.totalOffset > 0 && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
-                    <span className={textMuted}>หักค่าใช้จ่าย</span>
+                    <span className={textMuted}>{isEn ? 'Expense Offset' : 'หักค่าใช้จ่าย'}</span>
                   </span>
                   <span className="font-semibold tabular-nums">
                     ฿{formatMoney(summary.totalOffset)}
@@ -395,16 +478,16 @@ export default function DashboardChart({
               <>
                 <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
                   <span className="font-semibold">
-                    แนวโน้ม 6 เดือนล่าสุด · {highlightedMonth?.label}
+                    {isEn ? 'Last 6 Months Trend' : 'แนวโน้ม 6 เดือนล่าสุด'} · {highlightedMonth?.label}
                   </span>
                   <div className="flex items-center gap-3 tabular-nums text-[11px]">
                     <span className="inline-flex items-center gap-1 font-semibold">
-                      <span className="w-2 h-2 rounded-full bg-rose-600" />
-                      ให้ยืม ฿{formatMoney(highlightedMonth?.lent || 0)}
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      {isEn ? 'Lent' : 'ให้ยืม'} ฿{formatMoney(highlightedMonth?.lent || 0)}
                     </span>
                     <span className="inline-flex items-center gap-1 font-semibold">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                      ได้คืน ฿{formatMoney(highlightedMonth?.repaid || 0)}
+                      <span className="w-2 h-2 rounded-full bg-rose-600" />
+                      {isEn ? 'Must Return' : 'ต้องคืน'} ฿{formatMoney(highlightedMonth?.repaid || 0)}
                     </span>
                   </div>
                 </div>
@@ -414,7 +497,7 @@ export default function DashboardChart({
                     viewBox={`0 0 ${svgW} ${svgH}`}
                     className="w-full h-auto select-none overflow-visible"
                     role="img"
-                    aria-label="กราฟแท่งสรุปยอด 6 เดือนล่าสุด"
+                    aria-label={isEn ? 'Last 6 months bar chart' : 'กราฟแท่งสรุปยอด 6 เดือนล่าสุด'}
                   >
                     {[0, 1, 2, 3].map((step) => {
                       const ratio = step / 3;
@@ -478,7 +561,7 @@ export default function DashboardChart({
                             width={barW}
                             height={lentH}
                             rx="4"
-                            fill="#E11D48"
+                            fill="#10B981"
                             opacity={isSelected ? 1 : 0.85}
                           />
                           <rect
@@ -487,7 +570,7 @@ export default function DashboardChart({
                             width={barW}
                             height={repaidH}
                             rx="4"
-                            fill="#10B981"
+                            fill="#E11D48"
                             opacity={isSelected ? 1 : 0.85}
                           />
                           <text
@@ -519,10 +602,16 @@ export default function DashboardChart({
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold">
                     {isCustomScopeMode
-                      ? 'เปรียบเทียบยอดตามบัญชีผู้ใช้ (กดเพื่อเจาะดู)'
+                      ? isEn
+                        ? 'Compare by User Account (tap to drill down)'
+                        : 'เปรียบเทียบยอดตามบัญชีผู้ใช้ (กดเพื่อเจาะดู)'
+                      : isEn
+                      ? 'Top People Comparison (tap to drill down)'
                       : 'เปรียบเทียบยอดรายบุคคลสูงสุด (กดเพื่อเจาะดู)'}
                   </span>
-                  <span className={`text-[11px] ${textMuted}`}>สูงสุด {compareItems.length} อันดับ</span>
+                  <span className={`text-[11px] ${textMuted}`}>
+                    {isEn ? `Top ${compareItems.length}` : `สูงสุด ${compareItems.length} อันดับ`}
+                  </span>
                 </div>
                 <div className="space-y-2">
                   {(() => {

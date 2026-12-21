@@ -485,6 +485,13 @@ export default function BarSplitTab({
     consumers: [], // empty array = everyone in the group
   });
 
+  // Multiple Pre-Paid Bills (จ่ายก่อนหลายบิล -> รวมที่คนเดียวแล้วโอนคืน, ไม่รวมใน PDF)
+  const [advanceForm, setAdvanceForm] = useState({
+    payerName: '',
+    amount: '',
+    note: '',
+  });
+
   // QR Viewer ({ group, amountOverride?, memberLabel?, drinks?, memberId?, memberObj? }) & Slip Lightbox
   const [qrViewerData, setQrViewerData] = useState(null);
   const [viewingSlipImg, setViewingSlipImg] = useState(null);
@@ -503,6 +510,53 @@ export default function BarSplitTab({
     () => barSplits.find((g) => g.id === selectedGroupId) || null,
     [barSplits, selectedGroupId]
   );
+
+  const handleAddAdvancePayment = (e) => {
+    e.preventDefault();
+    if (!selectedGroup) return;
+    const name = advanceForm.payerName.trim();
+    const amt = parseFloat(advanceForm.amount);
+    if (!name) {
+      showToastMessage(
+        lang === 'en' ? 'Please enter who paid in advance' : 'กรุณาระบุชื่อคนที่จ่ายก่อน',
+        'error'
+      );
+      return;
+    }
+    if (isNaN(amt) || amt <= 0) {
+      showToastMessage(
+        lang === 'en' ? 'Please enter an amount greater than 0' : 'กรุณาระบุยอดที่จ่ายก่อนมากกว่า 0',
+        'error'
+      );
+      return;
+    }
+    const nextBill = {
+      id: `adv-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      payerName: name,
+      amount: amt,
+      note: advanceForm.note.trim(),
+      createdAt: Date.now(),
+    };
+    updateGroup(selectedGroup.id, (g) => ({
+      ...g,
+      advancePayments: [...(Array.isArray(g.advancePayments) ? g.advancePayments : []), nextBill],
+    }));
+    setAdvanceForm({ payerName: '', amount: '', note: '' });
+    showToastMessage(
+      lang === 'en' ? `Added advance bill for ${name}` : `เพิ่มบิลจ่ายก่อนของ ${name} แล้ว`,
+      'success'
+    );
+  };
+
+  const handleRemoveAdvancePayment = (advId) => {
+    if (!selectedGroup) return;
+    updateGroup(selectedGroup.id, (g) => ({
+      ...g,
+      advancePayments: (Array.isArray(g.advancePayments) ? g.advancePayments : []).filter(
+        (a) => a.id !== advId
+      ),
+    }));
+  };
 
   // Auto-check legacy unverified slips when opening a group and remove any non-bank images
   useEffect(() => {
@@ -655,7 +709,7 @@ export default function BarSplitTab({
 
   const handleCreateGroup = (e) => {
     e.preventDefault();
-    const venue = createForm.venueName.trim() || 'วงร้านเหล้า';
+    const venue = createForm.venueName.trim() || 'วงหารค่าใช้จ่าย';
     const rawNames = createForm.memberNamesInput
       .split(/[,\n]+/)
       .map((s) => s.trim())
@@ -698,7 +752,7 @@ export default function BarSplitTab({
   const handleDeleteGroup = (groupId) => {
     setBarSplits((prev) => prev.filter((g) => g.id !== groupId));
     if (selectedGroupId === groupId) setSelectedGroupId(null);
-    showToastMessage('ลบกลุ่มหารร้านเหล้าแล้ว', 'neutral');
+    showToastMessage('ลบกลุ่มหารค่าใช้จ่ายแล้ว', 'neutral');
   };
 
   const handleAddMember = (e) => {
@@ -1191,7 +1245,7 @@ export default function BarSplitTab({
   const handleCopySummary = (group) => {
     const t = getGroupCalculations(group);
     const lines = [
-      `สรุปหารร้านเหล้า: ${group.venueName}`,
+      `สรุปหารค่าใช้จ่าย: ${group.venueName}`,
       `วันที่: ${formatThaiDateLabel(group.date)}`,
       `จำนวนคน: ${t.people} คน`,
       `------------------------`,
@@ -1477,26 +1531,40 @@ export default function BarSplitTab({
 
                 {/* Total vs Remaining Unpaid / Per Person */}
                 <div className="grid grid-cols-2 gap-3">
-                  <div className={`rounded-2xl border p-4 ${bgSubtle}`}>
-                    <p className={`text-xs font-medium ${textMuted}`}>ยอดรวมทั้งโต๊ะ</p>
-                    <p className="text-xl sm:text-3xl font-bold tabular-nums mt-1 truncate">
+                  <div
+                    className={`rounded-2xl border p-4 transition-colors ${
+                      darkMode
+                        ? 'bg-indigo-500/10 border-indigo-500/30 text-white'
+                        : 'bg-gradient-to-br from-indigo-50/90 via-white/95 to-blue-50/90 border-indigo-200/85 text-slate-900 shadow-sm'
+                    }`}
+                  >
+                    <p className={`text-xs font-medium ${darkMode ? 'text-indigo-200' : 'text-indigo-700'}`}>
+                      {lang === 'en' ? 'Table Grand Total' : 'ยอดรวมทั้งโต๊ะ'}
+                    </p>
+                    <p className="text-xl sm:text-3xl font-bold tabular-nums mt-1 truncate text-indigo-600 dark:text-indigo-400">
                       ฿{formatMoney(calc.total)}
                     </p>
                     {hasMembers && calc.paidCount > 0 && (
                       <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">
-                        โอนแล้ว ฿{formatMoney(calc.paidTotal)} ({calc.paidCount}/{calc.payingMembersCount}{' '}
-                        คน)
+                        {lang === 'en' ? 'Paid' : 'โอนแล้ว'} ฿{formatMoney(calc.paidTotal)} ({calc.paidCount}/{calc.payingMembersCount}{' '}
+                        {lang === 'en' ? 'ppl' : 'คน'})
                       </p>
                     )}
                     {hasMembers && calc.treatedMembers.length > 0 && (
                       <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400 mt-0.5 tabular-nums">
-                        มีคนเลี้ยง {calc.treatedMembers.length} คน (หาร {calc.people} คนเท่าเดิม)
+                        {lang === 'en'
+                          ? `${calc.treatedMembers.length} treated (split by ${calc.people})`
+                          : `มีคนเลี้ยง ${calc.treatedMembers.length} คน (หาร ${calc.people} คนเท่าเดิม)`}
                       </p>
                     )}
                   </div>
                   <div
                     className={`rounded-2xl border p-4 backdrop-blur-md transition-colors ${
-                      darkMode
+                      hasMembers && calc.unpaidTotal > 0
+                        ? darkMode
+                          ? 'bg-rose-500/10 text-white border-rose-500/35'
+                          : 'bg-gradient-to-br from-rose-50/90 via-white/95 to-pink-50/90 text-slate-900 border-rose-200/85 shadow-sm'
+                        : darkMode
                         ? 'bg-[#0F172A]/90 text-white border-slate-700/80'
                         : 'bg-gradient-to-br from-emerald-50/90 via-white/90 to-sky-50/90 text-slate-900 border-emerald-200/85 shadow-sm'
                     }`}
@@ -1506,10 +1574,18 @@ export default function BarSplitTab({
                         <div className="flex items-center justify-between gap-1.5 flex-wrap">
                           <p
                             className={`text-xs font-medium ${
-                              darkMode ? 'text-slate-300' : 'text-slate-600'
+                              calc.unpaidTotal > 0
+                                ? darkMode
+                                  ? 'text-rose-200'
+                                  : 'text-rose-700'
+                                : darkMode
+                                ? 'text-slate-300'
+                                : 'text-slate-600'
                             }`}
                           >
-                            ยอดที่ยังไม่ได้จ่าย ({calc.unpaidMembers.length} คน)
+                            {lang === 'en'
+                              ? `Unpaid Total (${calc.unpaidMembers.length})`
+                              : `ยอดที่ยังไม่ได้จ่าย (${calc.unpaidMembers.length} คน)`}
                           </p>
                           {calc.unpaidMembers.length === 0 && calc.total > 0 && (
                             <span
@@ -1519,13 +1595,19 @@ export default function BarSplitTab({
                                   : 'bg-emerald-100 text-emerald-700 border-emerald-200'
                               }`}
                             >
-                              ครบทุกคนแล้ว ✓
+                              {lang === 'en' ? 'All paid ✓' : 'ครบทุกคนแล้ว ✓'}
                             </span>
                           )}
                         </div>
                         <p
                           className={`text-xl sm:text-3xl font-bold tabular-nums mt-1 truncate ${
-                            darkMode ? 'text-emerald-400' : 'text-emerald-600'
+                            calc.unpaidTotal > 0
+                              ? darkMode
+                                ? 'text-rose-400'
+                                : 'text-rose-600'
+                              : darkMode
+                              ? 'text-emerald-400'
+                              : 'text-emerald-600'
                           }`}
                         >
                           ฿{formatMoney(calc.unpaidTotal)}
@@ -1535,7 +1617,9 @@ export default function BarSplitTab({
                             darkMode ? 'text-slate-400' : 'text-slate-500'
                           }`}
                         >
-                          เฉลี่ยทั้งโต๊ะ ฿{formatMoney(calc.perPerson)}/คน
+                          {lang === 'en'
+                            ? `Avg ฿${formatMoney(calc.perPerson)}/person`
+                            : `เฉลี่ยทั้งโต๊ะ ฿${formatMoney(calc.perPerson)}/คน`}
                         </p>
                       </>
                     ) : (
@@ -1545,11 +1629,13 @@ export default function BarSplitTab({
                             darkMode ? 'text-slate-300' : 'text-slate-600'
                           }`}
                         >
-                          ตกคนละ ({calc.people} คน)
+                          {lang === 'en'
+                            ? `Per Person (${calc.people})`
+                            : `ตกคนละ (${calc.people} คน)`}
                         </p>
                         <p
                           className={`text-2xl sm:text-3xl font-bold tabular-nums mt-1 ${
-                            darkMode ? 'text-emerald-400' : 'text-emerald-600'
+                            darkMode ? 'text-rose-400' : 'text-rose-600'
                           }`}
                         >
                           ฿{formatMoney(calc.perPerson)}
@@ -1576,503 +1662,6 @@ export default function BarSplitTab({
                         </p>
                       </div>
                     ))}
-                  </div>
-                )}
-              </section>
-
-              {/* Members Section + Treat-Friend + Paid Checkboxes + Collapsed Rows */}
-              <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div>
-                    <h3 className="text-sm font-semibold flex items-center gap-1.5 flex-wrap">
-                      <Users className="w-4 h-4" />
-                      <span>รายชื่อคนในวง &amp; ยอดที่ต้องจ่ายแยกคน ({calc.members.length} คน)</span>
-                    </h3>
-                    {hasMembers ? (
-                      <p className={`text-xs mt-0.5 tabular-nums ${textMuted}`}>
-                        ยังไม่จ่าย {calc.unpaidMembers.length} คน (฿{formatMoney(calc.unpaidTotal)}) ·
-                        โอนแล้ว {calc.paidCount} คน
-                        {calc.treatedMembers.length > 0
-                          ? ` · เลี้ยง ${calc.treatedMembers.length} คน`
-                          : ''}
-                      </p>
-                    ) : (
-                      <p className={`text-xs mt-0.5 ${textMuted}`}>
-                        ใส่ชื่อคนที่มา แล้วติ๊กเลือกว่าใครกินรายการไหน ระบบจะหารเฉพาะรายการที่คนนั้นกิน
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                    <form onSubmit={handleAddMember} className="flex items-center gap-2 flex-1 sm:flex-initial">
-                      <input
-                        type="text"
-                        value={newMemberName}
-                        onChange={(e) => setNewMemberName(e.target.value)}
-                        placeholder={
-                          lang === 'en'
-                            ? 'Friend names (comma separated)'
-                            : 'ใส่ชื่อเพื่อน (คั่นด้วย , ได้)'
-                        }
-                        className={`flex-1 sm:w-48 px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
-                      />
-                      <button
-                        type="submit"
-                        className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${btnPrimary}`}
-                      >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        <span>{lang === 'en' ? 'Add' : 'เพิ่มชื่อ'}</span>
-                      </button>
-                    </form>
-                  </div>
-                </div>
-
-                {calc.members.length === 0 ? (
-                  <div className={`rounded-xl border p-4 text-center ${bgSubtle}`}>
-                    <p className={`text-xs ${textMuted}`}>
-                      {lang === 'en'
-                        ? 'No members added yet — add friends above to split per item'
-                        : 'ยังไม่ได้ใส่ชื่อสมาชิก — ใส่ชื่อเพื่อนด้านบนเพื่อแยกว่าใครกินอะไรและต้องจ่ายกี่บาท'}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {/* Unpaid Members (Expanded Cards) */}
-                    {calc.unpaidMembers.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                        {calc.unpaidMembers.map((m) => {
-                          const payableDrinks = (m.drinks || []).filter((d) => !d.effectiveSponsorId);
-                          const remainingOwnTotal = payableDrinks.reduce(
-                            (sum, d) => sum + (Number(d.share) || 0),
-                            0
-                          );
-                          const combinedDrinksForQr = [
-                            ...payableDrinks.map((d) => ({
-                              id: d.id,
-                              label: d.label,
-                              qty: d.qty,
-                              share: d.share,
-                              sponsorName: '',
-                            })),
-                            ...(m.treatingItems || []).map((tr) => ({
-                              id: `treat-${tr.memberId}-${tr.itemId || 'all'}`,
-                              label: tr.memberName,
-                              treatedMemberName: tr.memberName,
-                              itemLabel: tr.isFullTreat
-                                ? lang === 'en'
-                                  ? 'All items'
-                                  : 'ทั้งหมด'
-                                : tr.itemLabel,
-                              qty: tr.qty || 1,
-                              share: tr.amount,
-                              isTreat: true,
-                            })),
-                          ];
-                          const eligibleSponsors = calc.members.filter(
-                            (cand) =>
-                              cand.id !== m.id &&
-                              !wouldCreateTreatCycle(selectedGroup.members || [], m.id, cand.id)
-                          );
-                          const selectedCardSponsorId = eligibleSponsors.some(
-                            (s) => s.id === cardSponsorPick[m.id]
-                          )
-                            ? cardSponsorPick[m.id]
-                            : '';
-                          const selectedCardSponsorObj = eligibleSponsors.find(
-                            (s) => s.id === selectedCardSponsorId
-                          );
-                          const catGroupsMap = {};
-                          payableDrinks.forEach((d) => {
-                            const catKey = d.category === 'other'
-                              ? `other:${String(d.customCategory || '').trim() || 'other'}`
-                              : d.category || 'liquor';
-                            const catLabel = getItemCategoryDisplay(d);
-                            if (!catGroupsMap[catKey]) {
-                              catGroupsMap[catKey] = { key: catKey, label: catLabel, itemIds: [], total: 0 };
-                            }
-                            catGroupsMap[catKey].itemIds.push(d.id);
-                            catGroupsMap[catKey].total += Number(d.share) || 0;
-                          });
-                          const multiCatGroups = Object.values(catGroupsMap).filter(
-                            (g) => g.itemIds.length > 1
-                          );
-                          return (
-                            <div
-                              key={m.id}
-                              className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 ${bgSubtle}`}
-                            >
-                              <div>
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleToggleMemberPaid(m.id)}
-                                      className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${bgCard} hover:border-emerald-500`}
-                                      title="ติ๊กว่าโอนแล้ว"
-                                      aria-label={`ติ๊กว่า ${m.name} โอนแล้ว`}
-                                    >
-                                      <span className="w-2.5 h-2.5 rounded-sm border border-slate-400/60" />
-                                    </button>
-                                    <span className="text-sm font-semibold truncate">{m.name}</span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    <span className="text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                                      ฿{formatMoney(m.total)}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoveMember(m.id)}
-                                      className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
-                                      title="ลบชื่อนี้ออกจากวง"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {payableDrinks.length === 0 ? (
-                                  <p className={`text-[11px] mt-1.5 ${textMuted}`}>
-                                    {m.drinks.length > 0
-                                      ? lang === 'en'
-                                        ? 'All own items treated by others'
-                                        : 'รายการตัวเองมีคนจ่ายให้ครบแล้ว'
-                                      : lang === 'en'
-                                      ? 'No items yet'
-                                      : 'ยังไม่มีรายการที่กิน'}
-                                  </p>
-                                ) : (
-                                  <div className="mt-2 space-y-1">
-                                    {payableDrinks.map((d, i) => {
-                                      const cat = getCategoryMeta(d.category);
-                                      return (
-                                        <div
-                                          key={`${d.id}-${i}`}
-                                          className="flex items-center justify-between gap-2 text-[11px]"
-                                        >
-                                          <span className="flex items-center gap-1.5 min-w-0">
-                                            <span
-                                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`}
-                                            />
-                                            <span className="truncate">
-                                              {d.label}
-                                              {d.qty > 1 ? ` ×${d.qty}` : ''}
-                                            </span>
-                                          </span>
-                                          <span className={`tabular-nums shrink-0 ${textMuted}`}>
-                                            ฿{formatMoney(d.share)}
-                                          </span>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-
-                                {m.treatingItems && m.treatingItems.length > 0 && (
-                                  <div className="mt-2 pt-2 border-t border-amber-200/70 dark:border-amber-500/20 space-y-1">
-                                    {m.treatingItems.map((tr) => (
-                                      <div
-                                        key={`${tr.memberId}-${tr.itemId || 'all'}`}
-                                        className="flex items-center justify-between gap-2 text-[11px]"
-                                      >
-                                        <span className="inline-flex items-center gap-1 min-w-0 text-amber-700 dark:text-amber-300 font-semibold">
-                                          <Gift className="w-3 h-3 shrink-0" />
-                                          <span className="truncate">
-                                            {tr.isFullTreat
-                                              ? lang === 'en'
-                                                ? `Treat ${tr.memberName} (All)`
-                                                : `เลี้ยง ${tr.memberName} (ทั้งหมด)`
-                                              : `${lang === 'en' ? 'Treat' : 'เลี้ยง'} ${tr.memberName} · ${tr.itemLabel}${
-                                                  tr.qty > 1 ? ` ×${tr.qty}` : ''
-                                                }`}
-                                          </span>
-                                        </span>
-                                        <span className="inline-flex items-center gap-1 shrink-0">
-                                          <span className="tabular-nums font-semibold text-amber-700 dark:text-amber-300">
-                                            ฿{formatMoney(tr.amount)}
-                                          </span>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              tr.isFullTreat
-                                                ? handleSetMemberTreatedBy(tr.memberId, '')
-                                                : handleSetItemTreatedBy(tr.itemId, tr.memberId, '')
-                                            }
-                                            className="w-4 h-4 rounded flex items-center justify-center text-rose-500 hover:bg-rose-500/10 cursor-pointer"
-                                            title={`ยกเลิกเลี้ยง ${tr.memberName}`}
-                                            aria-label={`ยกเลิกเลี้ยง ${tr.memberName}`}
-                                          >
-                                            <X className="w-3 h-3" />
-                                          </button>
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="space-y-1.5">
-                                {eligibleSponsors.length > 0 && payableDrinks.length > 0 && (
-                                  <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                                      <span className={`shrink-0 ${textMuted}`}>
-                                        {lang === 'en' ? 'Paid by?' : 'มีคนจ่ายให้?'}
-                                      </span>
-                                      <select
-                                        value={selectedCardSponsorId}
-                                        onChange={(e) => {
-                                          const val = e.target.value;
-                                          setCardSponsorPick((prev) => ({
-                                            ...prev,
-                                            [m.id]: val,
-                                          }));
-                                        }}
-                                        aria-label={`เลือกคนจ่ายให้ ${m.name}`}
-                                        className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-medium outline-none cursor-pointer ${inputCls}`}
-                                      >
-                                        <option value="">
-                                          {lang === 'en' ? 'Pays self' : 'จ่ายเอง'}
-                                        </option>
-                                        {eligibleSponsors.map((cand) => (
-                                          <option key={cand.id} value={cand.id}>
-                                            {cand.name}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-
-                                    {selectedCardSponsorId && (
-                                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                                        <span className="shrink-0 font-semibold text-amber-600 dark:text-amber-400">
-                                          {lang === 'en' ? 'Which item?' : 'จ่ายอะไรให้?'}
-                                        </span>
-                                        <select
-                                          value=""
-                                          onChange={(e) => {
-                                            const choice = e.target.value;
-                                            if (!choice) return;
-                                            if (choice === 'all') {
-                                              handleSetMemberTreatedBy(m.id, selectedCardSponsorId);
-                                            } else if (choice.startsWith('cat:')) {
-                                              const catKey = choice.slice(4);
-                                              const ids = catGroupsMap[catKey]?.itemIds || [];
-                                              handleSetMultipleItemsTreatedBy(
-                                                ids,
-                                                m.id,
-                                                selectedCardSponsorId
-                                              );
-                                            } else if (choice.startsWith('item:')) {
-                                              const itemId = choice.slice(5);
-                                              handleSetItemTreatedBy(
-                                                itemId,
-                                                m.id,
-                                                selectedCardSponsorId
-                                              );
-                                            }
-                                            setCardSponsorPick((prev) => ({ ...prev, [m.id]: '' }));
-                                          }}
-                                          aria-label={`เลือกรายการที่ ${selectedCardSponsorObj?.name || ''} จ่ายให้ ${m.name}`}
-                                          className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-semibold outline-none cursor-pointer ${inputCls} ${
-                                            darkMode
-                                              ? '!border-amber-400/75 text-amber-200'
-                                              : '!border-amber-400 text-amber-800'
-                                          }`}
-                                        >
-                                          <option value="">
-                                            {lang === 'en'
-                                              ? `-- Select item (${selectedCardSponsorObj?.name || ''}) --`
-                                              : `-- เลือกรายการที่จ่ายให้ --`}
-                                          </option>
-                                          <option value="all">
-                                            {lang === 'en'
-                                              ? `All remaining items (฿${formatMoney(remainingOwnTotal)})`
-                                              : `ทั้งหมด (${payableDrinks.length} รายการ · ฿${formatMoney(remainingOwnTotal)})`}
-                                          </option>
-                                          {multiCatGroups.map((cg) => (
-                                            <option key={cg.key} value={`cat:${cg.key}`}>
-                                              {lang === 'en'
-                                                ? `All ${cg.label} (${cg.itemIds.length} · ฿${formatMoney(cg.total)})`
-                                                : `หมวด${cg.label} ทั้งหมด (${cg.itemIds.length} · ฿${formatMoney(cg.total)})`}
-                                            </option>
-                                          ))}
-                                          {payableDrinks.map((d) => (
-                                            <option key={d.id} value={`item:${d.id}`}>
-                                              {getItemCategoryDisplay(d)} · {d.label}
-                                              {d.qty > 1 ? ` ×${d.qty}` : ''} (฿
-                                              {formatMoney(d.share)})
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
-
-                                {m.total > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setQrViewerData({
-                                        group: selectedGroup,
-                                        amountOverride: m.total,
-                                        memberLabel: m.name,
-                                        memberId: m.id,
-                                        memberObj: m,
-                                        drinks: combinedDrinksForQr,
-                                      })
-                                    }
-                                    className={`w-full min-h-[34px] rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${bgCard}`}
-                                  >
-                                    <QrCode className="w-3.5 h-3.5" />
-                                    <span>
-                                      {lang === 'en' ? `QR for ${m.name}` : `QR ยอดของ ${m.name}`}
-                                    </span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Treated Members (Compact Purple Rows) */}
-                    {calc.treatedMembers.length > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between px-1">
-                          <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                            {lang === 'en'
-                              ? `Treated (${calc.treatedMembers.length})`
-                              : `มีคนเลี้ยงแล้ว (${calc.treatedMembers.length} คน)`}
-                          </span>
-                          <span className={`text-[11px] ${textMuted}`}>
-                            {lang === 'en'
-                              ? 'Moved to sponsor balance'
-                              : 'ย้ายยอดไปรวมที่คนเลี้ยงแล้ว'}
-                          </span>
-                        </div>
-                        <div className="space-y-1.5">
-                          {calc.treatedMembers.map((m) => (
-                            <div
-                              key={m.id}
-                              className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
-                                darkMode
-                                  ? 'bg-amber-500/10 border-amber-500/25'
-                                  : 'bg-amber-50/70 border-amber-200'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0 flex-1">
-                                <Gift className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                                <span className="text-xs sm:text-sm font-semibold truncate">
-                                  {m.name}
-                                </span>
-                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-600/15 text-amber-700 dark:text-amber-300 shrink-0 truncate max-w-[140px]">
-                                  {m.primarySponsorName || m.treatedByName}{' '}
-                                  {lang === 'en' ? 'treats' : 'เลี้ยงให้'}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className={`hidden sm:inline text-[11px] tabular-nums ${textMuted}`}>
-                                  ({lang === 'en' ? 'was' : 'เดิม'} ฿{formatMoney(m.ownTotal)})
-                                </span>
-                                <span className="text-xs font-bold tabular-nums text-amber-700 dark:text-amber-300">
-                                  ฿0.00
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCancelAllTreatsForMember(m.id)}
-                                  className={`px-2 py-0.5 rounded-lg border text-[10px] font-semibold cursor-pointer ${bgCard}`}
-                                >
-                                  {lang === 'en' ? 'Undo' : 'ยกเลิก'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveMember(m.id)}
-                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
-                                  title="ลบชื่อนี้ออกจากวง"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Paid Members (Collapsed Compact Rows) */}
-                    {calc.paidMembers.length > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between px-1">
-                          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                            โอนแล้ว ({calc.paidMembers.length} คน · รวม ฿{formatMoney(calc.paidTotal)})
-                          </span>
-                          <span className={`text-[11px] tabular-nums ${textMuted}`}>
-                            คงเหลือที่ยังไม่ได้จ่าย ฿{formatMoney(calc.unpaidTotal)}
-                          </span>
-                        </div>
-                        <div className="space-y-1.5">
-                          {calc.paidMembers.map((m) => (
-                            <div
-                              key={m.id}
-                              className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
-                                darkMode
-                                  ? 'bg-emerald-500/10 border-emerald-500/25'
-                                  : 'bg-emerald-50/70 border-emerald-200'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2 min-w-0 flex-1">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleMemberPaid(m.id)}
-                                  className="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 cursor-pointer"
-                                  title="กดเพื่อยกเลิกติ๊กโอนแล้ว"
-                                  aria-label={`ยกเลิกสถานะโอนแล้วของ ${m.name}`}
-                                >
-                                  <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
-                                </button>
-                                <span className="text-xs sm:text-sm font-semibold truncate">
-                                  {m.name}
-                                </span>
-                                <span className="hidden sm:inline-flex text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 shrink-0">
-                                  โอนแล้ว
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                                <span className="text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                                  <span className="sm:hidden">โอนแล้ว </span>
-                                  <span className="hidden sm:inline">(จ่ายแล้ว </span>฿{formatMoney(m.total)}
-                                  <span className="hidden sm:inline">)</span>
-                                </span>
-                                <span className="hidden sm:inline text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                                  ฿0.00
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setReceiptMemberData({
-                                      group: selectedGroup,
-                                      member: m,
-                                    })
-                                  }
-                                  className={`px-2 py-1 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${bgCard} text-emerald-700 dark:text-emerald-300 hover:border-emerald-400`}
-                                  title="ออกใบเสร็จแยกรายการ"
-                                >
-                                  <Receipt className="w-3 h-3" />
-                                  <span>{lang === 'en' ? 'Receipt' : 'ใบเสร็จ'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveMember(m.id)}
-                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
-                                  title="ลบชื่อนี้ออกจากวง"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 )}
               </section>
@@ -2668,6 +2257,736 @@ export default function BarSplitTab({
                   </button>
                 </div>
               </div>
+
+              {/* Members Section + Treat-Friend + Paid Checkboxes + Collapsed Rows */}
+              <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div>
+                    <h3 className="text-sm font-semibold flex items-center gap-1.5 flex-wrap">
+                      <Users className="w-4 h-4" />
+                      <span>รายชื่อคนในวง &amp; ยอดที่ต้องจ่ายแยกคน ({calc.members.length} คน)</span>
+                    </h3>
+                    {hasMembers ? (
+                      <p className={`text-xs mt-0.5 tabular-nums ${textMuted}`}>
+                        ยังไม่จ่าย {calc.unpaidMembers.length} คน (฿{formatMoney(calc.unpaidTotal)}) ·
+                        โอนแล้ว {calc.paidCount} คน
+                        {calc.treatedMembers.length > 0
+                          ? ` · เลี้ยง ${calc.treatedMembers.length} คน`
+                          : ''}
+                      </p>
+                    ) : (
+                      <p className={`text-xs mt-0.5 ${textMuted}`}>
+                        ใส่ชื่อคนที่มา แล้วติ๊กเลือกว่าใครกินรายการไหน ระบบจะหารเฉพาะรายการที่คนนั้นกิน
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                    <form onSubmit={handleAddMember} className="flex items-center gap-2 flex-1 sm:flex-initial">
+                      <input
+                        type="text"
+                        value={newMemberName}
+                        onChange={(e) => setNewMemberName(e.target.value)}
+                        placeholder={
+                          lang === 'en'
+                            ? 'Friend names (comma separated)'
+                            : 'ใส่ชื่อเพื่อน (คั่นด้วย , ได้)'
+                        }
+                        className={`flex-1 sm:w-48 px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                      />
+                      <button
+                        type="submit"
+                        className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${btnPrimary}`}
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>{lang === 'en' ? 'Add' : 'เพิ่มชื่อ'}</span>
+                      </button>
+                    </form>
+                  </div>
+                </div>
+
+                {calc.members.length === 0 ? (
+                  <div className={`rounded-xl border p-4 text-center ${bgSubtle}`}>
+                    <p className={`text-xs ${textMuted}`}>
+                      {lang === 'en'
+                        ? 'No members added yet — add friends above to split per item'
+                        : 'ยังไม่ได้ใส่ชื่อสมาชิก — ใส่ชื่อเพื่อนด้านบนเพื่อแยกว่าใครกินอะไรและต้องจ่ายกี่บาท'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {/* Unpaid Members (Expanded Cards) */}
+                    {calc.unpaidMembers.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {calc.unpaidMembers.map((m) => {
+                          const payableDrinks = (m.drinks || []).filter((d) => !d.effectiveSponsorId);
+                          const remainingOwnTotal = payableDrinks.reduce(
+                            (sum, d) => sum + (Number(d.share) || 0),
+                            0
+                          );
+                          const combinedDrinksForQr = [
+                            ...payableDrinks.map((d) => ({
+                              id: d.id,
+                              label: d.label,
+                              qty: d.qty,
+                              share: d.share,
+                              sponsorName: '',
+                            })),
+                            ...(m.treatingItems || []).map((tr) => ({
+                              id: `treat-${tr.memberId}-${tr.itemId || 'all'}`,
+                              label: tr.memberName,
+                              treatedMemberName: tr.memberName,
+                              itemLabel: tr.isFullTreat
+                                ? lang === 'en'
+                                  ? 'All items'
+                                  : 'ทั้งหมด'
+                                : tr.itemLabel,
+                              qty: tr.qty || 1,
+                              share: tr.amount,
+                              isTreat: true,
+                            })),
+                          ];
+                          const eligibleSponsors = calc.members.filter(
+                            (cand) =>
+                              cand.id !== m.id &&
+                              !wouldCreateTreatCycle(selectedGroup.members || [], m.id, cand.id)
+                          );
+                          const selectedCardSponsorId = eligibleSponsors.some(
+                            (s) => s.id === cardSponsorPick[m.id]
+                          )
+                            ? cardSponsorPick[m.id]
+                            : '';
+                          const selectedCardSponsorObj = eligibleSponsors.find(
+                            (s) => s.id === selectedCardSponsorId
+                          );
+                          const catGroupsMap = {};
+                          payableDrinks.forEach((d) => {
+                            const catKey = d.category === 'other'
+                              ? `other:${String(d.customCategory || '').trim() || 'other'}`
+                              : d.category || 'liquor';
+                            const catLabel = getItemCategoryDisplay(d);
+                            if (!catGroupsMap[catKey]) {
+                              catGroupsMap[catKey] = { key: catKey, label: catLabel, itemIds: [], total: 0 };
+                            }
+                            catGroupsMap[catKey].itemIds.push(d.id);
+                            catGroupsMap[catKey].total += Number(d.share) || 0;
+                          });
+                          const multiCatGroups = Object.values(catGroupsMap).filter(
+                            (g) => g.itemIds.length > 1
+                          );
+                          return (
+                            <div
+                              key={m.id}
+                              className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-2.5 ${bgSubtle}`}
+                            >
+                              <div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleMemberPaid(m.id)}
+                                      className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${bgCard} hover:border-emerald-500`}
+                                      title="ติ๊กว่าโอนแล้ว"
+                                      aria-label={`ติ๊กว่า ${m.name} โอนแล้ว`}
+                                    >
+                                      <span className="w-2.5 h-2.5 rounded-sm border border-slate-400/60" />
+                                    </button>
+                                    <span className="text-sm font-semibold truncate">{m.name}</span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span className="text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                      ฿{formatMoney(m.total)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveMember(m.id)}
+                                      className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
+                                      title="ลบชื่อนี้ออกจากวง"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {payableDrinks.length === 0 ? (
+                                  <p className={`text-[11px] mt-1.5 ${textMuted}`}>
+                                    {m.drinks.length > 0
+                                      ? lang === 'en'
+                                        ? 'All own items treated by others'
+                                        : 'รายการตัวเองมีคนจ่ายให้ครบแล้ว'
+                                      : lang === 'en'
+                                      ? 'No items yet'
+                                      : 'ยังไม่มีรายการที่กิน'}
+                                  </p>
+                                ) : (
+                                  <div className="mt-2 space-y-1">
+                                    {payableDrinks.map((d, i) => {
+                                      const cat = getCategoryMeta(d.category);
+                                      return (
+                                        <div
+                                          key={`${d.id}-${i}`}
+                                          className="flex items-center justify-between gap-2 text-[11px]"
+                                        >
+                                          <span className="flex items-center gap-1.5 min-w-0">
+                                            <span
+                                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`}
+                                            />
+                                            <span className="truncate">
+                                              {d.label}
+                                              {d.qty > 1 ? ` ×${d.qty}` : ''}
+                                            </span>
+                                          </span>
+                                          <span className={`tabular-nums shrink-0 ${textMuted}`}>
+                                            ฿{formatMoney(d.share)}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {m.treatingItems && m.treatingItems.length > 0 && (
+                                  <div className="mt-2 pt-2 border-t border-amber-200/70 dark:border-amber-500/20 space-y-1">
+                                    {m.treatingItems.map((tr) => (
+                                      <div
+                                        key={`${tr.memberId}-${tr.itemId || 'all'}`}
+                                        className="flex items-center justify-between gap-2 text-[11px]"
+                                      >
+                                        <span className="inline-flex items-center gap-1 min-w-0 text-amber-700 dark:text-amber-300 font-semibold">
+                                          <Gift className="w-3 h-3 shrink-0" />
+                                          <span className="truncate">
+                                            {tr.isFullTreat
+                                              ? lang === 'en'
+                                                ? `Treat ${tr.memberName} (All)`
+                                                : `เลี้ยง ${tr.memberName} (ทั้งหมด)`
+                                              : `${lang === 'en' ? 'Treat' : 'เลี้ยง'} ${tr.memberName} · ${tr.itemLabel}${
+                                                  tr.qty > 1 ? ` ×${tr.qty}` : ''
+                                                }`}
+                                          </span>
+                                        </span>
+                                        <span className="inline-flex items-center gap-1 shrink-0">
+                                          <span className="tabular-nums font-semibold text-amber-700 dark:text-amber-300">
+                                            ฿{formatMoney(tr.amount)}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              tr.isFullTreat
+                                                ? handleSetMemberTreatedBy(tr.memberId, '')
+                                                : handleSetItemTreatedBy(tr.itemId, tr.memberId, '')
+                                            }
+                                            className="w-4 h-4 rounded flex items-center justify-center text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                                            title={`ยกเลิกเลี้ยง ${tr.memberName}`}
+                                            aria-label={`ยกเลิกเลี้ยง ${tr.memberName}`}
+                                          >
+                                            <X className="w-3 h-3" />
+                                          </button>
+                                        </span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="space-y-1.5">
+                                {eligibleSponsors.length > 0 && payableDrinks.length > 0 && (
+                                  <div className="space-y-1.5">
+                                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                                      <span className={`shrink-0 ${textMuted}`}>
+                                        {lang === 'en' ? 'Paid by?' : 'มีคนจ่ายให้?'}
+                                      </span>
+                                      <select
+                                        value={selectedCardSponsorId}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setCardSponsorPick((prev) => ({
+                                            ...prev,
+                                            [m.id]: val,
+                                          }));
+                                        }}
+                                        aria-label={`เลือกคนจ่ายให้ ${m.name}`}
+                                        className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-medium outline-none cursor-pointer ${inputCls}`}
+                                      >
+                                        <option value="">
+                                          {lang === 'en' ? 'Pays self' : 'จ่ายเอง'}
+                                        </option>
+                                        {eligibleSponsors.map((cand) => (
+                                          <option key={cand.id} value={cand.id}>
+                                            {cand.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+
+                                    {selectedCardSponsorId && (
+                                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                                        <span className="shrink-0 font-semibold text-amber-600 dark:text-amber-400">
+                                          {lang === 'en' ? 'Which item?' : 'จ่ายอะไรให้?'}
+                                        </span>
+                                        <select
+                                          value=""
+                                          onChange={(e) => {
+                                            const choice = e.target.value;
+                                            if (!choice) return;
+                                            if (choice === 'all') {
+                                              handleSetMemberTreatedBy(m.id, selectedCardSponsorId);
+                                            } else if (choice.startsWith('cat:')) {
+                                              const catKey = choice.slice(4);
+                                              const ids = catGroupsMap[catKey]?.itemIds || [];
+                                              handleSetMultipleItemsTreatedBy(
+                                                ids,
+                                                m.id,
+                                                selectedCardSponsorId
+                                              );
+                                            } else if (choice.startsWith('item:')) {
+                                              const itemId = choice.slice(5);
+                                              handleSetItemTreatedBy(
+                                                itemId,
+                                                m.id,
+                                                selectedCardSponsorId
+                                              );
+                                            }
+                                            setCardSponsorPick((prev) => ({ ...prev, [m.id]: '' }));
+                                          }}
+                                          aria-label={`เลือกรายการที่ ${selectedCardSponsorObj?.name || ''} จ่ายให้ ${m.name}`}
+                                          className={`flex-1 min-w-0 px-2 py-1 rounded-lg border text-[11px] font-semibold outline-none cursor-pointer ${inputCls} ${
+                                            darkMode
+                                              ? '!border-amber-400/75 text-amber-200'
+                                              : '!border-amber-400 text-amber-800'
+                                          }`}
+                                        >
+                                          <option value="">
+                                            {lang === 'en'
+                                              ? `-- Select item (${selectedCardSponsorObj?.name || ''}) --`
+                                              : `-- เลือกรายการที่จ่ายให้ --`}
+                                          </option>
+                                          <option value="all">
+                                            {lang === 'en'
+                                              ? `All remaining items (฿${formatMoney(remainingOwnTotal)})`
+                                              : `ทั้งหมด (${payableDrinks.length} รายการ · ฿${formatMoney(remainingOwnTotal)})`}
+                                          </option>
+                                          {multiCatGroups.map((cg) => (
+                                            <option key={cg.key} value={`cat:${cg.key}`}>
+                                              {lang === 'en'
+                                                ? `All ${cg.label} (${cg.itemIds.length} · ฿${formatMoney(cg.total)})`
+                                                : `หมวด${cg.label} ทั้งหมด (${cg.itemIds.length} · ฿${formatMoney(cg.total)})`}
+                                            </option>
+                                          ))}
+                                          {payableDrinks.map((d) => (
+                                            <option key={d.id} value={`item:${d.id}`}>
+                                              {getItemCategoryDisplay(d)} · {d.label}
+                                              {d.qty > 1 ? ` ×${d.qty}` : ''} (฿
+                                              {formatMoney(d.share)})
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+
+                                {m.total > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setQrViewerData({
+                                        group: selectedGroup,
+                                        amountOverride: m.total,
+                                        memberLabel: m.name,
+                                        memberId: m.id,
+                                        memberObj: m,
+                                        drinks: combinedDrinksForQr,
+                                      })
+                                    }
+                                    className={`w-full min-h-[34px] rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${bgCard}`}
+                                  >
+                                    <QrCode className="w-3.5 h-3.5" />
+                                    <span>
+                                      {lang === 'en' ? `QR for ${m.name}` : `QR ยอดของ ${m.name}`}
+                                    </span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Treated Members (Compact Purple Rows) */}
+                    {calc.treatedMembers.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between px-1">
+                          <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                            {lang === 'en'
+                              ? `Treated (${calc.treatedMembers.length})`
+                              : `มีคนเลี้ยงแล้ว (${calc.treatedMembers.length} คน)`}
+                          </span>
+                          <span className={`text-[11px] ${textMuted}`}>
+                            {lang === 'en'
+                              ? 'Moved to sponsor balance'
+                              : 'ย้ายยอดไปรวมที่คนเลี้ยงแล้ว'}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {calc.treatedMembers.map((m) => (
+                            <div
+                              key={m.id}
+                              className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                                darkMode
+                                  ? 'bg-amber-500/10 border-amber-500/25'
+                                  : 'bg-amber-50/70 border-amber-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <Gift className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                                <span className="text-xs sm:text-sm font-semibold truncate">
+                                  {m.name}
+                                </span>
+                                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-600/15 text-amber-700 dark:text-amber-300 shrink-0 truncate max-w-[140px]">
+                                  {m.primarySponsorName || m.treatedByName}{' '}
+                                  {lang === 'en' ? 'treats' : 'เลี้ยงให้'}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className={`hidden sm:inline text-[11px] tabular-nums ${textMuted}`}>
+                                  ({lang === 'en' ? 'was' : 'เดิม'} ฿{formatMoney(m.ownTotal)})
+                                </span>
+                                <span className="text-xs font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                                  ฿0.00
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCancelAllTreatsForMember(m.id)}
+                                  className={`px-2 py-0.5 rounded-lg border text-[10px] font-semibold cursor-pointer ${bgCard}`}
+                                >
+                                  {lang === 'en' ? 'Undo' : 'ยกเลิก'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMember(m.id)}
+                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
+                                  title="ลบชื่อนี้ออกจากวง"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Paid Members (Collapsed Compact Rows) */}
+                    {calc.paidMembers.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between px-1">
+                          <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            โอนแล้ว ({calc.paidMembers.length} คน · รวม ฿{formatMoney(calc.paidTotal)})
+                          </span>
+                          <span className={`text-[11px] tabular-nums ${textMuted}`}>
+                            คงเหลือที่ยังไม่ได้จ่าย ฿{formatMoney(calc.unpaidTotal)}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {calc.paidMembers.map((m) => (
+                            <div
+                              key={m.id}
+                              className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 ${
+                                darkMode
+                                  ? 'bg-emerald-500/10 border-emerald-500/25'
+                                  : 'bg-emerald-50/70 border-emerald-200'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleMemberPaid(m.id)}
+                                  className="w-6 h-6 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                                  title="กดเพื่อยกเลิกติ๊กโอนแล้ว"
+                                  aria-label={`ยกเลิกสถานะโอนแล้วของ ${m.name}`}
+                                >
+                                  <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                </button>
+                                <span className="text-xs sm:text-sm font-semibold truncate">
+                                  {m.name}
+                                </span>
+                                <span className="hidden sm:inline-flex text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 shrink-0">
+                                  โอนแล้ว
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                                <span className="text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                                  <span className="sm:hidden">โอนแล้ว </span>
+                                  <span className="hidden sm:inline">(จ่ายแล้ว </span>฿{formatMoney(m.total)}
+                                  <span className="hidden sm:inline">)</span>
+                                </span>
+                                <span className="hidden sm:inline text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                  ฿0.00
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReceiptMemberData({
+                                      group: selectedGroup,
+                                      member: m,
+                                    })
+                                  }
+                                  className={`px-2 py-1 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${bgCard} text-emerald-700 dark:text-emerald-300 hover:border-emerald-400`}
+                                  title="ออกใบเสร็จแยกรายการ"
+                                >
+                                  <Receipt className="w-3 h-3" />
+                                  <span>{lang === 'en' ? 'Receipt' : 'ใบเสร็จ'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMember(m.id)}
+                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
+                                  title="ลบชื่อนี้ออกจากวง"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Multiple Pre-Paid Bills & Consolidated Reimbursement (Web Only — Excluded from PDF) */}
+              {(() => {
+                const advBills = Array.isArray(selectedGroup.advancePayments)
+                  ? selectedGroup.advancePayments
+                  : [];
+                const collectorName = (selectedGroup.payerName || ownerName || '').trim();
+                const byPayer = {};
+                advBills.forEach((b) => {
+                  const key = String(b.payerName || '').trim();
+                  if (!key) return;
+                  if (!byPayer[key]) {
+                    byPayer[key] = { name: key, advanceTotal: 0, bills: [] };
+                  }
+                  byPayer[key].advanceTotal += Number(b.amount) || 0;
+                  byPayer[key].bills.push(b);
+                });
+
+                const settlements = Object.values(byPayer).map((entry) => {
+                  // Match member share (ค่าเหล้า/ค่าใช้จ่ายของตัวเองที่ต้องหาร) to deduct from advance paid
+                  const matchedMember = calc.members.find(
+                    (m) => m.name.trim().toLowerCase() === entry.name.toLowerCase()
+                  );
+                  const ownShare = matchedMember ? Number(matchedMember.total) || 0 : 0;
+                  const netBack = entry.advanceTotal - ownShare;
+                  const isCollector =
+                    collectorName && entry.name.toLowerCase() === collectorName.toLowerCase();
+                  return {
+                    ...entry,
+                    ownShare,
+                    netBack,
+                    isCollector,
+                  };
+                });
+
+                const totalAdvanceAll = advBills.reduce((s, b) => s + (Number(b.amount) || 0), 0);
+                const totalToTransferBack = settlements
+                  .filter((s) => !s.isCollector && s.netBack > 0)
+                  .reduce((sum, s) => sum + s.netBack, 0);
+
+                return (
+                  <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold flex items-center gap-1.5 flex-wrap">
+                          <Receipt className="w-4 h-4 text-violet-500" />
+                          <span>
+                            {lang === 'en'
+                              ? 'Pre-Paid Bills & Reimbursement Settlement'
+                              : 'บิลจ่ายก่อนหลายบิล & สรุปยอดโอนคืน'}
+                          </span>
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${bgSubtle}`}>
+                            {lang === 'en' ? 'Not shown in PDF' : 'ไม่แสดงในบิล PDF'}
+                          </span>
+                        </h3>
+                        <p className={`text-xs mt-0.5 ${textMuted}`}>
+                          {lang === 'en'
+                            ? `Collect all payments at ${collectorName || 'main collector'}, deduct each payer's share, then transfer back the net difference`
+                            : `รวมยอดเก็บไว้ที่ ${collectorName || 'คนรับโอนหลัก'} คนเดียว แล้วหักค่าใช้จ่าย/ค่าเหล้าของคนออกก่อน ก่อนโอนคืนส่วนต่าง`}
+                        </p>
+                      </div>
+                      {totalAdvanceAll > 0 && (
+                        <div className="text-right shrink-0">
+                          <p className={`text-[10px] font-medium ${textMuted}`}>
+                            {lang === 'en' ? 'Total Pre-Paid' : 'รวมยอดจ่ายก่อนทั้งหมด'}
+                          </p>
+                          <p className="text-sm font-bold tabular-nums text-violet-600 dark:text-violet-400">
+                            ฿{formatMoney(totalAdvanceAll)}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <form onSubmit={handleAddAdvancePayment} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <div className="sm:col-span-4">
+                        <input
+                          type="text"
+                          list={`adv-members-${selectedGroup.id}`}
+                          value={advanceForm.payerName}
+                          onChange={(e) =>
+                            setAdvanceForm((p) => ({ ...p, payerName: e.target.value }))
+                          }
+                          placeholder={lang === 'en' ? 'Who paid first?' : 'ชื่อคนที่จ่ายก่อน...'}
+                          className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                        />
+                        <datalist id={`adv-members-${selectedGroup.id}`}>
+                          {calc.members.map((m) => (
+                            <option key={m.id} value={m.name} />
+                          ))}
+                        </datalist>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          step="0.01"
+                          min="0"
+                          value={advanceForm.amount}
+                          onChange={(e) =>
+                            setAdvanceForm((p) => ({ ...p, amount: e.target.value }))
+                          }
+                          placeholder={lang === 'en' ? 'Amount (฿)' : 'ยอดที่จ่ายก่อน (฿)'}
+                          className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm font-semibold tabular-nums outline-none ${inputCls}`}
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <input
+                          type="text"
+                          value={advanceForm.note}
+                          onChange={(e) =>
+                            setAdvanceForm((p) => ({ ...p, note: e.target.value }))
+                          }
+                          placeholder={lang === 'en' ? 'Bill note (optional)' : 'บิลอะไร (ไม่บังคับ)'}
+                          className={`w-full px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <button
+                          type="submit"
+                          className={`w-full min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${btnPrimary}`}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>{lang === 'en' ? 'Add' : 'เพิ่มบิล'}</span>
+                        </button>
+                      </div>
+                    </form>
+
+                    {advBills.length > 0 && (
+                      <div className="space-y-3">
+                        {/* Individual advance bills list */}
+                        <div className="space-y-1.5">
+                          {advBills.map((b) => (
+                            <div
+                              key={b.id}
+                              className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${bgSubtle}`}
+                            >
+                              <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                                <span className="font-semibold truncate">{b.payerName}</span>
+                                {b.note && (
+                                  <span className={`text-[11px] truncate ${textMuted}`}>
+                                    · {b.note}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-bold tabular-nums">
+                                  ฿{formatMoney(b.amount)}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveAdvancePayment(b.id)}
+                                  className={`w-6 h-6 rounded-lg border flex items-center justify-center text-rose-500 cursor-pointer ${bgCard}`}
+                                  title={lang === 'en' ? 'Remove bill' : 'ลบบิลนี้'}
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Consolidated Reimbursement Summary */}
+                        <div
+                          className={`rounded-2xl border p-3.5 space-y-2 ${
+                            darkMode
+                              ? 'bg-violet-500/10 border-violet-500/30'
+                              : 'bg-violet-50/70 border-violet-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-violet-700 dark:text-violet-300">
+                              {lang === 'en'
+                                ? `Transfer Summary from ${collectorName || 'Collector'} (after deducting share)`
+                                : `สรุปยอดโอนคืนจาก ${collectorName || 'คนรับโอนหลัก'} (หักค่าใช้จ่าย/ค่าเหล้าแล้ว)`}
+                            </span>
+                            {totalToTransferBack > 0 && (
+                              <span className="font-bold tabular-nums text-violet-700 dark:text-violet-300">
+                                {lang === 'en' ? 'Total return' : 'ต้องโอนคืนรวม'} ฿
+                                {formatMoney(totalToTransferBack)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="space-y-1.5">
+                            {settlements.map((s) => (
+                              <div
+                                key={s.name}
+                                className={`rounded-xl border px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs ${bgCard}`}
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-semibold">{s.name}</span>
+                                  {s.isCollector && (
+                                    <span className="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-blue-500/15 text-blue-600 dark:text-blue-300">
+                                      {lang === 'en' ? 'Main Collector' : 'คนรวมยอด'}
+                                    </span>
+                                  )}
+                                  <p className={`text-[11px] tabular-nums ${textMuted}`}>
+                                    {lang === 'en'
+                                      ? `Pre-paid ฿${formatMoney(s.advanceTotal)} − Own share ฿${formatMoney(s.ownShare)}`
+                                      : `จ่ายก่อน ฿${formatMoney(s.advanceTotal)} − หักค่าเหล้า/ส่วนของตัวเอง ฿${formatMoney(s.ownShare)}`}
+                                  </p>
+                                </div>
+                                <div className="shrink-0 sm:text-right">
+                                  {s.isCollector ? (
+                                    <span className="text-xs font-bold tabular-nums text-blue-600 dark:text-blue-400">
+                                      {lang === 'en' ? 'Keeps remainder' : 'หักเก็บไว้ที่ตัวเอง'} ฿
+                                      {formatMoney(Math.max(0, s.netBack))}
+                                    </span>
+                                  ) : s.netBack > 0 ? (
+                                    <span className="text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                      {lang === 'en' ? `Transfer back ฿${formatMoney(s.netBack)}` : `โอนคืนให้ ${s.name} ฿${formatMoney(s.netBack)}`}
+                                    </span>
+                                  ) : s.netBack < 0 ? (
+                                    <span className="text-xs font-bold tabular-nums text-rose-600 dark:text-rose-400">
+                                      {lang === 'en'
+                                        ? `Still owes ฿${formatMoney(Math.abs(s.netBack))}`
+                                        : `โอนเพิ่มอีก ฿${formatMoney(Math.abs(s.netBack))}`}
+                                    </span>
+                                  ) : (
+                                    <span className={`text-xs font-bold tabular-nums ${textMuted}`}>
+                                      {lang === 'en' ? 'Even (฿0.00)' : 'พอดีกัน (฿0.00)'}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+
             </div>
           );
         })()
@@ -2677,7 +2996,9 @@ export default function BarSplitTab({
           <div
             className={`rounded-[22px] border p-4 sm:p-5 flex items-center justify-between gap-3 ${bgCard}`}
           >
-            <h2 className="text-base font-semibold tracking-tight">หารร้านเหล้า</h2>
+            <h2 className="text-base font-semibold tracking-tight">
+              {lang === 'en' ? 'Split Expenses' : 'หารค่าใช้จ่าย'}
+            </h2>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
@@ -2695,7 +3016,7 @@ export default function BarSplitTab({
                 className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
               >
                 <Plus className="w-4 h-4" />
-                <span>สร้างวงหารใหม่</span>
+                <span>{lang === 'en' ? 'New Split Group' : 'สร้างวงหารใหม่'}</span>
               </button>
             </div>
           </div>
@@ -2703,9 +3024,13 @@ export default function BarSplitTab({
           {groupedByDate.length === 0 ? (
             <div className={`rounded-[22px] border p-10 text-center ${bgCard}`}>
               <Wine className={`w-8 h-8 mx-auto mb-2.5 ${textMuted}`} />
-              <p className="text-sm font-semibold">ยังไม่มีกลุ่มหารร้านเหล้า</p>
+              <p className="text-sm font-semibold">
+                {lang === 'en' ? 'No expense split groups yet' : 'ยังไม่มีกลุ่มหารค่าใช้จ่าย'}
+              </p>
               <p className={`text-xs mt-1 ${textMuted}`}>
-                กดปุ่ม "+ สร้างวงหารใหม่" เพื่อแยกบิลตามวันและคำนวณยอดแยกคน
+                {lang === 'en'
+                  ? 'Tap "+ New Split Group" to split bills by date and per person'
+                  : 'กดปุ่ม "+ สร้างวงหารใหม่" เพื่อแยกบิลตามวันและคำนวณยอดแยกคน'}
               </p>
             </div>
           ) : (
@@ -2816,7 +3141,7 @@ export default function BarSplitTab({
         </>
       )}
 
-      {/* Modal: Create Bar Split Group */}
+      {/* Modal: Create Split Expenses Group */}
       {typeof document !== 'undefined' &&
         showCreateModal &&
         createPortal(
@@ -2829,7 +3154,7 @@ export default function BarSplitTab({
               className={`w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] border p-5 sm:p-6 shadow-2xl anim-modal ${modalSurface}`}
             >
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-semibold">สร้างวงหารร้านเหล้า</h3>
+                <h3 className="text-base font-semibold">สร้างวงหารค่าใช้จ่าย</h3>
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}

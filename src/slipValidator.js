@@ -647,3 +647,193 @@ export async function validatePaymentQrImage(dataUrl) {
     };
   }
 }
+
+const SLIP_MONTH_MAP = {
+  'ม.ค.': 1, 'มค': 1, 'มกราคม': 1, jan: 1, january: 1,
+  'ก.พ.': 2, 'กพ': 2, 'กุมภาพันธ์': 2, feb: 2, february: 2,
+  'มี.ค.': 3, 'มีค': 3, 'มีนาคม': 3, mar: 3, march: 3,
+  'เม.ย.': 4, 'เมย': 4, 'เมษายน': 4, apr: 4, april: 4,
+  'พ.ค.': 5, 'พค': 5, 'พฤษภาคม': 5, may: 5,
+  'มิ.ย.': 6, 'มิย': 6, 'มิถุนายน': 6, jun: 6, june: 6,
+  'ก.ค.': 7, 'กค': 7, 'กรกฎาคม': 7, jul: 7, july: 7,
+  'ส.ค.': 8, 'สค': 8, 'สิงหาคม': 8, aug: 8, august: 8,
+  'ก.ย.': 9, 'กย': 9, 'กันยายน': 9, sep: 9, sept: 9, september: 9,
+  'ต.ค.': 10, 'ตค': 10, 'ตุลาคม': 10, oct: 10, october: 10,
+  'พ.ย.': 11, 'พย': 11, 'พฤศจิกายน': 11, nov: 11, november: 11,
+  'ธ.ค.': 12, 'ธค': 12, 'ธันวาคม': 12, dec: 12, december: 12,
+};
+
+const SLIP_HONORIFIC_RE =
+  /^(?:นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.|ว่าที่\s*ร\.ต\.|MR\.?|MS\.?|MRS\.?|MISS)\s+(.+)$/i;
+
+function cleanSlipPersonLine(raw) {
+  let s = normalizeOcrLine(raw)
+    .replace(/^(?:จาก|ผู้โอน|ไปยัง|ถึง|ผู้รับเงิน|ผู้รับ|ชื่อบัญชี|บัญชี|From|To)\s*[:：\-]?\s*/i, '')
+    .trim();
+  s = stripTrailingAccountNoise(s);
+  s = s.replace(/^[\-–—:,.;\s]+|[\-–—:,.;\s]+$/g, '').trim();
+  return s;
+}
+
+export function parseSlipDetailsFromOcrText(rawText) {
+  const result = {
+    senderName: '',
+    recipientName: '',
+    amount: '',
+    date: '',
+    time: '',
+  };
+  if (!rawText || typeof rawText !== 'string') return result;
+
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => normalizeOcrLine(l))
+    .filter((l) => l.length >= 2);
+
+  // 1. Extract names (sender first, recipient second)
+  const nameCandidates = [];
+  const pushUniqueName = (candidate, priority = 1) => {
+    const clean = cleanSlipPersonLine(candidate);
+    if (!clean || clean.length < 3 || clean.length > 64) return;
+    if (OCR_BOILERPLATE_RE.test(clean)) return;
+    const thaiCount = (clean.match(/[\u0E00-\u0E7F]/g) || []).length;
+    const latinCount = (clean.match(/[A-Za-z]/g) || []).length;
+    if (thaiCount + latinCount < 3) return;
+    if (nameCandidates.some((c) => c.name.toLowerCase() === clean.toLowerCase())) return;
+    nameCandidates.push({ name: clean, priority });
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    // Explicit From/To label on same line or next line
+    const fromMatch = line.match(/^(?:จาก|ผู้โอน|From)\s*[:：\-]?\s*(.*)$/i);
+    if (fromMatch) {
+      const rest = (fromMatch[1] || '').trim();
+      if (rest.length >= 3) pushUniqueName(rest, 3);
+      else if (lines[i + 1]) pushUniqueName(lines[i + 1], 3);
+      continue;
+    }
+    const toMatch = line.match(/^(?:ไปยัง|ถึง|ผู้รับเงิน|ผู้รับ|To)\s*[:：\-]?\s*(.*)$/i);
+    if (toMatch) {
+      const rest = (toMatch[1] || '').trim();
+      if (rest.length >= 3) pushUniqueName(rest, 3);
+      else if (lines[i + 1]) pushUniqueName(lines[i + 1], 3);
+      continue;
+    }
+
+    // Honorific-prefixed names (most reliable on Thai bank slips)
+    const cleanLine = cleanSlipPersonLine(line);
+    if (SLIP_HONORIFIC_RE.test(cleanLine)) {
+      pushUniqueName(cleanLine, 4);
+      continue;
+    }
+
+    // Embedded honorific mid-line (e.g., "โอนให้ นาย สมชาย ใจดี")
+    const midHonorific = line.match(
+      /((?:นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.|MR\.?|MS\.?|MRS\.?|MISS)\s+[\u0E00-\u0E7FA-Za-z][^\d]{2,48})/i
+    );
+    if (midHonorific) {
+      pushUniqueName(midHonorific[1], 3);
+    }
+  }
+
+  // Fallback: two-word Thai/English name lines if fewer than 2 candidates found
+  if (nameCandidates.length < 2) {
+    for (const line of lines) {
+      const clean = cleanSlipPersonLine(line);
+      if (!clean || OCR_BOILERPLATE_RE.test(clean)) continue;
+      if (/\d/.test(clean)) continue;
+      if (/^[\u0E00-\u0E7F]{2,}\s+[\u0E00-\u0E7F]{2,}/.test(clean) || /^[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(clean)) {
+        pushUniqueName(clean, 1);
+      }
+      if (nameCandidates.length >= 2) break;
+    }
+  }
+
+  if (nameCandidates.length >= 1) result.senderName = nameCandidates[0].name;
+  if (nameCandidates.length >= 2) result.recipientName = nameCandidates[1].name;
+
+  // 2. Extract amount (skip 0.00 fee lines)
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/ค่าธรรมเนียม|fee/i.test(line)) continue;
+    const isAmountLine = /จำนวนเงิน|จำนวน|ยอดเงิน|amount|บาท|thb|฿/i.test(line);
+    const amtMatch = line.match(/(\d{1,3}(?:,\d{3})*\.\d{2})/);
+    if (amtMatch) {
+      const num = parseFloat(amtMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(num) && num > 0 && (isAmountLine || !result.amount)) {
+        result.amount = String(num);
+        if (isAmountLine) break;
+      }
+    }
+  }
+
+  // 3. Extract date
+  const fullText = lines.join(' ');
+  const dateMatch = fullText.match(
+    /(\d{1,2})\s*(ม\.?ค\.?|ก\.?พ\.?|มี\.?ค\.?|เม\.?ย\.?|พ\.?ค\.?|มิ\.?ย\.?|ก\.?ค\.?|ส\.?ค\.?|ก\.?ย\.?|ต\.?ค\.?|พ\.?ย\.?|ธ\.?ค\.?|มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\s*(\d{2,4})/i
+  );
+  if (dateMatch) {
+    const day = parseInt(dateMatch[1], 10);
+    const rawMon = dateMatch[2].toLowerCase().replace(/\s+/g, '');
+    const mon =
+      SLIP_MONTH_MAP[rawMon] ||
+      SLIP_MONTH_MAP[`${rawMon}.`] ||
+      SLIP_MONTH_MAP[rawMon.replace(/\./g, '')] ||
+      0;
+    let yr = parseInt(dateMatch[3], 10);
+    if (yr < 100) {
+      // 2-digit Buddhist year (e.g. 69 -> 2569 -> 2026) vs 2-digit CE year (e.g. 26 -> 2026)
+      yr = yr >= 50 ? 2500 + yr - 543 : 2000 + yr;
+    } else if (yr >= 2400) {
+      yr -= 543;
+    }
+    if (day >= 1 && day <= 31 && mon >= 1 && mon <= 12 && yr >= 2000 && yr <= 2100) {
+      result.date = `${yr}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
+  // 4. Extract time (HH:MM)
+  const timeMatch = fullText.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\s*(?:น\.|น\b|am|pm)?/i);
+  if (timeMatch) {
+    result.time = `${String(parseInt(timeMatch[1], 10)).padStart(2, '0')}:${timeMatch[2]}`;
+  }
+
+  return result;
+}
+
+/**
+ * Extract sender/recipient names, amount, date, and time from a Thai bank transfer slip via client-side OCR.
+ */
+export async function extractSlipDetailsViaOcr(dataUrl) {
+  try {
+    const img = await loadImageElement(dataUrl);
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) return null;
+
+    const worker = await getThaiEngOcrWorker();
+    // Upper 82% of slip contains date/time, sender, recipient, and amount (excludes bottom QR noise)
+    const cropH = Math.max(64, Math.round(h * 0.85));
+    const canvas1 = renderOcrCropCanvas(img, 0, 0, w, cropH, false);
+    const text1 = await runOcrPass(worker, canvas1, 22000);
+    const parsed1 = parseSlipDetailsFromOcrText(text1);
+    if (parsed1.senderName && parsed1.recipientName) {
+      return parsed1;
+    }
+
+    const canvas2 = renderOcrCropCanvas(img, 0, 0, w, cropH, true);
+    const text2 = await runOcrPass(worker, canvas2, 22000);
+    const parsed2 = parseSlipDetailsFromOcrText(text2);
+    return {
+      senderName: parsed1.senderName || parsed2.senderName || '',
+      recipientName: parsed1.recipientName || parsed2.recipientName || '',
+      amount: parsed1.amount || parsed2.amount || '',
+      date: parsed1.date || parsed2.date || '',
+      time: parsed1.time || parsed2.time || '',
+    };
+  } catch {
+    return null;
+  }
+}
+

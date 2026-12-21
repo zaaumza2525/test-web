@@ -49,14 +49,16 @@ export function formatLocalizedDate(dateStr, lang = 'th') {
 export const TRANSLATIONS = {
   th: {
     // Navigation & Global
-    appTitle: 'สมุดหนี้ & หารบิล',
+    appTitle: 'สมุดหนี้ & หารค่าใช้จ่าย',
     nav_admin: 'ผู้ดูแลระบบ',
     nav_admin_mobile: 'แอดมิน',
     nav_dashboard: 'ภาพรวม',
     nav_people: 'รายชื่อหนี้',
     nav_scan: 'สแกนสลิป',
-    nav_bar: 'หารร้านเหล้า',
-    nav_bar_mobile: 'หารเหล้า',
+    nav_bar: 'หารค่าใช้จ่าย',
+    nav_bar_mobile: 'หารค่าใช้จ่าย',
+    nav_subscriptions: 'สมัครพรีรายเดือน',
+    nav_subscriptions_mobile: 'รายเดือน',
     nav_history: 'ประวัติโอน',
     nav_trash: 'ถังขยะ',
     nav_sync: 'ตั้งค่า',
@@ -92,9 +94,42 @@ export const TRANSLATIONS = {
     we_owe_them: 'เราติดเขาอยู่',
     settled_up: 'เคลียร์ยอดครบแล้ว',
     lent_label: 'ให้ยืม',
-    repaid_label: 'ได้คืน',
+    repaid_label: 'ต้องคืน',
     net_balance_label: 'ยอดสุทธิทั้งหมด',
     no_records: 'ยังไม่มีรายการในสมุด',
+
+    // Sort options
+    sort_latest: 'ล่าสุด',
+    sort_az: 'ก-ฮ',
+    sort_za: 'ฮ-ก',
+    sort_newest: 'ใหม่',
+    sort_oldest: 'เก่า',
+
+    // People & History
+    people_title: 'รายชื่อหนี้',
+    people_search_placeholder: 'ค้นหาชื่อ ชื่อเล่น หมายเหตุ... (กด Enter)',
+    people_filter_all: 'ทั้งหมด',
+    people_filter_i_owe: 'เราติดเขา',
+    people_filter_owed_to_me: 'เขาติดเรา',
+    people_filter_settled: 'เคลียร์แล้ว',
+    people_empty: 'ไม่พบรายชื่อ',
+    people_empty_sub: 'ลองเปลี่ยนตัวกรอง หรือกด "+ บันทึกหนี้" ด้านบนเพื่อเพิ่มรายการแรก',
+    history_title: 'ประวัติการโอนและหนี้',
+    history_search_placeholder: 'ค้นหาชื่อ, Ref, ธนาคาร... (กด Enter)',
+    history_range_all: 'ทุกช่วงเวลา',
+    history_range_this_month: 'เดือนนี้',
+    history_range_last_month: 'เดือนก่อน',
+    history_everyone: 'ทุกคน',
+    history_filter_all: 'ทั้งหมด',
+    history_filter_out: 'โอนออก',
+    history_filter_in: 'โอนเข้า',
+    history_filter_debt: 'บันทึกหนี้',
+    history_filter_proxy: 'โอนผ่านบัญชีคนอื่น',
+    history_empty: 'ไม่พบรายการที่ตรงกับตัวกรอง',
+
+    // Logout Confirm
+    logout_confirm_title: 'ต้องการออกจากระบบหรือไม่?',
+    logout_confirm_desc: 'คุณต้องการออกจากบัญชี {name} ใช่หรือไม่?',
 
     // Settings Categories & Items
     settings_group_personal: 'ข้อมูลบุคคล',
@@ -157,14 +192,16 @@ export const TRANSLATIONS = {
   },
   en: {
     // Navigation & Global
-    appTitle: 'Debt & Bar Split Ledger',
+    appTitle: 'Debt & Expense Split Ledger',
     nav_admin: 'Admin Console',
     nav_admin_mobile: 'Admin',
     nav_dashboard: 'Overview',
     nav_people: 'People Ledger',
     nav_scan: 'Scan Slip',
-    nav_bar: 'Bar Split',
-    nav_bar_mobile: 'Bar Split',
+    nav_bar: 'Split Expenses',
+    nav_bar_mobile: 'Split',
+    nav_subscriptions: 'Subscriptions',
+    nav_subscriptions_mobile: 'Monthly',
     nav_history: 'History',
     nav_trash: 'Trash',
     nav_sync: 'Settings',
@@ -200,9 +237,42 @@ export const TRANSLATIONS = {
     we_owe_them: 'You owe',
     settled_up: 'All settled',
     lent_label: 'Lent',
-    repaid_label: 'Repaid',
+    repaid_label: 'Must Return',
     net_balance_label: 'Net Balance',
     no_records: 'No records yet',
+
+    // Sort options
+    sort_latest: 'Latest',
+    sort_az: 'A-Z',
+    sort_za: 'Z-A',
+    sort_newest: 'Newest',
+    sort_oldest: 'Oldest',
+
+    // People & History
+    people_title: 'People Ledger',
+    people_search_placeholder: 'Search name, nickname, note... (Press Enter)',
+    people_filter_all: 'All',
+    people_filter_i_owe: 'You owe',
+    people_filter_owed_to_me: 'Owes you',
+    people_filter_settled: 'Settled',
+    people_empty: 'No people found',
+    people_empty_sub: 'Try changing the filter or click "+ Add Debt" above to add your first record',
+    history_title: 'Transfer & Debt History',
+    history_search_placeholder: 'Search name, Ref, bank... (Press Enter)',
+    history_range_all: 'All time',
+    history_range_this_month: 'This month',
+    history_range_last_month: 'Last month',
+    history_everyone: 'Everyone',
+    history_filter_all: 'All',
+    history_filter_out: 'Transfer Out',
+    history_filter_in: 'Transfer In',
+    history_filter_debt: 'Debt Entry',
+    history_filter_proxy: 'Proxy Transfer',
+    history_empty: 'No matching records found',
+
+    // Logout Confirm
+    logout_confirm_title: 'Log out of your account?',
+    logout_confirm_desc: 'Are you sure you want to sign out of {name}?',
 
     // Settings Categories & Items
     settings_group_personal: 'Personal',

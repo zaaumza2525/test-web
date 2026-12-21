@@ -64,6 +64,13 @@ export default async function handler(req, res) {
           return res.status(200).json({ ok: true, storage: 'supabase', data: null });
         }
 
+        const rawPeopleMap =
+          row.people_map && typeof row.people_map === 'object' ? { ...row.people_map } : {};
+        const unpackedSubs = Array.isArray(rawPeopleMap.__subscriptions__)
+          ? rawPeopleMap.__subscriptions__
+          : [];
+        delete rawPeopleMap.__subscriptions__;
+
         return res.status(200).json({
           ok: true,
           storage: 'supabase',
@@ -71,11 +78,11 @@ export default async function handler(req, res) {
             ownerId: row.user_id,
             owner: row.owner_name || '',
             transactions: Array.isArray(row.transactions) ? row.transactions : [],
-            peopleMap:
-              row.people_map && typeof row.people_map === 'object' ? row.people_map : {},
+            peopleMap: rawPeopleMap,
             savedAccounts: Array.isArray(row.saved_accounts) ? row.saved_accounts : [],
             trashItems: Array.isArray(row.trash_items) ? row.trash_items : [],
             barSplits: Array.isArray(row.bar_splits) ? row.bar_splits : [],
+            subscriptions: unpackedSubs,
             ownerQrImage: typeof row.owner_qr_image === 'string' ? row.owner_qr_image : '',
             updatedAt: Number(row.updated_at) || 0,
           },
@@ -99,12 +106,16 @@ export default async function handler(req, res) {
         }
 
         const updatedAt = Number(body.updatedAt) || Date.now();
+        const packedPeopleMap =
+          body.peopleMap && typeof body.peopleMap === 'object' ? { ...body.peopleMap } : {};
+        if (Array.isArray(body.subscriptions)) {
+          packedPeopleMap.__subscriptions__ = body.subscriptions;
+        }
         const ledgerRow = {
           user_id: ownerId,
           owner_name: String(body.owner || userRow.name || ''),
           transactions: Array.isArray(body.transactions) ? body.transactions : [],
-          people_map:
-            body.peopleMap && typeof body.peopleMap === 'object' ? body.peopleMap : {},
+          people_map: packedPeopleMap,
           saved_accounts: Array.isArray(body.savedAccounts) ? body.savedAccounts : [],
           trash_items: Array.isArray(body.trashItems) ? body.trashItems : [],
           bar_splits: Array.isArray(body.barSplits) ? body.barSplits : [],
@@ -154,6 +165,7 @@ export default async function handler(req, res) {
         savedAccounts: Array.isArray(body.savedAccounts) ? body.savedAccounts : [],
         trashItems: Array.isArray(body.trashItems) ? body.trashItems : [],
         barSplits: Array.isArray(body.barSplits) ? body.barSplits : [],
+        subscriptions: Array.isArray(body.subscriptions) ? body.subscriptions : [],
         ownerQrImage: typeof body.ownerQrImage === 'string' ? body.ownerQrImage : '',
         adminPin:
           typeof body.adminPin === 'string' && body.adminPin.length >= 4 ? body.adminPin : '000000',

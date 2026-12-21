@@ -237,7 +237,7 @@ export async function generatePaymentQrCardPng({
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `700 32px ${fontStack}`;
   ctx.fillText(
-    `${isEn ? 'Payment QR' : 'QR รับเงิน'} · ${venueName || (isEn ? 'Bar Split' : 'วงร้านเหล้า')}`,
+    `${isEn ? 'Payment QR' : 'QR รับเงิน'} · ${venueName || (isEn ? 'Split Expenses' : 'วงหารค่าใช้จ่าย')}`,
     canvasW / 2,
     cardY + 56,
     cardW - 64
@@ -730,7 +730,7 @@ export async function exportBarSplitPdf({
             isEn ? 'Payment QR Code' : 'QR Code รับเงิน'
           } · ${isEn ? 'Pay' : 'โอนให้'} ${escapeHtml(payerName)}</div>
           <div style="font-size:11px;color:#475569;margin-top:2px;">
-            ${escapeHtml(group.venueName || (isEn ? 'Bar Split' : 'วงร้านเหล้า'))} · ${
+            ${escapeHtml(group.venueName || (isEn ? 'Split Expenses' : 'วงหารค่าใช้จ่าย'))} · ${
               isEn ? 'Total' : 'ยอดรวม'
             } ฿${escapeHtml(formatMoney(calc.total))} · ${
               hasMembers
@@ -745,10 +745,10 @@ export async function exportBarSplitPdf({
       <div>
         <div style="text-align:center;padding-bottom:8px;">
           <div style="font-size:11px;font-weight:700;letter-spacing:0.6px;color:#475569;">${
-            isEn ? 'CASH RECEIPT · BAR BILL SPLIT' : 'บิลเงินสด · สรุปหารร้านเหล้า'
+            isEn ? 'CASH RECEIPT · EXPENSE SPLIT' : 'บิลเงินสด · สรุปหารค่าใช้จ่าย'
           }</div>
           <div style="font-size:21px;font-weight:800;color:#0f172a;margin-top:2px;">${escapeHtml(
-            group.venueName || (isEn ? 'Bar Split' : 'วงร้านเหล้า')
+            group.venueName || (isEn ? 'Split Expenses' : 'วงหารค่าใช้จ่าย')
           )}</div>
         </div>
 
@@ -812,7 +812,7 @@ export async function exportBarSplitPdf({
             : ''
         }
         <div style="border-top:1.5px dashed #94a3b8;padding-top:8px;font-size:11px;color:#64748b;font-weight:600;">
-          ${isEn ? 'Thank you · Bar Bill Split Receipt' : 'ขอบคุณครับ · บิลสรุปหารร้านเหล้า'}
+          ${isEn ? 'Thank you · Expense Split Receipt' : 'ขอบคุณครับ · บิลสรุปหารค่าใช้จ่าย'}
         </div>
       </div>
     `;
@@ -914,7 +914,7 @@ export async function exportBarSplitPdf({
               isEn ? `Bank Slip #${i + 1} of ${slips.length}` : `สลิปธนาคาร #${i + 1} จาก ${slips.length}`
             }</div>
             <div style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(
-              group.venueName || (isEn ? 'Bar Split' : 'วงร้านเหล้า')
+              group.venueName || (isEn ? 'Split Expenses' : 'วงหารค่าใช้จ่าย')
             )} · ${escapeHtml(dateLabel)}${bankTag}</div>
           </div>
         `;
@@ -969,7 +969,7 @@ export async function exportBarSplitPdf({
 
     const safeVenue = sanitizeFilePart(group.venueName, 'bar-bill');
     const safeDate = sanitizeFilePart(group.date, 'bill');
-    const filename = `สรุปหารเหล้า-${safeVenue}-${safeDate}.pdf`;
+    const filename = `สรุปหารค่าใช้จ่าย-${safeVenue}-${safeDate}.pdf`;
     pdf.save(filename);
     return { filename };
   } finally {
