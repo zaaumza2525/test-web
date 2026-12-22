@@ -1233,11 +1233,18 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem(ACTIVE_VIEW_STORAGE_KEY) || '{}');
-      return saved?.settingsSection || null;
+      const sec = saved?.settingsSection || null;
+      if (!isLoggedInAdmin && ['line', 'api', 'sync'].includes(sec)) return null;
+      return sec;
     } catch {
       return null;
     }
   });
+  useEffect(() => {
+    if (!isLoggedInAdmin && ['line', 'api', 'sync'].includes(settingsSection)) {
+      setSettingsSection(null);
+    }
+  }, [isLoggedInAdmin, settingsSection]);
   const [transactions, setTransactions] = useState(INITIAL_TRANSACTIONS);
   const [peopleMap, setPeopleMap] = useState(INITIAL_PEOPLE);
 
@@ -8206,8 +8213,48 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
         {activeTab === 'sync' && (
           <div key={`tab-sync-${settingsSection || 'root'}`} className="space-y-4 max-w-4xl anim-view">
             {!settingsSection ? (
-              /* Categorized Settings Menu (Personal -> Account -> Admin-Only -> Logout) */
+              /* Categorized Settings Menu (Theme Quick Switch -> Personal -> Account -> Admin-Only -> Logout) */
               <div className="space-y-5">
+                {/* Inline Quick Theme Switcher (Visible to ALL users: Admin & General Users) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <h2 className={`text-xs font-semibold tracking-wide ${textMuted}`}>
+                      {lang === 'en' ? 'Theme & Appearance' : 'เปลี่ยนธีม / โหมดการแสดงผล'}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsSection('appearance')}
+                      className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 cursor-pointer hover:underline"
+                    >
+                      {lang === 'en' ? 'Details →' : 'รายละเอียด →'}
+                    </button>
+                  </div>
+                  <div className={`rounded-[22px] border p-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 ${bgCard}`}>
+                    {[
+                      { id: 'system', icon: Monitor, label: lang === 'en' ? 'System' : 'ตามเครื่อง' },
+                      { id: 'light', icon: Sun, label: lang === 'en' ? 'Light' : 'โหมดสว่าง' },
+                      { id: 'dark', icon: Moon, label: lang === 'en' ? 'Dark' : 'โหมดมืด' },
+                      { id: 'sunset', icon: Sunset, label: lang === 'en' ? 'Sunset' : 'พระอาทิตย์ตก' },
+                    ].map((opt) => {
+                      const OptIcon = opt.icon;
+                      const active = themeMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => selectThemeMode(opt.id)}
+                          className={`min-h-[40px] px-2.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                            active ? pillActive : bgSubtle
+                          }`}
+                        >
+                          <OptIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {[
                   {
                     groupTitle: t('settings_group_personal'),
@@ -9341,21 +9388,33 @@ slipApiProvider === p.id ? pillActive : textMuted
               darkMode ? 'border-slate-800/90' : 'border-slate-200/80'
             }`}
           >
-            <button
-              type="button"
-              onClick={() => {
-                setMobileDrawerOpen(false);
-                setShowLogoutConfirm(true);
-              }}
-              className={`w-full min-h-[42px] px-3 rounded-xl border text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center justify-center gap-2 cursor-pointer ${
-                darkMode
-                  ? 'bg-rose-500/10 border-rose-500/25 hover:bg-rose-500/20'
-                  : 'bg-rose-50/80 border-rose-200 hover:bg-rose-100'
-              }`}
-            >
-              <LogOut className="w-4 h-4" />
-              <span>{t('btn_logout')}</span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={toggleQuickTheme}
+                className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer ${bgSubtle}`}
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                <span className="truncate">
+                  {darkMode ? t('theme_mode_light') : t('theme_mode_dark')}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  setShowLogoutConfirm(true);
+                }}
+                className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold text-rose-600 dark:text-rose-400 flex items-center justify-center gap-1.5 cursor-pointer ${
+                  darkMode
+                    ? 'bg-rose-500/10 border-rose-500/25 hover:bg-rose-500/20'
+                    : 'bg-rose-50/80 border-rose-200 hover:bg-rose-100'
+                }`}
+              >
+                <LogOut className="w-4 h-4" />
+                <span className="truncate">{t('btn_logout')}</span>
+              </button>
+            </div>
           </div>
         </aside>
       </div>

@@ -4050,10 +4050,10 @@ export default function BarSplitTab({
             </div>
           </div>
 
-          {/* Monthly Category Cycle Summary (Donut Chart — แยกตาม 5 หมวดใหญ่ ไม่แยกย่อย + Dropdown เลือกรายคน) */}
+          {/* Monthly Category Cycle Summary (Compact Donut Chart — ซ่อนหมวดที่ไม่มียอด + ย่อขนาดให้กะทัดรัด) */}
           {(() => {
-            const donutSize = 124;
-            const donutStroke = 14;
+            const donutSize = 86;
+            const donutStroke = 10;
             const donutRadius = (donutSize - donutStroke) / 2;
             const donutCirc = 2 * Math.PI * donutRadius;
             let accLen = 0;
@@ -4075,34 +4075,28 @@ export default function BarSplitTab({
                 : cycleSummary.activePerson;
 
             return (
-              <section className={`rounded-[22px] border p-4 sm:p-5 space-y-4 ${bgCard}`}>
-                {/* Header + Month & Person Dropdowns */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <PieChart className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
-                      <h3 className="text-sm sm:text-base font-semibold tracking-tight truncate">
-                        {lang === 'en'
-                          ? 'Monthly Category Summary'
-                          : 'สรุปค่าใช้จ่ายรายหมวด'}
-                      </h3>
-                    </div>
-                    <p className={`text-[11px] mt-0.5 truncate ${textMuted}`}>
-                      {lang === 'en' ? 'Showing: ' : 'ของ: '}
-                      <span className="font-semibold">{personTitle}</span> ·{' '}
-                      {formatSplitMonthLabel(cycleSummary.activeMonth, lang)} ·{' '}
-                      {cycleSummary.matchedGroupCount} {lang === 'en' ? 'groups' : 'วง'}
-                    </p>
+              <section className={`rounded-[20px] border p-3.5 space-y-2.5 ${bgCard}`}>
+                {/* Compact Header + Month & Person Dropdowns */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0 flex items-center gap-1.5">
+                    <PieChart className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
+                    <h3 className="text-xs sm:text-sm font-semibold tracking-tight truncate">
+                      {lang === 'en' ? 'Monthly Summary' : 'สรุปรายหมวด'}
+                    </h3>
+                    <span className={`text-[10px] truncate ${textMuted}`}>
+                      ({personTitle} · {cycleSummary.matchedGroupCount}{' '}
+                      {lang === 'en' ? 'grp' : 'วง'})
+                    </span>
                   </div>
 
-                  <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+                  <div className="flex items-center gap-1.5 w-full sm:w-auto">
                     {/* Month Dropdown */}
                     <div className="relative shrink-0">
                       <select
                         value={cycleSummary.activeMonth}
                         onChange={(e) => setCycleMonth(e.target.value)}
                         aria-label={lang === 'en' ? 'Select month' : 'เลือกเดือน'}
-                        className={`appearance-none pl-3 pr-8 py-1.5 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${inputCls}`}
+                        className={`appearance-none pl-2.5 pr-7 py-1 rounded-lg border text-[11px] font-semibold outline-none cursor-pointer ${inputCls}`}
                       >
                         {cycleSummary.availableMonths.map((ym) => (
                           <option key={ym} value={ym}>
@@ -4112,17 +4106,17 @@ export default function BarSplitTab({
                         <option value="all">{lang === 'en' ? 'All Time' : 'ทุกเดือน'}</option>
                       </select>
                       <ChevronDown
-                        className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${textMuted}`}
+                        className={`w-3 h-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none ${textMuted}`}
                       />
                     </div>
 
-                    {/* Person Dropdown (ของ user แต่ละคน / ดูชื่ออื่น) */}
-                    <div className="relative flex-1 sm:flex-initial min-w-[140px]">
+                    {/* Person Dropdown */}
+                    <div className="relative flex-1 sm:flex-initial min-w-[120px]">
                       <select
                         value={cycleSummary.activePerson}
                         onChange={(e) => setCyclePerson(e.target.value)}
                         aria-label={lang === 'en' ? 'Select person' : 'เลือกดูรายคน'}
-                        className={`w-full appearance-none pl-3 pr-8 py-1.5 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${inputCls}`}
+                        className={`w-full appearance-none pl-2.5 pr-7 py-1 rounded-lg border text-[11px] font-semibold outline-none cursor-pointer ${inputCls}`}
                       >
                         <option value="all">
                           {lang === 'en' ? 'All (Table Total)' : 'รวมทุกคน (ทั้งวง)'}
@@ -4134,16 +4128,22 @@ export default function BarSplitTab({
                         ))}
                       </select>
                       <ChevronDown
-                        className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${textMuted}`}
+                        className={`w-3 h-3 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none ${textMuted}`}
                       />
                     </div>
                   </div>
                 </div>
 
-                {/* Donut Ring + 5 Category Rows (ไม่แยกย่อย) */}
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-                  <div className="sm:col-span-5 flex flex-col items-center justify-center">
-                    <div className="relative inline-flex items-center justify-center">
+                {/* Compact Side-by-Side Donut Ring + Non-Zero Categories Only */}
+                {cycleSummary.activeRows.length === 0 ? (
+                  <p className={`text-[11px] text-center py-2 ${textMuted}`}>
+                    {lang === 'en'
+                      ? 'No expenses recorded for this period'
+                      : 'ยังไม่มียอดค่าใช้จ่ายในช่วงเวลานี้'}
+                  </p>
+                ) : (
+                  <div className="flex items-center gap-3.5">
+                    <div className="relative inline-flex items-center justify-center shrink-0">
                       <svg
                         width={donutSize}
                         height={donutSize}
@@ -4172,69 +4172,62 @@ export default function BarSplitTab({
                           />
                         ))}
                       </svg>
-                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2 leading-tight">
-                        <span className="text-sm font-bold tabular-nums truncate max-w-[92px]">
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1.5 leading-tight">
+                        <span className="text-[11px] font-bold tabular-nums truncate max-w-[64px]">
                           ฿{formatMoney(cycleSummary.grandTotal)}
                         </span>
-                        <span className={`text-[10px] mt-0.5 font-medium ${textMuted}`}>
+                        <span className={`text-[9px] font-medium ${textMuted}`}>
                           {cycleSummary.activeMonth === 'all'
                             ? lang === 'en'
                               ? 'Total'
-                              : 'รวมทั้งหมด'
+                              : 'รวม'
                             : lang === 'en'
-                            ? 'This month'
-                            : 'รวมเดือนนี้'}
+                            ? 'Month'
+                            : 'เดือนนี้'}
                         </span>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="sm:col-span-7 space-y-1.5">
-                    {cycleSummary.rows.map((row) => {
-                      const pct =
-                        cycleSummary.grandTotal > 0
-                          ? Math.round((row.amount / cycleSummary.grandTotal) * 100)
-                          : 0;
-                      const IconComp = row.icon;
-                      const isActive = row.amount > 0;
-                      return (
-                        <div
-                          key={row.id}
-                          onClick={() =>
-                            setSelectedTypeFilter((prev) => (prev === row.id ? 'all' : row.id))
-                          }
-                          className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${bgSubtle} ${
-                            isActive ? '' : 'opacity-55'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${row.color.dot}`}
-                            />
-                            <IconComp className={`w-3.5 h-3.5 shrink-0 ${row.color.text}`} />
-                            <span className="font-semibold truncate">
-                              {lang === 'en' ? row.labelEn : row.label}
-                            </span>
-                            {isActive && (
+                    <div className="flex-1 min-w-0 space-y-1">
+                      {cycleSummary.activeRows.map((row) => {
+                        const pct =
+                          cycleSummary.grandTotal > 0
+                            ? Math.round((row.amount / cycleSummary.grandTotal) * 100)
+                            : 0;
+                        const IconComp = row.icon;
+                        return (
+                          <div
+                            key={row.id}
+                            onClick={() =>
+                              setSelectedTypeFilter((prev) => (prev === row.id ? 'all' : row.id))
+                            }
+                            className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] cursor-pointer transition-colors ${bgSubtle}`}
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
                               <span
-                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${bgCard} ${textMuted}`}
+                                className={`w-2 h-2 rounded-full shrink-0 ${row.color.dot}`}
+                              />
+                              <IconComp className={`w-3 h-3 shrink-0 ${row.color.text}`} />
+                              <span className="font-semibold truncate">
+                                {lang === 'en' ? row.labelEn : row.label}
+                              </span>
+                              <span
+                                className={`text-[9px] font-semibold px-1 py-0.2 rounded tabular-nums ${bgCard} ${textMuted}`}
                               >
                                 {pct}%
                               </span>
-                            )}
+                            </div>
+                            <span
+                              className={`font-bold tabular-nums shrink-0 ${row.color.text}`}
+                            >
+                              ฿{formatMoney(row.amount)}
+                            </span>
                           </div>
-                          <span
-                            className={`font-bold tabular-nums shrink-0 ${
-                              isActive ? row.color.text : textMuted
-                            }`}
-                          >
-                            ฿{formatMoney(row.amount)}
-                          </span>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                )}
               </section>
             );
           })()}
