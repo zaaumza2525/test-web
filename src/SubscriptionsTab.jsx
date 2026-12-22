@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Repeat,
   Plus,
@@ -12,7 +13,77 @@ import {
   Sparkles,
   User,
   Zap,
+  PieChart,
 } from 'lucide-react';
+
+const SUB_CYCLE_COLORS = [
+  { stroke: '#8B5CF6', dot: 'bg-violet-500', text: 'text-violet-600 dark:text-violet-400' },
+  { stroke: '#3B82F6', dot: 'bg-blue-500', text: 'text-blue-600 dark:text-blue-400' },
+  { stroke: '#10B981', dot: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
+  { stroke: '#F59E0B', dot: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400' },
+  { stroke: '#EC4899', dot: 'bg-pink-500', text: 'text-pink-600 dark:text-pink-400' },
+  { stroke: '#06B6D4', dot: 'bg-cyan-500', text: 'text-cyan-600 dark:text-cyan-400' },
+  { stroke: '#F97316', dot: 'bg-orange-500', text: 'text-orange-600 dark:text-orange-400' },
+  { stroke: '#6366F1', dot: 'bg-indigo-500', text: 'text-indigo-600 dark:text-indigo-400' },
+];
+
+export function computeSubscriptionsCycleSummary(subscriptions = [], directionFilter = 'all') {
+  const activeSubs = (Array.isArray(subscriptions) ? subscriptions : []).filter(
+    (s) => s && s.active !== false && (Number(s.amount) || 0) > 0
+  );
+  const filtered =
+    directionFilter === 'all'
+      ? activeSubs
+      : activeSubs.filter((s) => (s.direction || 'debt_they_owe') === directionFilter);
+
+  const byService = new Map();
+  filtered.forEach((s) => {
+    const label = String(s.serviceName || '').trim() || 'รายเดือน';
+    const key = label.toLowerCase();
+    const amt = Number(s.amount) || 0;
+    const isCollect = (s.direction || 'debt_they_owe') === 'debt_they_owe';
+    if (!byService.has(key)) {
+      byService.set(key, {
+        id: key,
+        label,
+        amount: 0,
+        count: 0,
+        receivable: 0,
+        payable: 0,
+      });
+    }
+    const entry = byService.get(key);
+    entry.amount += amt;
+    entry.count += 1;
+    if (isCollect) entry.receivable += amt;
+    else entry.payable += amt;
+  });
+
+  const rows = Array.from(byService.values())
+    .filter((r) => r.amount > 0)
+    .sort((a, b) => b.amount - a.amount)
+    .map((r, idx) => ({
+      ...r,
+      color: SUB_CYCLE_COLORS[idx % SUB_CYCLE_COLORS.length],
+    }));
+
+  const grandTotal = rows.reduce((sum, r) => sum + r.amount, 0);
+  const totalReceivable = activeSubs
+    .filter((s) => (s.direction || 'debt_they_owe') === 'debt_they_owe')
+    .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+  const totalPayable = activeSubs
+    .filter((s) => s.direction === 'debt_i_owe')
+    .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+
+  return {
+    rows,
+    grandTotal,
+    activeCount: activeSubs.length,
+    filteredCount: filtered.length,
+    totalReceivable,
+    totalPayable,
+  };
+}
 
 const SERVICE_PRESETS = [
   'YouTube Premium',
@@ -114,6 +185,7 @@ export default function SubscriptionsTab({
   onManualRecordMonth,
   darkMode = false,
   bgCard = '',
+  bgModal = '',
   bgSubtle = '',
   textMuted = '',
   inputCls = '',
@@ -126,7 +198,14 @@ export default function SubscriptionsTab({
 }) {
   const isEn = lang === 'en';
   const curMonth = getCurrentMonthKey();
+  const modalSurface =
+    bgModal ||
+    (darkMode
+      ? 'bg-[#111827] border-slate-700 text-slate-100 shadow-2xl'
+      : 'bg-white border-slate-200 text-slate-900 shadow-2xl');
 
+  const [showFormModal, setShowFormModal] = useState(false);
+  const [cycleFilter, setCycleFilter] = useState('all'); // 'all' | 'debt_they_owe' | 'debt_i_owe'
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({
     serviceName: '',
@@ -153,6 +232,16 @@ export default function SubscriptionsTab({
     });
   };
 
+  const openAddModal = () => {
+    resetForm();
+    setShowFormModal(true);
+  };
+
+  const closeFormModal = () => {
+    setShowFormModal(false);
+    resetForm();
+  };
+
   const stats = useMemo(() => {
     const activeSubs = subscriptions.filter((s) => s.active !== false);
     const autoCount = activeSubs.filter((s) => s.autoAdd !== false).length;
@@ -164,6 +253,11 @@ export default function SubscriptionsTab({
       .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
     return { activeCount: activeSubs.length, autoCount, totalReceivable, totalPayable };
   }, [subscriptions]);
+
+  const cycleSummary = useMemo(
+    () => computeSubscriptionsCycleSummary(subscriptions, cycleFilter),
+    [subscriptions, cycleFilter]
+  );
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -216,7 +310,7 @@ export default function SubscriptionsTab({
         isEn ? `Updated "${serviceName}"` : `อัปเดตรายการ "${serviceName}" เรียบร้อยแล้ว`,
         'success'
       );
-      resetForm();
+      closeFormModal();
       return;
     }
 
@@ -242,7 +336,7 @@ export default function SubscriptionsTab({
         : `เพิ่มสมัครพรีรายเดือน "${serviceName}" เรียบร้อยแล้ว`,
       'success'
     );
-    resetForm();
+    closeFormModal();
   };
 
   const startEdit = (sub) => {
@@ -257,6 +351,7 @@ export default function SubscriptionsTab({
       autoAdd: sub.autoAdd !== false,
       note: sub.note || '',
     });
+    setShowFormModal(true);
   };
 
   const toggleActive = (id) => {
@@ -273,7 +368,7 @@ export default function SubscriptionsTab({
 
   const handleDelete = (sub) => {
     setSubscriptions((prev) => prev.filter((s) => s.id !== sub.id));
-    if (editingId === sub.id) resetForm();
+    if (editingId === sub.id) closeFormModal();
     showToastMessage(
       isEn ? `Removed "${sub.serviceName}"` : `ลบรายการรายเดือน "${sub.serviceName}" แล้ว`,
       'neutral'
@@ -282,287 +377,222 @@ export default function SubscriptionsTab({
 
   return (
     <div className="space-y-4 anim-view">
-      {/* Header & Summary KPI Strip */}
-      <section className={`rounded-[22px] border p-4 sm:p-5 space-y-4 ${bgCard}`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+      {/* Header + Add Popup Button & KPI Strip */}
+      <section className={`rounded-[22px] border p-4 sm:p-5 space-y-3.5 ${bgCard}`}>
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
                 darkMode
                   ? 'bg-violet-500/15 border-violet-500/30 text-violet-300'
                   : 'bg-violet-50 border-violet-200 text-violet-600'
               }`}
             >
-              <Repeat className="w-5 h-5" />
+              <Repeat className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-base font-semibold tracking-tight">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold tracking-tight truncate">
                 {isEn ? 'Monthly Subscriptions' : 'สมัครพรีรายเดือน'}
               </h2>
-              <p className={`text-xs ${textMuted}`}>
+              <p className={`text-[11px] truncate ${textMuted}`}>
+                <Zap className="w-3 h-3 inline mr-1 text-emerald-500" />
                 {isEn
-                  ? 'Automatically records recurring monthly bills into your debt ledger each month'
-                  : 'ตั้งค่าบริการรายเดือนเพื่อให้ระบบบันทึกยอดหนี้อัตโนมัติเดือนต่อเดือน'}
+                  ? `Auto-add active: ${stats.autoCount}`
+                  : `เพิ่มอัตโนมัติเปิดอยู่ ${stats.autoCount} รายการ`}
               </p>
             </div>
           </div>
-          <span
-            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl border self-start sm:self-auto ${
-              darkMode
-                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-            }`}
+
+          <button
+            type="button"
+            onClick={openAddModal}
+            className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${btnPrimary}`}
           >
-            <Zap className="w-3.5 h-3.5" />
-            {isEn
-              ? `Auto-add active: ${stats.autoCount}`
-              : `เพิ่มอัตโนมัติเปิดอยู่ ${stats.autoCount} รายการ`}
-          </span>
+            <Plus className="w-4 h-4" />
+            <span>{isEn ? 'Add Plan' : 'เพิ่มรายการ'}</span>
+          </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className={`rounded-xl border p-3 ${bgSubtle}`}>
-            <p className={`text-[11px] font-medium ${textMuted}`}>
-              {isEn ? 'Active Plans' : 'ใช้งานอยู่'}
+        <div className="grid grid-cols-3 gap-2">
+          <div className={`rounded-xl border p-2.5 ${bgSubtle}`}>
+            <p className={`text-[10px] font-medium ${textMuted}`}>
+              {isEn ? 'Active' : 'ใช้งานอยู่'}
             </p>
-            <p className="text-lg sm:text-xl font-bold tabular-nums mt-0.5">
+            <p className="text-base sm:text-lg font-bold tabular-nums mt-0.5">
               {stats.activeCount}
             </p>
           </div>
-          <div className={`rounded-xl border p-3 ${bgSubtle}`}>
-            <p className={`text-[11px] font-medium ${textMuted}`}>
-              {isEn ? 'Collect / mo' : 'เก็บต่อเดือน'}
+          <div className={`rounded-xl border p-2.5 ${bgSubtle}`}>
+            <p className={`text-[10px] font-medium ${textMuted}`}>
+              {isEn ? 'Collect / mo' : 'เก็บ/เดือน'}
             </p>
-            <p className="text-lg sm:text-xl font-bold tabular-nums mt-0.5 text-emerald-600 dark:text-emerald-400">
+            <p className="text-base sm:text-lg font-bold tabular-nums mt-0.5 text-emerald-600 dark:text-emerald-400 truncate">
               ฿{formatMoney(stats.totalReceivable)}
             </p>
           </div>
-          <div className={`rounded-xl border p-3 ${bgSubtle}`}>
-            <p className={`text-[11px] font-medium ${textMuted}`}>
-              {isEn ? 'Pay / mo' : 'จ่ายต่อเดือน'}
+          <div className={`rounded-xl border p-2.5 ${bgSubtle}`}>
+            <p className={`text-[10px] font-medium ${textMuted}`}>
+              {isEn ? 'Pay / mo' : 'จ่าย/เดือน'}
             </p>
-            <p className="text-lg sm:text-xl font-bold tabular-nums mt-0.5 text-rose-600 dark:text-rose-400">
+            <p className="text-base sm:text-lg font-bold tabular-nums mt-0.5 text-rose-600 dark:text-rose-400 truncate">
               ฿{formatMoney(stats.totalPayable)}
             </p>
           </div>
         </div>
       </section>
 
-      {/* Add / Edit Subscription Form */}
-      <section className={`rounded-[22px] border p-4 sm:p-5 space-y-3.5 ${bgCard}`}>
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-violet-500" />
-            <span>
-              {editingId
-                ? isEn
-                  ? 'Edit Monthly Subscription'
-                  : 'แก้ไขรายการรายเดือน'
-                : isEn
-                ? 'Add Monthly Subscription'
-                : 'เพิ่มรายการสมัครพรีรายเดือน'}
-            </span>
-          </h3>
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className={`px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${bgSubtle}`}
-            >
-              {isEn ? 'Cancel Edit' : 'ยกเลิกแก้ไข'}
-            </button>
-          )}
-        </div>
+      {/* Compact Subscription Cycle Summary (Donut Chart) */}
+      {(() => {
+        const donutSize = 86;
+        const donutStroke = 10;
+        const donutRadius = (donutSize - donutStroke) / 2;
+        const donutCirc = 2 * Math.PI * donutRadius;
+        let accLen = 0;
+        const segments = cycleSummary.rows.map((row) => {
+          const len =
+            cycleSummary.grandTotal > 0
+              ? donutCirc * (row.amount / cycleSummary.grandTotal)
+              : 0;
+          const seg = { ...row, len, offset: -accLen };
+          accLen += len;
+          return seg;
+        });
 
-        {/* Service Preset Chips */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          {SERVICE_PRESETS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => setForm((p) => ({ ...p, serviceName: preset }))}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                form.serviceName === preset ? pillActive : bgSubtle
-              }`}
-            >
-              {preset}
-            </button>
-          ))}
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3">
-          {/* Direction toggle */}
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              onClick={() => setForm((p) => ({ ...p, direction: 'debt_they_owe' }))}
-              className={`min-h-[38px] rounded-xl text-xs font-semibold border cursor-pointer transition-all ${
-                form.direction === 'debt_they_owe' ? pillActive : bgSubtle
-              }`}
-            >
-              {isEn ? 'They owe you (Collect monthly)' : 'เขาติดเรา (เก็บเงินรายเดือน)'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setForm((p) => ({ ...p, direction: 'debt_i_owe' }))}
-              className={`min-h-[38px] rounded-xl text-xs font-semibold border cursor-pointer transition-all ${
-                form.direction === 'debt_i_owe' ? pillActive : bgSubtle
-              }`}
-            >
-              {isEn ? 'You owe them (Pay monthly)' : 'เราติดเขา (ต้องจ่ายรายเดือน)'}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                {isEn ? 'Service / Plan Name' : 'ชื่อบริการ / แพ็กเกจ'}
-              </label>
-              <input
-                type="text"
-                required
-                value={form.serviceName}
-                onChange={(e) => setForm((p) => ({ ...p, serviceName: e.target.value }))}
-                placeholder={isEn ? 'e.g. YouTube Premium, Netflix' : 'เช่น YouTube Premium, Netflix'}
-                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-              />
-            </div>
-
-            <div>
-              <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                {isEn ? 'Person Name' : 'ชื่อบุคคล'}
-              </label>
-              <input
-                type="text"
-                required
-                list="subscription-people-list"
-                value={form.personName}
-                onChange={(e) => setForm((p) => ({ ...p, personName: e.target.value }))}
-                placeholder={isEn ? 'Select or type name...' : 'เลือกหรือพิมพ์ชื่อเพื่อน...'}
-                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-              />
-              <datalist id="subscription-people-list">
-                {peopleList.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.nickname ? `${p.name} (${p.nickname})` : p.name}
-                  </option>
-                ))}
-              </datalist>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2.5">
-            <div>
-              <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                {isEn ? 'Amount / mo (฿)' : 'ยอดต่อเดือน (฿)'}
-              </label>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="0.01"
-                min="0"
-                required
-                value={form.amount}
-                onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))}
-                placeholder="0.00"
-                className={`w-full px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
-              />
-            </div>
-
-            <div>
-              <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                {isEn ? 'Billing Day (1-31)' : 'ตัดรอบวันที่'}
-              </label>
-              <input
-                type="number"
-                inputMode="numeric"
-                min="1"
-                max="31"
-                required
-                value={form.billingDay}
-                onChange={(e) => setForm((p) => ({ ...p, billingDay: e.target.value }))}
-                className={`w-full px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
-              />
-            </div>
-
-            <div>
-              <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                {isEn ? 'Start Month' : 'เริ่มเดือน'}
-              </label>
-              <input
-                type="month"
-                value={form.startMonth}
-                onChange={(e) => setForm((p) => ({ ...p, startMonth: e.target.value }))}
-                className={`w-full px-2.5 py-2.5 rounded-xl border text-xs sm:text-sm tabular-nums outline-none ${inputCls}`}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
-            <div>
-              <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                {isEn ? 'Note (optional)' : 'หมายเหตุ (ไม่บังคับ)'}
-              </label>
-              <input
-                type="text"
-                value={form.note}
-                onChange={(e) => setForm((p) => ({ ...p, note: e.target.value }))}
-                placeholder={isEn ? 'e.g. Family plan 5 slots' : 'เช่น แฟมิลี่ 5 คน'}
-                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
-              />
-            </div>
-
-            <label
-              className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border cursor-pointer mt-1 sm:mt-5 ${bgSubtle}`}
-            >
-              <div className="min-w-0">
-                <p className="text-xs font-semibold">
-                  {isEn ? 'Auto-add every month' : 'เพิ่มยอดอัตโนมัติทุกเดือน'}
-                </p>
-                <p className={`text-[11px] truncate ${textMuted}`}>
-                  {isEn ? 'Creates debt entry on billing day' : 'บันทึกเข้าสมุดหนี้ให้อัตโนมัติเมื่อถึงวัน'}
-                </p>
+        return (
+          <section className={`rounded-[20px] border p-3.5 space-y-2.5 ${bgCard}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <PieChart className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                <h3 className="text-xs sm:text-sm font-semibold tracking-tight truncate">
+                  {isEn ? 'Subscription Summary' : 'สรุปค่าสมัครพรีรายเดือน'}
+                </h3>
               </div>
-              <input
-                type="checkbox"
-                checked={Boolean(form.autoAdd)}
-                onChange={(e) => setForm((p) => ({ ...p, autoAdd: e.target.checked }))}
-                className="w-4 h-4 accent-violet-600 shrink-0 cursor-pointer"
-              />
-            </label>
-          </div>
 
-          <button
-            type="submit"
-            className={`w-full min-h-[44px] rounded-2xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer ${btnPrimary}`}
-          >
-            <Plus className="w-4 h-4" />
-            <span>
-              {editingId
-                ? isEn
-                  ? 'Save Changes'
-                  : 'บันทึกการแก้ไข'
-                : isEn
-                ? 'Add Monthly Subscription'
-                : 'เพิ่มรายการสมัครพรีรายเดือน'}
-            </span>
-          </button>
-        </form>
-      </section>
+              <div className={`inline-flex p-0.5 rounded-lg border text-[10px] font-semibold ${bgSubtle}`}>
+                {[
+                  { id: 'all', label: isEn ? 'All' : 'ทั้งหมด' },
+                  { id: 'debt_they_owe', label: isEn ? 'Collect' : 'เก็บ' },
+                  { id: 'debt_i_owe', label: isEn ? 'Pay' : 'จ่าย' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setCycleFilter(opt.id)}
+                    className={`px-2 py-1 rounded-md cursor-pointer transition-colors ${
+                      cycleFilter === opt.id
+                        ? darkMode
+                          ? 'bg-slate-800 text-white'
+                          : 'bg-white text-slate-900 shadow-xs'
+                        : textMuted
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {cycleSummary.rows.length === 0 ? (
+              <p className={`text-[11px] text-center py-2 ${textMuted}`}>
+                {isEn
+                  ? 'No active subscription amounts to summarize'
+                  : 'ยังไม่มียอดสมัครพรีที่ใช้งานอยู่'}
+              </p>
+            ) : (
+              <div className="flex items-center gap-3.5">
+                <div className="relative inline-flex items-center justify-center shrink-0">
+                  <svg
+                    width={donutSize}
+                    height={donutSize}
+                    viewBox={`0 0 ${donutSize} ${donutSize}`}
+                    className="-rotate-90"
+                  >
+                    <circle
+                      cx={donutSize / 2}
+                      cy={donutSize / 2}
+                      r={donutRadius}
+                      fill="none"
+                      stroke={darkMode ? '#1E293B' : '#E2E8F0'}
+                      strokeWidth={donutStroke}
+                    />
+                    {segments.map((seg) => (
+                      <circle
+                        key={seg.id}
+                        cx={donutSize / 2}
+                        cy={donutSize / 2}
+                        r={donutRadius}
+                        fill="none"
+                        stroke={seg.color.stroke}
+                        strokeWidth={donutStroke}
+                        strokeDasharray={`${seg.len} ${donutCirc}`}
+                        strokeDashoffset={seg.offset}
+                      />
+                    ))}
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1.5 leading-tight">
+                    <span className="text-[11px] font-bold tabular-nums truncate max-w-[64px]">
+                      ฿{formatMoney(cycleSummary.grandTotal)}
+                    </span>
+                    <span className={`text-[9px] font-medium ${textMuted}`}>
+                      {isEn ? '/ mo' : 'ต่อเดือน'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex-1 min-w-0 space-y-1">
+                  {cycleSummary.rows.map((row) => {
+                    const pct =
+                      cycleSummary.grandTotal > 0
+                        ? Math.round((row.amount / cycleSummary.grandTotal) * 100)
+                        : 0;
+                    return (
+                      <div
+                        key={row.id}
+                        className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] ${bgSubtle}`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${row.color.dot}`} />
+                          <span className="font-semibold truncate">{row.label}</span>
+                          <span
+                            className={`text-[9px] font-semibold px-1 rounded tabular-nums ${bgCard} ${textMuted}`}
+                          >
+                            {pct}%
+                          </span>
+                        </div>
+                        <span className={`font-bold tabular-nums shrink-0 ${row.color.text}`}>
+                          ฿{formatMoney(row.amount)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Subscriptions List */}
       <section className="space-y-3">
         {subscriptions.length === 0 ? (
-          <div className={`rounded-[22px] border p-10 text-center ${bgCard}`}>
-            <Repeat className={`w-8 h-8 mx-auto mb-2 opacity-40 ${textMuted}`} />
+          <div className={`rounded-[22px] border p-10 text-center space-y-2.5 ${bgCard}`}>
+            <Repeat className={`w-8 h-8 mx-auto opacity-40 ${textMuted}`} />
             <p className="text-sm font-semibold">
               {isEn ? 'No monthly subscriptions yet' : 'ยังไม่มีรายการสมัครพรีรายเดือน'}
             </p>
-            <p className={`text-xs mt-1 ${textMuted}`}>
+            <p className={`text-xs ${textMuted}`}>
               {isEn
-                ? 'Add a recurring plan above and it will auto-record month by month'
-                : 'เพิ่มรายการด้านบนเพื่อให้ระบบบันทึกยอดให้อัตโนมัติทุกเดือน'}
+                ? 'Tap "+ Add Plan" to set up a recurring monthly plan'
+                : 'กดปุ่ม "+ เพิ่มรายการ" เพื่อให้ระบบบันทึกยอดให้อัตโนมัติทุกเดือน'}
             </p>
+            <button
+              type="button"
+              onClick={openAddModal}
+              className={`mt-1 min-h-[38px] px-4 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${btnPrimary}`}
+            >
+              <Plus className="w-4 h-4" />
+              <span>{isEn ? 'Add Monthly Plan' : 'เพิ่มรายการสมัครพรีรายเดือน'}</span>
+            </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -738,6 +768,222 @@ export default function SubscriptionsTab({
           </div>
         )}
       </section>
+
+      {/* Modal Popup: Add / Edit Monthly Subscription */}
+      {typeof document !== 'undefined' &&
+        showFormModal &&
+        createPortal(
+          <div
+            onClick={closeFormModal}
+            className="fixed inset-0 h-[100dvh] w-screen z-[75] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-[24px] sm:rounded-[24px] border p-5 sm:p-6 shadow-2xl space-y-3.5 anim-modal ${modalSurface}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-semibold flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-violet-500" />
+                  <span>
+                    {editingId
+                      ? isEn
+                        ? 'Edit Monthly Subscription'
+                        : 'แก้ไขรายการรายเดือน'
+                      : isEn
+                      ? 'Add Monthly Subscription'
+                      : 'เพิ่มรายการสมัครพรีรายเดือน'}
+                  </span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={closeFormModal}
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+                  aria-label="ปิดหน้าต่าง"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Service Preset Chips */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                {SERVICE_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, serviceName: preset }))}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      form.serviceName === preset ? pillActive : bgSubtle
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-3">
+                {/* Direction toggle */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, direction: 'debt_they_owe' }))}
+                    className={`min-h-[38px] rounded-xl text-xs font-semibold border cursor-pointer transition-all ${
+                      form.direction === 'debt_they_owe' ? pillActive : bgSubtle
+                    }`}
+                  >
+                    {isEn ? 'They owe you (Collect)' : 'เขาติดเรา (เก็บรายเดือน)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((p) => ({ ...p, direction: 'debt_i_owe' }))}
+                    className={`min-h-[38px] rounded-xl text-xs font-semibold border cursor-pointer transition-all ${
+                      form.direction === 'debt_i_owe' ? pillActive : bgSubtle
+                    }`}
+                  >
+                    {isEn ? 'You owe them (Pay)' : 'เราติดเขา (จ่ายรายเดือน)'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      {isEn ? 'Service / Plan Name' : 'ชื่อบริการ / แพ็กเกจ'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={form.serviceName}
+                      onChange={(e) => setForm((p) => ({ ...p, serviceName: e.target.value }))}
+                      placeholder={
+                        isEn ? 'e.g. YouTube Premium, Netflix' : 'เช่น YouTube Premium, Netflix'
+                      }
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      {isEn ? 'Person Name' : 'ชื่อบุคคล'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      list="subscription-people-list-modal"
+                      value={form.personName}
+                      onChange={(e) => setForm((p) => ({ ...p, personName: e.target.value }))}
+                      placeholder={isEn ? 'Select or type name...' : 'เลือกหรือพิมพ์ชื่อเพื่อน...'}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                    />
+                    <datalist id="subscription-people-list-modal">
+                      {peopleList.map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.nickname ? `${p.name} (${p.nickname})` : p.name}
+                        </option>
+                      ))}
+                    </datalist>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      {isEn ? 'Amount (฿)' : 'ยอด/เดือน (฿)'}
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      required
+                      value={form.amount}
+                      onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))}
+                      placeholder="0.00"
+                      className={`w-full px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
+                    />
+                  </div>
+
+                  <div>
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      {isEn ? 'Day (1-31)' : 'ตัดรอบวันที่'}
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      max="31"
+                      required
+                      value={form.billingDay}
+                      onChange={(e) => setForm((p) => ({ ...p, billingDay: e.target.value }))}
+                      className={`w-full px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
+                    />
+                  </div>
+
+                  <div className="min-w-0 overflow-hidden">
+                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                      {isEn ? 'Start' : 'เริ่มเดือน'}
+                    </label>
+                    <input
+                      type="month"
+                      value={form.startMonth}
+                      onChange={(e) => setForm((p) => ({ ...p, startMonth: e.target.value }))}
+                      className={`block w-full min-w-0 max-w-full box-border appearance-none px-2 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                    {isEn ? 'Note (optional)' : 'หมายเหตุ (ไม่บังคับ)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={form.note}
+                    onChange={(e) => setForm((p) => ({ ...p, note: e.target.value }))}
+                    placeholder={isEn ? 'e.g. Family plan 5 slots' : 'เช่น แฟมิลี่ 5 คน'}
+                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
+                  />
+                </div>
+
+                <label
+                  className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border cursor-pointer ${bgSubtle}`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold">
+                      {isEn ? 'Auto-add every month' : 'เพิ่มยอดอัตโนมัติทุกเดือน'}
+                    </p>
+                    <p className={`text-[11px] truncate ${textMuted}`}>
+                      {isEn
+                        ? 'Creates debt entry on billing day'
+                        : 'บันทึกเข้าสมุดหนี้ให้อัตโนมัติเมื่อถึงวัน'}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.autoAdd)}
+                    onChange={(e) => setForm((p) => ({ ...p, autoAdd: e.target.checked }))}
+                    className="w-4 h-4 accent-violet-600 shrink-0 cursor-pointer"
+                  />
+                </label>
+
+                <button
+                  type="submit"
+                  className={`w-full min-h-[44px] rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer ${btnPrimary}`}
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>
+                    {editingId
+                      ? isEn
+                        ? 'Save Changes'
+                        : 'บันทึกการแก้ไข'
+                      : isEn
+                      ? 'Add Monthly Subscription'
+                      : 'เพิ่มรายการสมัครพรีรายเดือน'}
+                  </span>
+                </button>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

@@ -99,12 +99,16 @@ import {
   MoonPhaseSvg,
   ThemeTransitionOverlay,
 } from './ThemeTransitionOverlay';
-import BarSplitTab, { compressImageToDataUrl } from './BarSplitTab';
+import BarSplitTab, {
+  compressImageToDataUrl,
+  computeBarSplitMonthlyCycle,
+} from './BarSplitTab';
 import DashboardChart from './DashboardChart';
 import AdminPanel from './AdminPanel';
 import SubscriptionsTab, {
   getDueMonthsForSubscription,
   getBillingDateForMonth,
+  computeSubscriptionsCycleSummary,
 } from './SubscriptionsTab';
 import {
   exportPersonStatementPdf,
@@ -5970,6 +5974,247 @@ export default function App() {
                 dropdownAllLabel={lang === 'en' ? 'All People (Total)' : 'รวมทั้งหมด (ทุกคน)'}
                 lang={lang}
               />
+
+              {/* Overview Cycles: หารค่าใช้จ่าย (เดือนนี้) & สมัครพรีรายเดือน */}
+              {(() => {
+                const curYm = getTodayDate().slice(0, 7);
+                const splitCycle = computeBarSplitMonthlyCycle(barSplits, curYm, 'all');
+                const subCycle = computeSubscriptionsCycleSummary(subscriptions, 'all');
+
+                const donutSize = 86;
+                const donutStroke = 10;
+                const donutRadius = (donutSize - donutStroke) / 2;
+                const donutCirc = 2 * Math.PI * donutRadius;
+
+                const buildSegments = (rows, total) => {
+                  let acc = 0;
+                  return rows.map((row) => {
+                    const len = total > 0 ? donutCirc * (row.amount / total) : 0;
+                    const seg = { ...row, len, offset: -acc };
+                    acc += len;
+                    return seg;
+                  });
+                };
+
+                const splitSegments = buildSegments(splitCycle.activeRows, splitCycle.grandTotal);
+                const subSegments = buildSegments(subCycle.rows, subCycle.grandTotal);
+
+                return (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    {/* Cycle 1: หารค่าใช้จ่าย (เดือนนี้) */}
+                    <section className={`rounded-[22px] border p-4 space-y-3 ${bgCard}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Wine className="w-4 h-4 text-amber-500 shrink-0" />
+                          <div className="min-w-0">
+                            <h3 className="text-xs sm:text-sm font-semibold truncate">
+                              {lang === 'en' ? 'Expense Split (This Month)' : 'ภาพรวมหารค่าใช้จ่าย (เดือนนี้)'}
+                            </h3>
+                            <p className={`text-[10px] truncate ${textMuted}`}>
+                              {splitCycle.matchedGroupCount} {lang === 'en' ? 'groups' : 'วง'}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleNavClick('bar')}
+                          className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0 cursor-pointer hover:underline"
+                        >
+                          {lang === 'en' ? 'View all →' : 'ดูทั้งหมด →'}
+                        </button>
+                      </div>
+
+                      {splitCycle.activeRows.length === 0 ? (
+                        <p className={`text-[11px] text-center py-4 ${textMuted}`}>
+                          {lang === 'en'
+                            ? 'No split expenses this month'
+                            : 'ยังไม่มียอดหารค่าใช้จ่ายในเดือนนี้'}
+                        </p>
+                      ) : (
+                        <div className="flex items-center gap-3.5">
+                          <div className="relative inline-flex items-center justify-center shrink-0">
+                            <svg
+                              width={donutSize}
+                              height={donutSize}
+                              viewBox={`0 0 ${donutSize} ${donutSize}`}
+                              className="-rotate-90"
+                            >
+                              <circle
+                                cx={donutSize / 2}
+                                cy={donutSize / 2}
+                                r={donutRadius}
+                                fill="none"
+                                stroke={darkMode ? '#1E293B' : '#E2E8F0'}
+                                strokeWidth={donutStroke}
+                              />
+                              {splitSegments.map((seg) => (
+                                <circle
+                                  key={seg.id}
+                                  cx={donutSize / 2}
+                                  cy={donutSize / 2}
+                                  r={donutRadius}
+                                  fill="none"
+                                  stroke={seg.color.stroke}
+                                  strokeWidth={donutStroke}
+                                  strokeDasharray={`${seg.len} ${donutCirc}`}
+                                  strokeDashoffset={seg.offset}
+                                />
+                              ))}
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1.5 leading-tight">
+                              <span className="text-[11px] font-bold tabular-nums truncate max-w-[64px]">
+                                ฿{formatMoney(splitCycle.grandTotal)}
+                              </span>
+                              <span className={`text-[9px] font-medium ${textMuted}`}>
+                                {lang === 'en' ? 'Month' : 'เดือนนี้'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex-1 min-w-0 space-y-1">
+                            {splitCycle.activeRows.map((row) => {
+                              const pct =
+                                splitCycle.grandTotal > 0
+                                  ? Math.round((row.amount / splitCycle.grandTotal) * 100)
+                                  : 0;
+                              const RowIcon = row.icon;
+                              return (
+                                <div
+                                  key={row.id}
+                                  className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] ${bgSubtle}`}
+                                >
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className={`w-2 h-2 rounded-full shrink-0 ${row.color.dot}`}
+                                    />
+                                    <RowIcon className={`w-3 h-3 shrink-0 ${row.color.text}`} />
+                                    <span className="font-semibold truncate">
+                                      {lang === 'en' ? row.labelEn : row.label}
+                                    </span>
+                                    <span
+                                      className={`text-[9px] font-semibold px-1 rounded tabular-nums ${bgCard} ${textMuted}`}
+                                    >
+                                      {pct}%
+                                    </span>
+                                  </div>
+                                  <span className={`font-bold tabular-nums shrink-0 ${row.color.text}`}>
+                                    ฿{formatMoney(row.amount)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+
+                    {/* Cycle 2: สมัครพรีรายเดือน */}
+                    <section className={`rounded-[22px] border p-4 space-y-3 ${bgCard}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Repeat className="w-4 h-4 text-violet-500 shrink-0" />
+                          <div className="min-w-0">
+                            <h3 className="text-xs sm:text-sm font-semibold truncate">
+                              {lang === 'en' ? 'Monthly Subscriptions' : 'ภาพรวมสมัครพรีรายเดือน'}
+                            </h3>
+                            <p className={`text-[10px] truncate ${textMuted}`}>
+                              {subCycle.activeCount} {lang === 'en' ? 'active' : 'รายการ'} ·{' '}
+                              {lang === 'en' ? 'Collect' : 'เก็บ'} ฿{formatMoney(subCycle.totalReceivable)} ·{' '}
+                              {lang === 'en' ? 'Pay' : 'จ่าย'} ฿{formatMoney(subCycle.totalPayable)}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleNavClick('subscriptions')}
+                          className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 shrink-0 cursor-pointer hover:underline"
+                        >
+                          {lang === 'en' ? 'View all →' : 'ดูทั้งหมด →'}
+                        </button>
+                      </div>
+
+                      {subCycle.rows.length === 0 ? (
+                        <p className={`text-[11px] text-center py-4 ${textMuted}`}>
+                          {lang === 'en'
+                            ? 'No active monthly subscriptions'
+                            : 'ยังไม่มียอดสมัครพรีรายเดือนที่ใช้งานอยู่'}
+                        </p>
+                      ) : (
+                        <div className="flex items-center gap-3.5">
+                          <div className="relative inline-flex items-center justify-center shrink-0">
+                            <svg
+                              width={donutSize}
+                              height={donutSize}
+                              viewBox={`0 0 ${donutSize} ${donutSize}`}
+                              className="-rotate-90"
+                            >
+                              <circle
+                                cx={donutSize / 2}
+                                cy={donutSize / 2}
+                                r={donutRadius}
+                                fill="none"
+                                stroke={darkMode ? '#1E293B' : '#E2E8F0'}
+                                strokeWidth={donutStroke}
+                              />
+                              {subSegments.map((seg) => (
+                                <circle
+                                  key={seg.id}
+                                  cx={donutSize / 2}
+                                  cy={donutSize / 2}
+                                  r={donutRadius}
+                                  fill="none"
+                                  stroke={seg.color.stroke}
+                                  strokeWidth={donutStroke}
+                                  strokeDasharray={`${seg.len} ${donutCirc}`}
+                                  strokeDashoffset={seg.offset}
+                                />
+                              ))}
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1.5 leading-tight">
+                              <span className="text-[11px] font-bold tabular-nums truncate max-w-[64px]">
+                                ฿{formatMoney(subCycle.grandTotal)}
+                              </span>
+                              <span className={`text-[9px] font-medium ${textMuted}`}>
+                                {lang === 'en' ? '/ mo' : 'ต่อเดือน'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex-1 min-w-0 space-y-1">
+                            {subCycle.rows.slice(0, 5).map((row) => {
+                              const pct =
+                                subCycle.grandTotal > 0
+                                  ? Math.round((row.amount / subCycle.grandTotal) * 100)
+                                  : 0;
+                              return (
+                                <div
+                                  key={row.id}
+                                  className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] ${bgSubtle}`}
+                                >
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className={`w-2 h-2 rounded-full shrink-0 ${row.color.dot}`}
+                                    />
+                                    <span className="font-semibold truncate">{row.label}</span>
+                                    <span
+                                      className={`text-[9px] font-semibold px-1 rounded tabular-nums ${bgCard} ${textMuted}`}
+                                    >
+                                      {pct}%
+                                    </span>
+                                  </div>
+                                  <span className={`font-bold tabular-nums shrink-0 ${row.color.text}`}>
+                                    ฿{formatMoney(row.amount)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -7793,6 +8038,7 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
             onManualRecordMonth={handleManualRecordSubscriptionMonth}
             darkMode={darkMode}
             bgCard={bgCard}
+            bgModal={bgModal}
             bgSubtle={bgSubtle}
             textMuted={textMuted}
             inputCls={inputCls}

@@ -768,6 +768,62 @@ function getGroupCalculations(group) {
   };
 }
 
+export function computeBarSplitMonthlyCycle(barSplits = [], monthKey = '', personName = 'all') {
+  const totalsByType = {};
+  SPLIT_GROUP_TYPES.forEach((t) => {
+    totalsByType[t.id] = {
+      id: t.id,
+      label: t.label,
+      labelEn: t.labelEn,
+      shortLabel: t.shortLabel,
+      icon: t.icon,
+      color: SPLIT_TYPE_CHART_COLORS[t.id] || SPLIT_TYPE_CHART_COLORS.drinks,
+      amount: 0,
+      groupCount: 0,
+    };
+  });
+
+  let matchedGroupCount = 0;
+  const personLower = String(personName || 'all').trim().toLowerCase();
+
+  (Array.isArray(barSplits) ? barSplits : []).forEach((g) => {
+    if (!g) return;
+    const ym = String(g.date || '').slice(0, 7);
+    if (monthKey && monthKey !== 'all' && ym !== monthKey) return;
+
+    const calc = getGroupCalculations(g);
+    const typeId = SPLIT_GROUP_TYPES.some((t) => t.id === g.splitType) ? g.splitType : 'drinks';
+
+    if (!personLower || personLower === 'all') {
+      if (calc.total > 0) {
+        totalsByType[typeId].amount += calc.total;
+        totalsByType[typeId].groupCount += 1;
+        matchedGroupCount += 1;
+      }
+    } else {
+      const memberEntry = calc.perMemberList.find(
+        (m) => m.name.trim().toLowerCase() === personLower
+      );
+      if (memberEntry && (Number(memberEntry.grossTotal) || 0) > 0) {
+        totalsByType[typeId].amount += Number(memberEntry.grossTotal) || 0;
+        totalsByType[typeId].groupCount += 1;
+        matchedGroupCount += 1;
+      }
+    }
+  });
+
+  const rows = SPLIT_GROUP_TYPES.map((t) => totalsByType[t.id]);
+  const activeRows = rows.filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount);
+  const grandTotal = activeRows.reduce((s, r) => s + r.amount, 0);
+
+  return {
+    rows,
+    activeRows,
+    grandTotal,
+    matchedGroupCount,
+  };
+}
+
 export default function BarSplitTab({
   barSplits,
   setBarSplits,
