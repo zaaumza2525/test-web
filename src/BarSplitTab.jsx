@@ -29,6 +29,8 @@ import {
   Shirt,
   BedDouble,
   Compass,
+  ChevronDown,
+  PieChart,
 } from 'lucide-react';
 import {
   generatePaymentQrCardPng,
@@ -331,6 +333,35 @@ export const SPLIT_GROUP_TYPES = [
     ],
   },
 ];
+
+const SPLIT_TYPE_CHART_COLORS = {
+  drinks: { stroke: '#F59E0B', dot: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400' },
+  food: { stroke: '#F97316', dot: 'bg-orange-500', text: 'text-orange-600 dark:text-orange-400' },
+  outfit: { stroke: '#D946EF', dot: 'bg-fuchsia-500', text: 'text-fuchsia-600 dark:text-fuchsia-400' },
+  stay: { stroke: '#6366F1', dot: 'bg-indigo-500', text: 'text-indigo-600 dark:text-indigo-400' },
+  trip: { stroke: '#10B981', dot: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
+};
+
+const SAVED_MEMBER_NAMES_KEY = 'bar_split_saved_member_names_v1';
+
+const THAI_MONTHS_SHORT_SPLIT = [
+  'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+  'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.',
+];
+const EN_MONTHS_SHORT_SPLIT = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+function formatSplitMonthLabel(ym, lang = 'th') {
+  if (!ym || ym === 'all') return lang === 'en' ? 'All Time' : 'ทั้งหมด';
+  const [yStr, mStr] = String(ym).split('-');
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) return ym;
+  if (lang === 'en') return `${EN_MONTHS_SHORT_SPLIT[m - 1]} ${y}`;
+  return `${THAI_MONTHS_SHORT_SPLIT[m - 1]} ${y + 543}`;
+}
 
 const ALL_CATEGORIES_BY_ID = {};
 SPLIT_GROUP_TYPES.forEach((t) => {
@@ -764,6 +795,17 @@ export default function BarSplitTab({
       : 'bg-white border-slate-200 text-slate-900 shadow-2xl');
   const [selectedGroupId, setSelectedGroupId] = useState(null);
   const [selectedTypeFilter, setSelectedTypeFilter] = useState('all');
+  const [cycleMonth, setCycleMonth] = useState(() => String(getTodayDate() || '').slice(0, 7));
+  const [cyclePerson, setCyclePerson] = useState(null); // null = auto (owner if matched, else 'all')
+  const [savedMemberNames, setSavedMemberNames] = useState(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_MEMBER_NAMES_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string' && s.trim()) : [];
+    } catch {
+      return [];
+    }
+  });
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createForm, setCreateForm] = useState({
     splitType: 'drinks',
@@ -777,6 +819,33 @@ export default function BarSplitTab({
 
   // Member input inside group detail
   const [newMemberName, setNewMemberName] = useState('');
+
+  const rememberMemberNames = (namesList) => {
+    const incoming = (Array.isArray(namesList) ? namesList : [namesList])
+      .map((n) => String(n || '').trim())
+      .filter(Boolean);
+    if (incoming.length === 0) return;
+    setSavedMemberNames((prev) => {
+      const next = [...prev];
+      const existingLower = new Set(next.map((s) => s.toLowerCase()));
+      let changed = false;
+      incoming.forEach((n) => {
+        if (!existingLower.has(n.toLowerCase())) {
+          existingLower.add(n.toLowerCase());
+          next.unshift(n);
+          changed = true;
+        }
+      });
+      if (!changed) return prev;
+      const trimmed = next.slice(0, 60);
+      try {
+        localStorage.setItem(SAVED_MEMBER_NAMES_KEY, JSON.stringify(trimmed));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return trimmed;
+    });
+  };
 
   // Add item form inside group detail
   const [itemForm, setItemForm] = useState({
@@ -1077,6 +1146,134 @@ export default function BarSplitTab({
     );
   }, [selectedGroup?.id, selectedGroup?.splitType]);
 
+  // Remembered member names across all groups + persisted localStorage
+  const rememberedNames = useMemo(() => {
+    const map = new Map();
+    const addName = (raw) => {
+      const clean = String(raw || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, clean);
+    };
+    // Most recent groups first
+    const sortedGroups = [...barSplits].sort(
+      (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+    );
+    sortedGroups.forEach((g) => {
+      (g.members || []).forEach((m) => addName(m?.name));
+    });
+    (savedMemberNames || []).forEach(addName);
+    return Array.from(map.values());
+  }, [barSplits, savedMemberNames]);
+
+  // Monthly Category Cycle Summary (แยกตาม 5 หมวดใหญ่ ไม่แยกย่อย, เลือกดูรายคนได้จาก Dropdown)
+  const cycleSummary = useMemo(() => {
+    const currentYm = String(getTodayDate() || '').slice(0, 7);
+    const monthSet = new Set();
+    if (currentYm) monthSet.add(currentYm);
+
+    const peopleMap = new Map();
+    barSplits.forEach((g) => {
+      const ym = String(g.date || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) monthSet.add(ym);
+      (g.members || []).forEach((m) => {
+        const clean = String(m?.name || '').trim();
+        if (clean && !peopleMap.has(clean.toLowerCase())) {
+          peopleMap.set(clean.toLowerCase(), clean);
+        }
+      });
+    });
+
+    const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+    const allPeopleNames = Array.from(peopleMap.values()).sort((a, b) =>
+      a.localeCompare(b, 'th')
+    );
+
+    // Default person: auto-match logged-in ownerName (or first token) if present, else 'all'
+    const ownerClean = String(ownerName || '').trim().toLowerCase();
+    const ownerFirst = ownerClean.split(/\s+/)[0] || '';
+    const autoOwnerMatch =
+      allPeopleNames.find((n) => {
+        const low = n.toLowerCase();
+        return (
+          (ownerClean && (low === ownerClean || ownerClean.includes(low) || low.includes(ownerClean))) ||
+          (ownerFirst && ownerFirst.length >= 2 && (low === ownerFirst || ownerFirst.startsWith(low)))
+        );
+      }) || 'all';
+
+    const activePerson =
+      cyclePerson === null
+        ? autoOwnerMatch
+        : cyclePerson === 'all' || allPeopleNames.some((n) => n.toLowerCase() === cyclePerson.toLowerCase())
+        ? cyclePerson
+        : 'all';
+
+    const activeMonth =
+      cycleMonth === 'all' || availableMonths.includes(cycleMonth)
+        ? cycleMonth
+        : availableMonths[0] || currentYm;
+
+    const totalsByType = {};
+    SPLIT_GROUP_TYPES.forEach((t) => {
+      totalsByType[t.id] = {
+        id: t.id,
+        label: t.label,
+        labelEn: t.labelEn,
+        shortLabel: t.shortLabel,
+        icon: t.icon,
+        color: SPLIT_TYPE_CHART_COLORS[t.id] || SPLIT_TYPE_CHART_COLORS.drinks,
+        amount: 0,
+        groupCount: 0,
+      };
+    });
+
+    let matchedGroupCount = 0;
+    const activePersonLower = activePerson.toLowerCase();
+
+    barSplits.forEach((g) => {
+      const ym = String(g.date || '').slice(0, 7);
+      if (activeMonth !== 'all' && ym !== activeMonth) return;
+
+      const calc = getGroupCalculations(g);
+      const typeId = SPLIT_GROUP_TYPES.some((t) => t.id === g.splitType) ? g.splitType : 'drinks';
+
+      if (activePerson === 'all') {
+        if (calc.total > 0) {
+          totalsByType[typeId].amount += calc.total;
+          totalsByType[typeId].groupCount += 1;
+          matchedGroupCount += 1;
+        }
+      } else {
+        const memberEntry = calc.perMemberList.find(
+          (m) => m.name.trim().toLowerCase() === activePersonLower
+        );
+        if (memberEntry) {
+          const spent = Number(memberEntry.grossTotal) || 0;
+          if (spent > 0) {
+            totalsByType[typeId].amount += spent;
+            totalsByType[typeId].groupCount += 1;
+            matchedGroupCount += 1;
+          }
+        }
+      }
+    });
+
+    const rows = SPLIT_GROUP_TYPES.map((t) => totalsByType[t.id]);
+    const grandTotal = rows.reduce((s, r) => s + r.amount, 0);
+    const activeRows = rows.filter((r) => r.amount > 0);
+
+    return {
+      availableMonths,
+      allPeopleNames,
+      activeMonth,
+      activePerson,
+      rows,
+      activeRows,
+      grandTotal,
+      matchedGroupCount,
+    };
+  }, [barSplits, cycleMonth, cyclePerson, ownerName, getTodayDate]);
+
   // Group sessions by date (descending), filtered by selected split category
   const groupedByDate = useMemo(() => {
     const filtered =
@@ -1117,6 +1314,9 @@ export default function BarSplitTab({
       .split(/[,\n]+/)
       .map((s) => s.trim())
       .filter(Boolean);
+    if (rawNames.length > 0) {
+      rememberMemberNames(rawNames);
+    }
     const members = rawNames.map((name, idx) => ({
       id: `mem-${Date.now().toString(36)}-${idx}`,
       name,
@@ -1161,6 +1361,55 @@ export default function BarSplitTab({
     showToastMessage('ลบกลุ่มหารค่าใช้จ่ายแล้ว', 'neutral');
   };
 
+  const handleQuickAddMemberByName = (rawName) => {
+    if (!selectedGroup) return;
+    const n = String(rawName || '').trim();
+    if (!n) return;
+    const existingLower = new Set((selectedGroup.members || []).map((m) => m.name.toLowerCase()));
+    if (existingLower.has(n.toLowerCase())) {
+      showToastMessage('มีชื่อนี้อยู่ในวงแล้ว', 'error');
+      return;
+    }
+    rememberMemberNames([n]);
+    const newMem = {
+      id: `mem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      name: n,
+      paid: false,
+      treatedBy: '',
+    };
+    updateGroup(selectedGroup.id, (g) => {
+      const nextMembers = [...(g.members || []), newMem];
+      return {
+        ...g,
+        members: nextMembers,
+        peopleCount: nextMembers.length,
+      };
+    });
+  };
+
+  const toggleCreateFormMemberName = (name) => {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    setCreateForm((prev) => {
+      const currentList = String(prev.memberNamesInput || '')
+        .split(/[,\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const existsIdx = currentList.findIndex(
+        (s) => s.toLowerCase() === clean.toLowerCase()
+      );
+      const nextList =
+        existsIdx >= 0
+          ? currentList.filter((_, idx) => idx !== existsIdx)
+          : [...currentList, clean];
+      return {
+        ...prev,
+        memberNamesInput: nextList.join(', '),
+        ...(nextList.length > 0 ? { peopleCount: String(nextList.length) } : {}),
+      };
+    });
+  };
+
   const handleAddMember = (e) => {
     e.preventDefault();
     if (!selectedGroup) return;
@@ -1188,6 +1437,7 @@ export default function BarSplitTab({
       return;
     }
 
+    rememberMemberNames(toAdd.map((m) => m.name));
     updateGroup(selectedGroup.id, (g) => {
       const nextMembers = [...(g.members || []), ...toAdd];
       return {
@@ -2773,6 +3023,7 @@ export default function BarSplitTab({
                     <form onSubmit={handleAddMember} className="flex items-center gap-2 flex-1 sm:flex-initial">
                       <input
                         type="text"
+                        list={`saved-members-${selectedGroup.id}`}
                         value={newMemberName}
                         onChange={(e) => setNewMemberName(e.target.value)}
                         placeholder={
@@ -2782,6 +3033,11 @@ export default function BarSplitTab({
                         }
                         className={`flex-1 sm:w-48 px-3 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
                       />
+                      <datalist id={`saved-members-${selectedGroup.id}`}>
+                        {rememberedNames.map((rName) => (
+                          <option key={rName} value={rName} />
+                        ))}
+                      </datalist>
                       <button
                         type="submit"
                         className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer ${btnPrimary}`}
@@ -2792,6 +3048,35 @@ export default function BarSplitTab({
                     </form>
                   </div>
                 </div>
+
+                {/* Quick-pick remembered names not yet in this group */}
+                {(() => {
+                  const inGroupLower = new Set(
+                    (selectedGroup.members || []).map((m) => m.name.trim().toLowerCase())
+                  );
+                  const suggestions = rememberedNames.filter(
+                    (rName) => !inGroupLower.has(rName.toLowerCase())
+                  );
+                  if (suggestions.length === 0) return null;
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`text-[11px] font-medium ${textMuted}`}>
+                        {lang === 'en' ? 'Recent names (tap to add):' : 'ชื่อที่เคยเพิ่ม (แตะเพื่อเพิ่ม):'}
+                      </span>
+                      {suggestions.slice(0, 16).map((rName) => (
+                        <button
+                          key={rName}
+                          type="button"
+                          onClick={() => handleQuickAddMemberByName(rName)}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors hover:border-blue-400 ${bgSubtle}`}
+                        >
+                          <Plus className="w-3 h-3 text-blue-500" />
+                          <span>{rName}</span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {calc.members.length === 0 ? (
                   <div className={`rounded-xl border p-4 text-center ${bgSubtle}`}>
@@ -3765,6 +4050,195 @@ export default function BarSplitTab({
             </div>
           </div>
 
+          {/* Monthly Category Cycle Summary (Donut Chart — แยกตาม 5 หมวดใหญ่ ไม่แยกย่อย + Dropdown เลือกรายคน) */}
+          {(() => {
+            const donutSize = 124;
+            const donutStroke = 14;
+            const donutRadius = (donutSize - donutStroke) / 2;
+            const donutCirc = 2 * Math.PI * donutRadius;
+            let accLen = 0;
+            const segments = cycleSummary.activeRows.map((row) => {
+              const len =
+                cycleSummary.grandTotal > 0
+                  ? donutCirc * (row.amount / cycleSummary.grandTotal)
+                  : 0;
+              const seg = { ...row, len, offset: -accLen };
+              accLen += len;
+              return seg;
+            });
+
+            const personTitle =
+              cycleSummary.activePerson === 'all'
+                ? lang === 'en'
+                  ? 'All Members'
+                  : 'รวมทุกคน'
+                : cycleSummary.activePerson;
+
+            return (
+              <section className={`rounded-[22px] border p-4 sm:p-5 space-y-4 ${bgCard}`}>
+                {/* Header + Month & Person Dropdowns */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <PieChart className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
+                      <h3 className="text-sm sm:text-base font-semibold tracking-tight truncate">
+                        {lang === 'en'
+                          ? 'Monthly Category Summary'
+                          : 'สรุปค่าใช้จ่ายรายหมวด'}
+                      </h3>
+                    </div>
+                    <p className={`text-[11px] mt-0.5 truncate ${textMuted}`}>
+                      {lang === 'en' ? 'Showing: ' : 'ของ: '}
+                      <span className="font-semibold">{personTitle}</span> ·{' '}
+                      {formatSplitMonthLabel(cycleSummary.activeMonth, lang)} ·{' '}
+                      {cycleSummary.matchedGroupCount} {lang === 'en' ? 'groups' : 'วง'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+                    {/* Month Dropdown */}
+                    <div className="relative shrink-0">
+                      <select
+                        value={cycleSummary.activeMonth}
+                        onChange={(e) => setCycleMonth(e.target.value)}
+                        aria-label={lang === 'en' ? 'Select month' : 'เลือกเดือน'}
+                        className={`appearance-none pl-3 pr-8 py-1.5 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${inputCls}`}
+                      >
+                        {cycleSummary.availableMonths.map((ym) => (
+                          <option key={ym} value={ym}>
+                            {formatSplitMonthLabel(ym, lang)}
+                          </option>
+                        ))}
+                        <option value="all">{lang === 'en' ? 'All Time' : 'ทุกเดือน'}</option>
+                      </select>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${textMuted}`}
+                      />
+                    </div>
+
+                    {/* Person Dropdown (ของ user แต่ละคน / ดูชื่ออื่น) */}
+                    <div className="relative flex-1 sm:flex-initial min-w-[140px]">
+                      <select
+                        value={cycleSummary.activePerson}
+                        onChange={(e) => setCyclePerson(e.target.value)}
+                        aria-label={lang === 'en' ? 'Select person' : 'เลือกดูรายคน'}
+                        className={`w-full appearance-none pl-3 pr-8 py-1.5 rounded-xl border text-xs font-semibold outline-none cursor-pointer ${inputCls}`}
+                      >
+                        <option value="all">
+                          {lang === 'en' ? 'All (Table Total)' : 'รวมทุกคน (ทั้งวง)'}
+                        </option>
+                        {cycleSummary.allPeopleNames.map((pName) => (
+                          <option key={pName} value={pName}>
+                            {pName}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${textMuted}`}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Donut Ring + 5 Category Rows (ไม่แยกย่อย) */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                  <div className="sm:col-span-5 flex flex-col items-center justify-center">
+                    <div className="relative inline-flex items-center justify-center">
+                      <svg
+                        width={donutSize}
+                        height={donutSize}
+                        viewBox={`0 0 ${donutSize} ${donutSize}`}
+                        className="-rotate-90"
+                      >
+                        <circle
+                          cx={donutSize / 2}
+                          cy={donutSize / 2}
+                          r={donutRadius}
+                          fill="none"
+                          stroke={darkMode ? '#1E293B' : '#E2E8F0'}
+                          strokeWidth={donutStroke}
+                        />
+                        {segments.map((seg) => (
+                          <circle
+                            key={seg.id}
+                            cx={donutSize / 2}
+                            cy={donutSize / 2}
+                            r={donutRadius}
+                            fill="none"
+                            stroke={seg.color.stroke}
+                            strokeWidth={donutStroke}
+                            strokeDasharray={`${seg.len} ${donutCirc}`}
+                            strokeDashoffset={seg.offset}
+                          />
+                        ))}
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2 leading-tight">
+                        <span className="text-sm font-bold tabular-nums truncate max-w-[92px]">
+                          ฿{formatMoney(cycleSummary.grandTotal)}
+                        </span>
+                        <span className={`text-[10px] mt-0.5 font-medium ${textMuted}`}>
+                          {cycleSummary.activeMonth === 'all'
+                            ? lang === 'en'
+                              ? 'Total'
+                              : 'รวมทั้งหมด'
+                            : lang === 'en'
+                            ? 'This month'
+                            : 'รวมเดือนนี้'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-7 space-y-1.5">
+                    {cycleSummary.rows.map((row) => {
+                      const pct =
+                        cycleSummary.grandTotal > 0
+                          ? Math.round((row.amount / cycleSummary.grandTotal) * 100)
+                          : 0;
+                      const IconComp = row.icon;
+                      const isActive = row.amount > 0;
+                      return (
+                        <div
+                          key={row.id}
+                          onClick={() =>
+                            setSelectedTypeFilter((prev) => (prev === row.id ? 'all' : row.id))
+                          }
+                          className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${bgSubtle} ${
+                            isActive ? '' : 'opacity-55'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${row.color.dot}`}
+                            />
+                            <IconComp className={`w-3.5 h-3.5 shrink-0 ${row.color.text}`} />
+                            <span className="font-semibold truncate">
+                              {lang === 'en' ? row.labelEn : row.label}
+                            </span>
+                            {isActive && (
+                              <span
+                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${bgCard} ${textMuted}`}
+                              >
+                                {pct}%
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`font-bold tabular-nums shrink-0 ${
+                              isActive ? row.color.text : textMuted
+                            }`}
+                          >
+                            ฿{formatMoney(row.amount)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
+
           {groupedByDate.length === 0 ? (
             (() => {
               const filterMeta =
@@ -4051,8 +4525,8 @@ export default function BarSplitTab({
                   </div>
                 </div>
 
-                <div>
-                  <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                <div className="space-y-1.5">
+                  <label className={`block text-xs font-medium ${textMuted}`}>
                     รายชื่อคนในวง (คั่นด้วย , เช่น กฤต, บอส, มาร์ค)
                   </label>
                   <input
@@ -4065,6 +4539,41 @@ export default function BarSplitTab({
                     placeholder="กฤต, บอส, มาร์ค, เจ"
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                   />
+                  {rememberedNames.length > 0 && (() => {
+                    const selectedSet = new Set(
+                      String(createForm.memberNamesInput || '')
+                        .split(/[,\n]+/)
+                        .map((s) => s.trim().toLowerCase())
+                        .filter(Boolean)
+                    );
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span className={`text-[11px] font-medium ${textMuted}`}>
+                          {lang === 'en' ? 'Recent:' : 'ชื่อที่เคยเพิ่ม:'}
+                        </span>
+                        {rememberedNames.slice(0, 16).map((rName) => {
+                          const isSelected = selectedSet.has(rName.toLowerCase());
+                          return (
+                            <button
+                              key={rName}
+                              type="button"
+                              onClick={() => toggleCreateFormMemberName(rName)}
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                                isSelected ? pillActive : bgSubtle
+                              }`}
+                            >
+                              {isSelected ? (
+                                <Check className="w-3 h-3" />
+                              ) : (
+                                <Plus className="w-3 h-3 text-blue-500" />
+                              )}
+                              <span>{rName}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div>
