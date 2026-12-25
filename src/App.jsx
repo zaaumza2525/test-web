@@ -73,6 +73,9 @@ import {
   Globe,
   Sunset,
   Repeat,
+  Link2,
+  Table2,
+  ClipboardList,
 } from 'lucide-react';
 import { THAI_FESTIVAL_THEMES } from './thaiFestivals';
 import {
@@ -114,6 +117,12 @@ import {
   exportPersonStatementPdf,
   exportTransactionReceiptPdf,
 } from './statementExport';
+import {
+  computeAccountingMaps,
+  formatStatementDocId,
+  exportTransactionsToCsv,
+  exportAuditLogsToCsv,
+} from './ledgerUtils';
 import {
   translateSystemText,
   translateDomToEnglish,
@@ -1188,9 +1197,14 @@ export default function App() {
   const [isExportingStatementPdf, setIsExportingStatementPdf] = useState(false);
   const [isExportingTxReceipt, setIsExportingTxReceipt] = useState(false);
 
-  // Expense Split, Monthly Subscriptions & Owner QR Code
+  // Expense Split, Monthly Subscriptions, Audit Trail, Pending Debtor Submissions & Owner QR Code
   const [barSplits, setBarSplits] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [pendingSubmissions, setPendingSubmissions] = useState([]);
+  const [showAuditLogModal, setShowAuditLogModal] = useState(false);
+  const [peopleViewMode, setPeopleViewMode] = useState('cards'); // 'cards' | 'table'
+  const [isCreatingShareLink, setIsCreatingShareLink] = useState(false);
   const [ownerQrImage, setOwnerQrImage] = useState('');
   const [showOwnerQrModal, setShowOwnerQrModal] = useState(false);
   const ownerQrInputRef = useRef(null);
@@ -1642,6 +1656,12 @@ export default function App() {
     if (Array.isArray(data.subscriptions)) {
       setSubscriptions(data.subscriptions);
     }
+    if (Array.isArray(data.auditLogs)) {
+      setAuditLogs(data.auditLogs);
+    }
+    if (Array.isArray(data.pendingSubmissions)) {
+      setPendingSubmissions(data.pendingSubmissions);
+    }
     if (typeof data.ownerQrImage === 'string') {
       setOwnerQrImage(data.ownerQrImage);
     }
@@ -1781,6 +1801,16 @@ export default function App() {
         }
         if (Array.isArray(parsed.subscriptions)) {
           localSubscriptions = parsed.subscriptions;
+        }
+        if (Array.isArray(parsed.auditLogs)) {
+          setAuditLogs(parsed.auditLogs);
+        } else {
+          setAuditLogs([]);
+        }
+        if (Array.isArray(parsed.pendingSubmissions)) {
+          setPendingSubmissions(parsed.pendingSubmissions);
+        } else {
+          setPendingSubmissions([]);
         }
         if (typeof parsed.ownerQrImage === 'string') {
           localOwnerQr = parsed.ownerQrImage;
@@ -1951,6 +1981,8 @@ export default function App() {
           trashItems,
           barSplits,
           subscriptions,
+          auditLogs,
+          pendingSubmissions,
           ownerQrImage,
           adminPin,
           darkMode,
@@ -1986,6 +2018,8 @@ export default function App() {
         trashItems,
         barSplits,
         subscriptions,
+        auditLogs,
+        pendingSubmissions,
         ownerQrImage,
         adminPin,
         updatedAt: nowTs,
@@ -2002,6 +2036,8 @@ export default function App() {
     trashItems,
     barSplits,
     subscriptions,
+    auditLogs,
+    pendingSubmissions,
     ownerQrImage,
     adminPin,
     darkMode,
@@ -3983,6 +4019,158 @@ export default function App() {
     );
   };
 
+  const appendAuditLog = ({ action, target, prevAmount = null, nextAmount = null, detail = '' }) => {
+    const entry = {
+      id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: Date.now(),
+      actor: loggedInOwnerObj?.name || OWNER_NAME || 'User',
+      action: String(action || 'UPDATE'),
+      target: String(target || ''),
+      prevAmount: prevAmount != null ? Number(prevAmount) : null,
+      nextAmount: nextAmount != null ? Number(nextAmount) : null,
+      detail: String(detail || ''),
+    };
+    setAuditLogs((prev) => [entry, ...(Array.isArray(prev) ? prev : [])].slice(0, 300));
+  };
+
+  const accountingMaps = useMemo(
+    () => computeAccountingMaps(transactions),
+    [transactions]
+  );
+
+  const handleExportCsvReport = (txList, filenameBase = 'ledger-report') => {
+    exportTransactionsToCsv({
+      transactions: txList,
+      docIdMap: accountingMaps.docIdMap,
+      runningBalanceMap: accountingMaps.runningBalanceMap,
+      getTypeLabel: (tx) =>
+        getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory, lang, ledgerSummary.txContextMap?.[tx.id] || null)
+          .label,
+      filename: `${filenameBase}-${getTodayDate()}.csv`,
+      lang,
+    });
+    showToastMessage(
+      lang === 'en' ? 'Exported CSV accounting report' : 'ส่งออกรายงานบัญชี CSV (Excel) เรียบร้อยแล้ว',
+      'success'
+    );
+  };
+
+  const handleCreateShareStatementLink = async (person) => {
+    if (!person || isCreatingShareLink) return;
+    setIsCreatingShareLink(true);
+    try {
+      const personTxs = transactions
+        .filter((t) => stripNamePrefix(t.personName || '') === person.name)
+        .sort((a, b) => `${b.date || ''} ${b.time || ''}`.localeCompare(`${a.date || ''} ${a.time || ''}`))
+        .map((tx) => ({
+          id: tx.id,
+          docId: accountingMaps.docIdMap[tx.id] || '',
+          date: tx.date,
+          time: tx.time,
+          type: tx.type,
+          typeLabel: getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory, lang).label,
+          amount: Number(tx.amount) || 0,
+          runningBalance: accountingMaps.runningBalanceMap[tx.id],
+          note: tx.note || '',
+        }));
+      const myAccount = savedAccounts.find((a) => a.isMine) || savedAccounts[0] || null;
+      const docId = formatStatementDocId(person.name, personSheetMonth || 'all');
+
+      const res = await fetch('/api/statement', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create',
+          ownerId: activeOwnerId,
+          docId,
+          creditorName: OWNER_NAME,
+          personName: person.name,
+          netBalance: person.netBalance,
+          totalLent: person.totalLent,
+          totalRepaid: person.totalRepaid,
+          ownerQrImage: ownerQrImage || '',
+          bankName: myAccount?.bankName || '',
+          bankAccount: myAccount?.accountNumber || '',
+          transactions: personTxs,
+          expiresDays: 7,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.ok || !json.token) {
+        throw new Error(json.error || 'สร้างลิงก์ไม่สำเร็จ');
+      }
+      const shareUrl = `${window.location.origin}/?statement=${encodeURIComponent(json.token)}`;
+      await navigator.clipboard?.writeText(shareUrl).catch(() => {});
+      appendAuditLog({
+        action: 'SHARE_LINK',
+        target: person.name,
+        nextAmount: person.netBalance,
+        detail: `สร้างลิงก์ใบแจ้งยอดอ่านอย่างเดียว (${docId}) ใช้ได้ 7 วัน`,
+      });
+      showToastMessage(
+        lang === 'en'
+          ? `Copied 7-day statement link for ${person.name}`
+          : `คัดลอกลิงก์ใบแจ้งยอดของ "${person.name}" (ใช้ได้ 7 วัน) เรียบร้อยแล้ว`,
+        'success'
+      );
+    } catch (err) {
+      showToastMessage(
+        err?.message || (lang === 'en' ? 'Failed to create statement link' : 'สร้างลิงก์ใบแจ้งยอดไม่สำเร็จ'),
+        'error'
+      );
+    } finally {
+      setIsCreatingShareLink(false);
+    }
+  };
+
+  const handleApprovePendingSubmission = (subm) => {
+    if (!subm) return;
+    const nowDate = getTodayDate();
+    const nowTime = getCurrentTime();
+    const newTx = {
+      id: `tx-subm-${Date.now()}`,
+      personName: subm.personName || subm.senderName || 'ไม่ระบุชื่อ',
+      type: 'transfer_in',
+      amount: Number(subm.amount) || 0,
+      date: nowDate,
+      time: nowTime,
+      bankName: subm.bankName || '',
+      qrRef: subm.qrRef || '',
+      slipImage: subm.slipImage || '',
+      note: subm.note ? `${subm.note} (ยืนยันจากลิงก์ลูกหนี้)` : 'รับชำระคืน (ยืนยันสลิปจากลิงก์ลูกหนี้)',
+      createdAt: Date.now(),
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+    setPendingSubmissions((prev) => prev.filter((x) => x.id !== subm.id));
+    appendAuditLog({
+      action: 'APPROVE_SLIP',
+      target: newTx.personName,
+      nextAmount: newTx.amount,
+      detail: `อนุมัติสลิปจากลิงก์ลูกหนี้ ${subm.bankName || ''} ${subm.qrRef ? `Ref:${subm.qrRef.slice(-8)}` : ''}`.trim(),
+    });
+    showToastMessage(
+      lang === 'en'
+        ? `Approved ฿${formatMoney(newTx.amount)} from ${newTx.personName}`
+        : `อนุมัติและตัดยอด ฿${formatMoney(newTx.amount)} ของ "${newTx.personName}" เรียบร้อยแล้ว`,
+      'success'
+    );
+  };
+
+  const handleRejectPendingSubmission = (subm) => {
+    if (!subm) return;
+    setPendingSubmissions((prev) => prev.filter((x) => x.id !== subm.id));
+    appendAuditLog({
+      action: 'REJECT_SLIP',
+      target: subm.personName || subm.senderName || '',
+      prevAmount: Number(subm.amount) || 0,
+      detail: 'ปฏิเสธสลิปที่ส่งผ่านลิงก์ลูกหนี้',
+    });
+    showToastMessage(
+      lang === 'en' ? 'Rejected pending slip' : 'ปฏิเสธสลิปดังกล่าวเรียบร้อยแล้ว',
+      'neutral'
+    );
+  };
+
   const confirmDeleteTx = () => {
     if (!deleteTarget) return;
     const deletedTx = { ...deleteTarget };
@@ -3996,6 +4184,12 @@ export default function App() {
       },
       ...prev,
     ]);
+    appendAuditLog({
+      action: 'DELETE_TX',
+      target: deletedTx.personName || 'รายการ',
+      prevAmount: Number(deletedTx.amount) || 0,
+      detail: `ย้ายรายการ (${deletedTx.date || '-'}) ไปถังขยะ`,
+    });
     setDeleteTarget(null);
     setViewingTx(null);
     showToastMessage('ย้ายรายการไปที่ถังขยะแล้ว (กู้คืนได้ในถังขยะ)', 'neutral');
@@ -4051,25 +4245,7 @@ export default function App() {
 
   const handleRestoreTrashItem = (item) => {
     if (!item) return;
-    if (item.kind === 'tx' && item.tx) {
-      setTransactions((prev) => {
-        if (prev.some((t) => t.id === item.tx.id)) return prev;
-        return [item.tx, ...prev];
-      });
-      const pName = stripNamePrefix(item.tx.personName || '');
-      if (pName && !peopleMap[pName]) {
-        setPeopleMap((prev) => ({
-          ...prev,
-          [pName]: {
-            name: pName,
-            nickname: item.tx.nickname || '',
-            note: '',
-          },
-        }));
-      }
-      setTrashItems((prev) => prev.filter((x) => x.id !== item.id));
-      showToastMessage(`กู้คืนรายการของ "${item.tx.personName}" เรียบร้อยแล้ว`, 'success');
-    } else if (item.kind === 'person' && item.personName) {
+    if (item.kind === 'person' && item.personName) {
       const pName = item.personName;
       if (item.personData) {
         setPeopleMap((prev) => ({
@@ -4090,6 +4266,31 @@ export default function App() {
       }
       setTrashItems((prev) => prev.filter((x) => x.id !== item.id));
       showToastMessage(`กู้คืนรายชื่อ "${pName}" และรายการทั้งหมดเรียบร้อยแล้ว`, 'success');
+      return;
+    }
+    const txObj = item.tx || item.data || (item.personName || item.amount != null ? item : null);
+    if (txObj) {
+      const restoredTx = {
+        ...txObj,
+        id: txObj.id && !String(txObj.id).startsWith('trash-') ? txObj.id : `tx-${Date.now()}`,
+      };
+      setTransactions((prev) => {
+        if (prev.some((t) => t.id === restoredTx.id)) return prev;
+        return [restoredTx, ...prev];
+      });
+      const pName = stripNamePrefix(restoredTx.personName || '');
+      if (pName && !peopleMap[pName]) {
+        setPeopleMap((prev) => ({
+          ...prev,
+          [pName]: {
+            name: pName,
+            nickname: restoredTx.nickname || '',
+            note: '',
+          },
+        }));
+      }
+      setTrashItems((prev) => prev.filter((x) => x.id !== item.id));
+      showToastMessage(`กู้คืนรายการของ "${restoredTx.personName || 'รายการ'}" เรียบร้อยแล้ว`, 'success');
     }
   };
 
@@ -4706,41 +4907,47 @@ export default function App() {
         <style>{MOTION_STYLES}</style>
         <ThemeTransitionOverlay darkMode={darkMode} date={sunNow} animSeq={celestialAnimSeq} />
 
+        {/* Top-Right Viewport Language Switcher */}
+        <div
+          className="fixed top-4 right-4 z-40"
+          style={{ top: 'max(1rem, env(safe-area-inset-top, 0px))' }}
+        >
+          <button
+            type="button"
+            onClick={() => setLang((prev) => (prev === 'th' ? 'en' : 'th'))}
+            className={`h-9 px-3 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer ${bgCard}`}
+            aria-label="เปลี่ยนภาษา / Switch Language"
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>{lang === 'en' ? 'EN' : 'ไทย'}</span>
+          </button>
+        </div>
+
         <div
           data-auth-scrollable={authView !== 'login' ? 'true' : undefined}
-          className={`w-full max-w-[420px] rounded-[22px] border shadow-sm anim-modal relative z-30 backdrop-blur-md transition-colors duration-500 ${
+          className={`w-full max-w-[420px] rounded-2xl border shadow-sm anim-modal relative z-30 backdrop-blur-md transition-colors duration-500 ${
             authView !== 'login'
               ? 'max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain lg:max-h-none lg:overflow-visible'
               : 'overflow-hidden'
           } ${
             darkMode
-              ? 'bg-[#111827]/90 border-slate-700/80'
-              : 'bg-white/90 border-slate-200/90 shadow-[0_10px_28px_-12px_rgba(37,99,235,0.10)]'
+              ? 'bg-[#111827]/95 border-slate-700/80'
+              : 'bg-white border-slate-200/90 shadow-[0_10px_28px_-12px_rgba(15,23,42,0.08)]'
           }`}
         >
           <div className="p-5 sm:p-7">
             {/* Header */}
-            <div className="flex items-center justify-between mb-5">
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${activeFestivalTheme.brandIcon}`}
-                >
-                  <Wallet className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h1 className="text-base font-semibold tracking-tight truncate">{t('appTitle')}</h1>
-                </div>
+            <div className="flex items-center gap-3 mb-5">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${activeFestivalTheme.brandIcon}`}
+              >
+                <Wallet className="w-5 h-5" />
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setLang((prev) => (prev === 'th' ? 'en' : 'th'))}
-                  className={`h-9 px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer ${bgSubtle}`}
-                  aria-label="เปลี่ยนภาษา / Switch Language"
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>{lang === 'en' ? 'EN' : 'ไทย'}</span>
-                </button>
+              <div className="min-w-0">
+                <h1 className="text-base font-semibold tracking-tight truncate">{t('appTitle')}</h1>
+                <p className={`text-[11px] truncate ${textMuted}`}>
+                  {lang === 'en' ? 'Account & Expense Ledger' : 'ระบบบริหารบัญชีหนี้และหารค่าใช้จ่าย'}
+                </p>
               </div>
             </div>
 
@@ -5132,7 +5339,7 @@ export default function App() {
               <form onSubmit={handleLoginSubmit} className="space-y-3.5">
                 <div>
                   <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                    Username / อีเมล / เบอร์โทร
+                    {t('auth_identifier_label')}
                   </label>
                   <input
                     type="text"
@@ -5143,7 +5350,11 @@ export default function App() {
                       setLoginForm((p) => ({ ...p, identifier: e.target.value }));
                       setPinError('');
                     }}
-                    placeholder="กรอก Username, อีเมล หรือเบอร์โทร"
+                    placeholder={
+                      lang === 'en'
+                        ? 'Enter username, email, or phone'
+                        : 'กรอกชื่อผู้ใช้ อีเมล หรือเบอร์โทรศัพท์'
+                    }
                     className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none ${inputCls}`}
                   />
                 </div>
@@ -5506,14 +5717,16 @@ export default function App() {
               )}
             </button>
             )}
-            <button
-              type="button"
-              onClick={() => setShowDebtModal(true)}
-              className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{t('btn_add_debt')}</span>
-            </button>
+            {activeTab !== 'scan' && activeTab !== 'admin' && (
+              <button
+                type="button"
+                onClick={() => setShowDebtModal(true)}
+                className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${btnPrimary}`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{t('btn_add_debt')}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setLang((prev) => (prev === 'th' ? 'en' : 'th'))}
@@ -5595,14 +5808,16 @@ export default function App() {
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setShowDebtModal(true)}
-                className={`min-h-[36px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${btnPrimary}`}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{t('btn_add_debt')}</span>
-              </button>
+              {activeTab !== 'scan' && activeTab !== 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => setShowDebtModal(true)}
+                  className={`min-h-[36px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${btnPrimary}`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{t('btn_add_debt')}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setLang((prev) => (prev === 'th' ? 'en' : 'th'))}
@@ -5649,6 +5864,73 @@ export default function App() {
                   ? 'ปล่อยเพื่อรีเฟรชหน้าทั้งหมด'
                   : 'ดึงลงอีกนิดเพื่อรีเฟรช'}
               </span>
+            </div>
+          </div>
+        )}
+
+        {/* Pending Debtor Slip Verification Banner */}
+        {pendingSubmissions.length > 0 && activeTab !== 'admin' && (
+          <div className="w-full max-w-5xl lg:max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-3">
+            <div
+              className={`rounded-2xl border p-3.5 sm:p-4 space-y-2.5 ${
+                darkMode
+                  ? 'bg-blue-500/10 border-blue-500/35 text-slate-100'
+                  : 'bg-blue-50 border-blue-200 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ShieldCheck className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
+                  <p className="text-xs sm:text-sm font-semibold truncate">
+                    {lang === 'en'
+                      ? `Pending Debtor Slip Verifications (${pendingSubmissions.length})`
+                      : `รอตรวจสอบสลิปจากลูกหนี้ (${pendingSubmissions.length} รายการ)`}
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {pendingSubmissions.map((subm) => (
+                  <div
+                    key={subm.id}
+                    className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${bgCard}`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-semibold truncate">
+                        {subm.personName} ·{' '}
+                        <span className="text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          ฿{formatMoney(subm.amount)}
+                        </span>
+                      </p>
+                      <p className={`text-[11px] truncate ${textMuted}`}>
+                        {subm.bankName || (lang === 'en' ? 'Bank Transfer' : 'โอนธนาคาร')}
+                        {subm.qrRef ? ` · Ref: ${String(subm.qrRef).slice(-8)}` : ''}
+                        {subm.note ? ` · ${subm.note}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleApprovePendingSubmission(subm)}
+                        className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${btnPrimary}`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{lang === 'en' ? 'Approve & Settle' : 'อนุมัติ & ตัดยอด'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRejectPendingSubmission(subm)}
+                        className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          darkMode
+                            ? 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                            : 'bg-rose-50 border-rose-200 text-rose-600'
+                        }`}
+                      >
+                        {lang === 'en' ? 'Reject' : 'ปฏิเสธ'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
@@ -5852,46 +6134,6 @@ export default function App() {
                       </p>
                     </button>
                   </div>
-
-                  {/* Balance Ratio Meter: Hidden when both receivable & payable are 0 */}
-                  {(ledgerSummary.totalReceivable > 0 || ledgerSummary.totalPayable > 0) && (
-                    <div className="mt-3.5 relative z-10">
-                      <div
-                        className={`flex items-center justify-between text-[11px] mb-1.5 tabular-nums ${
-                          !darkMode && activeFestivalTheme.id === 'default'
-                            ? 'text-slate-600'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        <span>
-                          {lang === 'en'
-                            ? `Receivable ${ledgerSummary.receivableRatio}%`
-                            : `ต้องได้คืน ${ledgerSummary.receivableRatio}%`}
-                        </span>
-                        <span>
-                          {lang === 'en'
-                            ? `Payable ${100 - ledgerSummary.receivableRatio}%`
-                            : `ต้องจ่ายคืน ${100 - ledgerSummary.receivableRatio}%`}
-                        </span>
-                      </div>
-                      <div
-                        className={`h-1.5 rounded-full overflow-hidden flex ${
-                          !darkMode && activeFestivalTheme.id === 'default'
-                            ? 'bg-rose-200/80'
-                            : 'bg-rose-400/45'
-                        }`}
-                      >
-                        <div
-                          className={`h-full rounded-l-full bar-fill ${
-                            !darkMode && activeFestivalTheme.id === 'default'
-                              ? 'bg-emerald-500'
-                              : 'bg-emerald-400'
-                          }`}
-                          style={{ width: `${ledgerSummary.receivableRatio}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
                 </section>
 
                 {/* Desktop Right Card: Overdue / Long-standing Debt Alerts (shown only when items exist) */}
@@ -6084,10 +6326,7 @@ export default function App() {
                                   className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] ${bgSubtle}`}
                                 >
                                   <div className="flex items-center gap-1.5 min-w-0">
-                                    <span
-                                      className={`w-2 h-2 rounded-full shrink-0 ${row.color.dot}`}
-                                    />
-                                    <RowIcon className={`w-3 h-3 shrink-0 ${row.color.text}`} />
+                                    <RowIcon className={`w-3.5 h-3.5 shrink-0 ${row.color.text}`} />
                                     <span className="font-semibold truncate">
                                       {lang === 'en' ? row.labelEn : row.label}
                                     </span>
@@ -6108,19 +6347,19 @@ export default function App() {
                       )}
                     </section>
 
-                    {/* Cycle 2: สมัครพรีรายเดือน */}
-                    <section className={`rounded-[22px] border p-4 space-y-3 ${bgCard}`}>
+                    {/* Cycle 2: ค่าบริการรายเดือน */}
+                    <section className={`rounded-2xl border p-4 space-y-3 ${bgCard}`}>
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <Repeat className="w-4 h-4 text-violet-500 shrink-0" />
+                          <Repeat className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
                           <div className="min-w-0">
                             <h3 className="text-xs sm:text-sm font-semibold truncate">
-                              {lang === 'en' ? 'Monthly Subscriptions' : 'ภาพรวมสมัครพรีรายเดือน'}
+                              {lang === 'en' ? 'Monthly Subscriptions' : 'ภาพรวมค่าบริการรายเดือน'}
                             </h3>
                             <p className={`text-[10px] truncate ${textMuted}`}>
                               {subCycle.activeCount} {lang === 'en' ? 'active' : 'รายการ'} ·{' '}
-                              {lang === 'en' ? 'Collect' : 'เก็บ'} ฿{formatMoney(subCycle.totalReceivable)} ·{' '}
-                              {lang === 'en' ? 'Pay' : 'จ่าย'} ฿{formatMoney(subCycle.totalPayable)}
+                              {lang === 'en' ? 'Collect' : 'รอรับคืน'} ฿{formatMoney(subCycle.totalReceivable)} ·{' '}
+                              {lang === 'en' ? 'Pay' : 'รอจ่ายคืน'} ฿{formatMoney(subCycle.totalPayable)}
                             </p>
                           </div>
                         </div>
@@ -6137,7 +6376,7 @@ export default function App() {
                         <p className={`text-[11px] text-center py-4 ${textMuted}`}>
                           {lang === 'en'
                             ? 'No active monthly subscriptions'
-                            : 'ยังไม่มียอดสมัครพรีรายเดือนที่ใช้งานอยู่'}
+                            : 'ยังไม่มียอดค่าบริการรายเดือนที่ใช้งานอยู่'}
                         </p>
                       ) : (
                         <div className="flex items-center gap-3.5">
@@ -6318,6 +6557,20 @@ export default function App() {
                     </select>
                     <button
                       type="button"
+                      disabled={isCreatingShareLink}
+                      onClick={() => handleCreateShareStatementLink(activePersonObj)}
+                      className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60 ${bgCard}`}
+                      title={lang === 'en' ? 'Share statement link' : 'สร้างลิงก์แจ้งยอดให้ลูกหนี้'}
+                    >
+                      {isCreatingShareLink ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Link2 className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
+                      )}
+                      <span>{lang === 'en' ? 'Link' : 'ลิงก์'}</span>
+                    </button>
+                    <button
+                      type="button"
                       disabled={isExportingStatementPdf}
                       onClick={() => handleExportPersonStatementPdf(activePersonObj, personSheetMonth)}
                       className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${btnPrimary} ${
@@ -6368,6 +6621,24 @@ export default function App() {
                     </select>
                     <button
                       type="button"
+                      disabled={isCreatingShareLink}
+                      onClick={() => handleCreateShareStatementLink(activePersonObj)}
+                      className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60 ${bgCard}`}
+                      title={
+                        lang === 'en'
+                          ? 'Create 7-day read-only statement link for debtor'
+                          : 'สร้างลิงก์ใบแจ้งยอดอ่านอย่างเดียว (ใช้ได้ 7 วัน) ให้ลูกหนี้เปิดดูและแนบสลิป'
+                      }
+                    >
+                      {isCreatingShareLink ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Link2 className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
+                      )}
+                      <span>{lang === 'en' ? 'Share Link' : 'ลิงก์แจ้งยอด'}</span>
+                    </button>
+                    <button
+                      type="button"
                       disabled={isExportingStatementPdf}
                       onClick={() => handleExportPersonStatementPdf(activePersonObj, personSheetMonth)}
                       className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all ${btnPrimary} ${
@@ -6384,7 +6655,9 @@ export default function App() {
                           ? lang === 'en'
                             ? 'Creating PDF...'
                             : 'กำลังสร้าง PDF...'
-                          : 'PDF Statement'}
+                          : lang === 'en'
+                          ? 'PDF Statement'
+                          : 'ใบแจ้งยอด (PDF)'}
                       </span>
                     </button>
                     <button
@@ -6766,7 +7039,7 @@ export default function App() {
                       className={`min-h-[42px] rounded-2xl border px-3.5 py-2.5 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
                     >
                       <Receipt className="w-4 h-4 text-blue-500" />
-                      <span>{lang === 'en' ? 'Offset Expense' : 'หักค่าอาหาร/อื่นๆ แทนคืน'}</span>
+                      <span>{lang === 'en' ? 'Offset Debt' : 'หักกลบยอดหนี้ (Offset)'}</span>
                     </button>
                   </div>
                 </div>
@@ -6942,6 +7215,30 @@ export default function App() {
                         <option value="newest">{t('sort_newest')}</option>
                         <option value="oldest">{t('sort_oldest')}</option>
                       </select>
+                      <div className={`hidden lg:inline-flex p-0.5 rounded-xl border shrink-0 ${bgSubtle}`}>
+                        <button
+                          type="button"
+                          onClick={() => setPeopleViewMode('cards')}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                            peopleViewMode === 'cards' ? pillActive : textMuted
+                          }`}
+                          title={lang === 'en' ? 'Card View' : 'มุมมองการ์ด'}
+                        >
+                          <Grid className="w-3.5 h-3.5" />
+                          <span>{lang === 'en' ? 'Cards' : 'การ์ด'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPeopleViewMode('table')}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                            peopleViewMode === 'table' ? pillActive : textMuted
+                          }`}
+                          title={lang === 'en' ? 'Accounting Table View' : 'มุมมองตารางบัญชี'}
+                        >
+                          <Table2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'en' ? 'Table' : 'ตารางบัญชี'}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -6984,11 +7281,120 @@ export default function App() {
                 </div>
 
                 {filteredPeople.length === 0 ? (
-                  <div className={`rounded-[22px] border p-10 text-center ${bgCard}`}>
+                  <div className={`rounded-2xl border p-10 text-center ${bgCard}`}>
                     <p className="text-sm font-medium">{t('people_empty')}</p>
                     <p className={`text-xs mt-1 ${textMuted}`}>
                       {t('people_empty_sub')}
                     </p>
+                  </div>
+                ) : peopleViewMode === 'table' ? (
+                  <div className={`rounded-2xl border overflow-hidden ${bgCard}`}>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr
+                            className={`border-b text-[11px] font-semibold ${
+                              darkMode
+                                ? 'border-slate-800 bg-slate-900/60 text-slate-400'
+                                : 'border-slate-200 bg-slate-50 text-slate-600'
+                            }`}
+                          >
+                            <th className="py-3 px-4">{lang === 'en' ? 'Contact' : 'ชื่อคู่รายการ'}</th>
+                            <th className="py-3 px-3">{lang === 'en' ? 'Due Date' : 'วันครบกำหนด'}</th>
+                            <th className="py-3 px-3 text-right">{lang === 'en' ? 'Lent' : 'ให้ยืม'}</th>
+                            <th className="py-3 px-3 text-right">{lang === 'en' ? 'Repaid' : 'รับคืน/ยืมมา'}</th>
+                            <th className="py-3 px-3 text-right">{lang === 'en' ? 'Net Balance' : 'ยอดคงค้างสุทธิ'}</th>
+                            <th className="py-3 px-4 text-right">{lang === 'en' ? 'Status' : 'สถานะ'}</th>
+                          </tr>
+                        </thead>
+                        <tbody
+                          className={`divide-y text-xs sm:text-sm ${
+                            darkMode ? 'divide-slate-800/80' : 'divide-slate-200/70'
+                          }`}
+                        >
+                          {filteredPeople.map((person) => {
+                            const isReceivable = person.netBalance > 0;
+                            const isPayable = person.netBalance < 0;
+                            return (
+                              <tr
+                                key={person.name}
+                                onClick={() => setSelectedPerson(person.name)}
+                                className={`cursor-pointer transition-colors ${
+                                  darkMode ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'
+                                }`}
+                              >
+                                <td className="py-3 px-4 font-semibold">
+                                  <div className="flex items-center gap-1.5">
+                                    {person.pinned && (
+                                      <Pin className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
+                                    )}
+                                    <span>{person.name}</span>
+                                    {person.nickname && person.nickname !== person.name && (
+                                      <span className={`text-[10px] px-1.5 py-0.5 rounded border ${bgSubtle}`}>
+                                        {person.nickname}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className={`py-3 px-3 text-xs tabular-nums ${textMuted}`}>
+                                  {person.earliestDue ? formatDateLabel(person.earliestDue) : '-'}
+                                </td>
+                                <td className="py-3 px-3 text-right tabular-nums">
+                                  ฿{formatMoney(person.totalLent)}
+                                </td>
+                                <td className="py-3 px-3 text-right tabular-nums">
+                                  ฿{formatMoney(person.totalRepaid)}
+                                </td>
+                                <td
+                                  className={`py-3 px-3 text-right font-bold tabular-nums ${
+                                    isReceivable ? receivableText : isPayable ? payableText : textMuted
+                                  }`}
+                                >
+                                  {isPayable ? '-' : ''}฿{formatMoney(person.netBalance)}
+                                </td>
+                                <td className="py-3 px-4 text-right text-xs">
+                                  <span className={`px-2 py-0.5 rounded-md border font-semibold ${bgSubtle}`}>
+                                    {isReceivable
+                                      ? t('people_filter_owed_to_me')
+                                      : isPayable
+                                      ? t('people_filter_i_owe')
+                                      : t('people_filter_settled')}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot>
+                          <tr
+                            className={`border-t-2 font-bold text-xs sm:text-sm ${
+                              darkMode
+                                ? 'border-slate-700 bg-slate-900/80'
+                                : 'border-slate-300 bg-slate-50'
+                            }`}
+                          >
+                            <td className="py-3 px-4" colSpan={2}>
+                              {lang === 'en'
+                                ? `Total (${filteredPeople.length} contacts)`
+                                : `รวมทั้งหมด (${filteredPeople.length} รายชื่อ)`}
+                            </td>
+                            <td className="py-3 px-3 text-right tabular-nums">
+                              ฿{formatMoney(filteredPeople.reduce((s, p) => s + (p.totalLent || 0), 0))}
+                            </td>
+                            <td className="py-3 px-3 text-right tabular-nums">
+                              ฿{formatMoney(filteredPeople.reduce((s, p) => s + (p.totalRepaid || 0), 0))}
+                            </td>
+                            <td className="py-3 px-3 text-right tabular-nums">
+                              {(() => {
+                                const totalNet = filteredPeople.reduce((s, p) => s + (p.netBalance || 0), 0);
+                                return `${totalNet < 0 ? '-' : ''}฿${formatMoney(totalNet)}`;
+                              })()}
+                            </td>
+                            <td className="py-3 px-4" />
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
@@ -7146,18 +7552,8 @@ export default function App() {
           <div key="tab-scan" className="space-y-5 anim-view">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Left Column: Slip Uploader & QR API Status */}
-              <div
-                className={`${
-                  !slipForm.slipPreview &&
-                  !showManualSlipForm &&
-                  !slipForm.amount &&
-                  !slipForm.recipientName &&
-                  slipForm.qrStatus === 'idle'
-                    ? 'lg:col-span-12 max-w-lg mx-auto w-full'
-                    : 'lg:col-span-5'
-                } space-y-4`}
-              >
-                <div className={`rounded-[22px] border p-5 ${bgCard}`}>
+              <div className="lg:col-span-5 space-y-4">
+                <div className={`rounded-2xl border p-5 ${bgCard}`}>
                   <div className="flex items-center justify-between mb-3.5">
                     <div className="flex items-center gap-2">
                       <ScanLine className="w-4 h-4" />
@@ -7310,18 +7706,93 @@ export default function App() {
                       className={`mt-3 w-full min-h-[40px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${bgSubtle}`}
                     >
                       <Edit3 className="w-3.5 h-3.5" />
-                      <span>ไม่มีสลิป? กรอกรายละเอียดการโอนเอง</span>
+                      <span>
+                        {lang === 'en'
+                          ? 'Record Cash / No Bank Slip'
+                          : 'บันทึกรายการเงินสด / ไม่มีสลิปธนาคาร'}
+                      </span>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Right Column: Shown only after slip upload or when user opens manual form */}
+              {/* Right Column: Recent Scanned Slips when idle, or Extracted Summary / Manual Form */}
               {!slipForm.slipPreview &&
               !showManualSlipForm &&
               !slipForm.amount &&
               !slipForm.recipientName &&
-              slipForm.qrStatus === 'idle' ? null : slipForm.slipPreview && !showManualSlipForm && slipForm.amount && slipOwnerCheck.counterparty ? (
+              slipForm.qrStatus === 'idle' ? (
+                <div className={`lg:col-span-7 rounded-2xl border p-5 space-y-4 ${bgCard}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
+                      <h3 className="text-sm font-semibold">
+                        {lang === 'en' ? 'Recent Bank Slip Records' : 'สลิปธนาคารที่บันทึกล่าสุด'}
+                      </h3>
+                    </div>
+                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${bgSubtle}`}>
+                      {transactions.filter((tx) => tx.qrRef || tx.slipImage || tx.bankName).length}{' '}
+                      {lang === 'en' ? 'slips' : 'รายการ'}
+                    </span>
+                  </div>
+
+                  {(() => {
+                    const recentSlips = transactions
+                      .filter((tx) => tx.qrRef || tx.slipImage || tx.bankName)
+                      .slice(0, 5);
+                    if (recentSlips.length === 0) {
+                      return (
+                        <div className={`rounded-xl border p-6 text-center ${bgSubtle}`}>
+                          <p className="text-xs font-semibold">
+                            {lang === 'en' ? 'No scanned slips yet' : 'ยังไม่มีประวัติการสแกนสลิป'}
+                          </p>
+                          <p className={`text-[11px] mt-1 ${textMuted}`}>
+                            {lang === 'en'
+                              ? 'Upload a Thai bank e-Slip on the left to auto-verify QR reference and detect duplicates.'
+                              : 'อัปโหลดรูปสลิปธนาคารด้านซ้าย ระบบจะอ่าน QR อ้างอิง ตรวจสลิปซ้ำ และลงบัญชีอัตโนมัติ'}
+                          </p>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="space-y-2">
+                        {recentSlips.map((tx) => {
+                          const isOut =
+                            tx.type === 'transfer_out' ||
+                            tx.type === 'debt_they_owe' ||
+                            tx.type === 'offset_we_pay';
+                          return (
+                            <button
+                              key={tx.id}
+                              type="button"
+                              onClick={() => setViewingTx(tx)}
+                              className={`w-full rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${bgSubtle}`}
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold truncate">{tx.personName}</p>
+                                <p className={`text-[11px] truncate flex items-center gap-1.5 mt-0.5 ${textMuted}`}>
+                                  {tx.bankName && <BankLogo bankName={tx.bankName} size="xs" />}
+                                  <span>{tx.bankName || (lang === 'en' ? 'Bank Transfer' : 'โอนธนาคาร')}</span>
+                                  <span>·</span>
+                                  <span>{formatDateLabel(tx.date)}</span>
+                                  {tx.qrRef && <span className="font-mono">· {String(tx.qrRef).slice(-8)}</span>}
+                                </p>
+                              </div>
+                              <span
+                                className={`text-xs font-bold tabular-nums shrink-0 ${
+                                  isOut ? payableText : receivableText
+                                }`}
+                              >
+                                {isOut ? '' : '-'}฿{formatMoney(tx.amount)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
+              ) : slipForm.slipPreview && !showManualSlipForm && slipForm.amount && slipOwnerCheck.counterparty ? (
                 /* Summary Card + Confirm Button after Slip is Read */
                 <div className={`lg:col-span-7 rounded-[22px] border p-5 sm:p-6 space-y-4 anim-view ${bgCard}`}>
                   <div className="flex items-center justify-between gap-2">
@@ -8094,7 +8565,32 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
           <div key="tab-history" className="space-y-4 anim-view">
             <div className={`rounded-[22px] border p-4 sm:p-5 space-y-3 ${bgCard}`}>
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <h2 className="text-base font-semibold tracking-tight">{t('history_title')}</h2>
+                <div className="flex items-center justify-between lg:justify-start gap-2.5 flex-wrap">
+                  <h2 className="text-base font-semibold tracking-tight">{t('history_title')}</h2>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleExportCsvReport(transactions, 'ledger-history')}
+                      className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                      title={lang === 'en' ? 'Export CSV / Excel' : 'ส่งออกรายงานบัญชี CSV / Excel'}
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
+                      <span>{lang === 'en' ? 'Export CSV' : 'ส่งออก CSV'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAuditLogModal(true)}
+                      className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${bgSubtle}`}
+                      title={lang === 'en' ? 'View Audit Trail' : 'ดูประวัติการแก้ไขตรวจสอบย้อนหลัง (Audit Log)'}
+                    >
+                      <ClipboardList className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
+                      <span>
+                        {lang === 'en' ? 'Audit Log' : 'ประวัติตรวจสอบ'}
+                        {auditLogs.length > 0 ? ` (${auditLogs.length})` : ''}
+                      </span>
+                    </button>
+                  </div>
+                </div>
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                   <form
                     onSubmit={(e) => {
@@ -8303,9 +8799,15 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                               <p className="text-sm font-semibold tabular-nums">
                                 {meta.direction === 'out' ? '' : '-'}฿{formatMoney(tx.amount)}
                               </p>
-                              {tx.qrRef && (
-                                <p className={`text-[10px] font-mono ${textMuted}`}>
-                                  {tx.qrRef.slice(-8)}
+                              <p className={`text-[10px] font-mono tabular-nums ${textMuted}`}>
+                                {accountingMaps.docIdMap[tx.id] || ''}
+                                {tx.qrRef ? ` · ${tx.qrRef.slice(-6)}` : ''}
+                              </p>
+                              {typeof accountingMaps.runningBalanceMap[tx.id] === 'number' && (
+                                <p className={`text-[10px] tabular-nums ${textMuted}`}>
+                                  {lang === 'en' ? 'Bal' : 'คงเหลือ'}{' '}
+                                  {accountingMaps.runningBalanceMap[tx.id] < 0 ? '-' : ''}฿
+                                  {formatMoney(accountingMaps.runningBalanceMap[tx.id])}
                                 </p>
                               )}
                             </div>
@@ -8380,13 +8882,18 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                 <div className="space-y-2.5">
                   {trashItems.map((item) => {
                     const isPerson = item.kind === 'person';
+                    const txObj = !isPerson ? item.tx || item.data || item : null;
                     const daysLeft = getTrashDaysLeft(item.deletedAt);
+                    const txPerson = txObj?.personName || item.personName || (lang === 'en' ? 'Transaction' : 'รายการ');
+                    const txAmount = Number(txObj?.amount ?? item.amount ?? 0) || 0;
+                    const txDate = txObj?.date || item.date || '';
+                    const txNote = txObj?.note || item.note || '';
                     const title = isPerson
                       ? `${lang === 'en' ? 'Contact' : 'รายชื่อ'}: ${item.personName}`
-                      : `${item.tx?.personName || (lang === 'en' ? 'Transaction' : 'รายการ')} · ฿${formatMoney(item.tx?.amount || 0)}`;
+                      : `${txPerson} · ฿${formatMoney(txAmount)}`;
                     const sub = isPerson
                       ? `${lang === 'en' ? 'History count' : 'มีประวัติ'} ${Array.isArray(item.transactions) ? item.transactions.length : 0} ${lang === 'en' ? 'records' : 'รายการ'}`
-                      : `${getTypeMeta(item.tx?.type, item.tx?.isProxy, item.tx?.offsetCategory).label} · ${formatThaiDateLabel(item.tx?.date || '')}`;
+                      : `${getTypeMeta(txObj?.type, txObj?.isProxy, txObj?.offsetCategory, lang).label} · ${txDate ? formatDateLabel(txDate) : (lang === 'en' ? 'No date' : 'ไม่ระบุวันที่')}${txNote ? ` · ${txNote}` : ''}`;
                     return (
                       <div
                         key={item.id}
@@ -8467,15 +8974,8 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                     <h2 className={`text-xs font-semibold tracking-wide ${textMuted}`}>
                       {lang === 'en' ? 'Theme & Appearance' : 'เปลี่ยนธีม / โหมดการแสดงผล'}
                     </h2>
-                    <button
-                      type="button"
-                      onClick={() => setSettingsSection('appearance')}
-                      className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 cursor-pointer hover:underline"
-                    >
-                      {lang === 'en' ? 'Details →' : 'รายละเอียด →'}
-                    </button>
                   </div>
-                  <div className={`rounded-[22px] border p-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 ${bgCard}`}>
+                  <div className={`rounded-2xl border p-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 ${bgCard}`}>
                     {[
                       { id: 'system', icon: Monitor, label: lang === 'en' ? 'System' : 'ตามเครื่อง' },
                       { id: 'light', icon: Sun, label: lang === 'en' ? 'Light' : 'โหมดสว่าง' },
@@ -8512,21 +9012,6 @@ slipForm.direction === 'transfer_in' ? 'text-white' : textMuted
                         subtitle: t('settings_security_sub'),
                         badge: OWNER_NAME,
                         onClick: () => setSettingsSection('security'),
-                      },
-                      {
-                        id: 'appearance',
-                        icon: darkMode ? Moon : Sun,
-                        title: t('settings_appearance_title'),
-                        subtitle: t('settings_appearance_sub'),
-                        badge:
-                          themeMode === 'system'
-                            ? t('theme_mode_system')
-                            : themeMode === 'sunset'
-                            ? t('theme_mode_sunset')
-                            : themeMode === 'dark'
-                            ? t('theme_mode_dark')
-                            : t('theme_mode_light'),
-                        onClick: () => setSettingsSection('appearance'),
                       },
                     ],
                   },
@@ -11321,6 +11806,101 @@ slipApiProvider === p.id ? pillActive : textMuted
           </div>
         </div>
       )}
+
+      {/* Audit Trail / Activity Log Modal */}
+      {showAuditLogModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setShowAuditLogModal(false)}
+            className="fixed inset-0 h-[100dvh] w-screen z-[85] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full sm:max-w-2xl max-h-[86dvh] flex flex-col rounded-t-2xl sm:rounded-2xl border shadow-2xl anim-modal ${bgModal}`}
+            >
+              <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ClipboardList className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
+                  <h3 className="text-sm sm:text-base font-semibold truncate">
+                    {lang === 'en'
+                      ? `Audit Trail (${auditLogs.length})`
+                      : `ประวัติการแก้ไขตรวจสอบย้อนหลัง (${auditLogs.length} รายการ)`}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {auditLogs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => exportAuditLogsToCsv(auditLogs, lang)}
+                      className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${bgSubtle}`}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>CSV</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowAuditLogModal(false)}
+                    className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${bgSubtle}`}
+                    aria-label="ปิดหน้าต่าง"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-2 flex-1">
+                {auditLogs.length === 0 ? (
+                  <div className={`rounded-xl border p-8 text-center ${bgSubtle}`}>
+                    <ClipboardList className={`w-8 h-8 mx-auto mb-2 opacity-40 ${textMuted}`} />
+                    <p className="text-xs sm:text-sm font-semibold">
+                      {lang === 'en' ? 'No audit events recorded yet' : 'ยังไม่มีประวัติการเปลี่ยนแปลงในระบบ'}
+                    </p>
+                    <p className={`text-[11px] mt-1 ${textMuted}`}>
+                      {lang === 'en'
+                        ? 'Deletions, shared statement links, and slip approvals are logged automatically.'
+                        : 'ทุกครั้งที่มีการลบรายการ สร้างลิงก์แจ้งยอด หรืออนุมัติสลิป ระบบจะบันทึกประวัติไว้ตรวจสอบย้อนหลังอัตโนมัติ'}
+                    </p>
+                  </div>
+                ) : (
+                  auditLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${bgSubtle}`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300">
+                            {log.action}
+                          </span>
+                          <span className="font-semibold truncate">{log.target}</span>
+                          <span className={`text-[10px] ${textMuted}`}>· {log.actor}</span>
+                        </div>
+                        {log.detail && <p className={`text-[11px] ${textMuted}`}>{log.detail}</p>}
+                      </div>
+                      <div className="text-right shrink-0 tabular-nums">
+                        {(log.prevAmount != null || log.nextAmount != null) && (
+                          <p className="font-semibold">
+                            {log.prevAmount != null ? `฿${formatMoney(log.prevAmount)}` : ''}
+                            {log.prevAmount != null && log.nextAmount != null ? ' → ' : ''}
+                            {log.nextAmount != null ? `฿${formatMoney(log.nextAmount)}` : ''}
+                          </p>
+                        )}
+                        <p className={`text-[10px] ${textMuted}`}>
+                          {log.timestamp
+                            ? new Date(log.timestamp).toLocaleString(lang === 'en' ? 'en-US' : 'th-TH')
+                            : '-'}
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

@@ -119,8 +119,33 @@ export default function AdminPanel({
         });
         const json = await res.json().catch(() => ({}));
         if (res.ok && json.ok && Array.isArray(json.users)) {
+          const mergedLedgers = { ...(json.ledgersByUserId || {}) };
+          json.users.forEach((u) => {
+            const cur = mergedLedgers[u.id];
+            const hasServerData =
+              cur &&
+              ((Array.isArray(cur.transactions) && cur.transactions.length > 0) ||
+                (Array.isArray(cur.barSplits) && cur.barSplits.length > 0));
+            if (!hasServerData) {
+              try {
+                const raw = window.localStorage.getItem(getStorageKeyForOwner(u.id));
+                if (raw) {
+                  const localParsed = JSON.parse(raw);
+                  if (
+                    localParsed &&
+                    ((Array.isArray(localParsed.transactions) && localParsed.transactions.length > 0) ||
+                      (Array.isArray(localParsed.barSplits) && localParsed.barSplits.length > 0))
+                  ) {
+                    mergedLedgers[u.id] = localParsed;
+                  }
+                }
+              } catch {
+                // ignore storage parse error
+              }
+            }
+          });
           setAdminUsers(json.users);
-          setLedgersByUserId(json.ledgersByUserId || {});
+          setLedgersByUserId(mergedLedgers);
           setStorageMode(json.storage || 'supabase');
           onRefreshOwners?.(json.users);
           if (showFeedback) {
@@ -471,29 +496,29 @@ export default function AdminPanel({
 
       {/* System-Wide KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className={`rounded-[20px] border p-4 ${bgCard}`}>
+        <div className={`rounded-2xl border p-4 ${bgCard}`}>
           <p className={`text-xs font-medium ${textMuted}`}>ผู้ใช้ทั้งหมด</p>
           <p className="text-2xl font-bold tabular-nums mt-1">{systemStats.totalUsers} บัญชี</p>
           <p className={`text-[11px] mt-0.5 ${textMuted}`}>
             รายชื่อหนี้รวม {systemStats.totalPeople} คน
           </p>
         </div>
-        <div className={`rounded-[20px] border p-4 ${bgCard}`}>
+        <div className={`rounded-2xl border p-4 ${bgCard}`}>
           <p className={`text-xs font-medium ${textMuted}`}>รายการรวมทุกบัญชี</p>
           <p className="text-2xl font-bold tabular-nums mt-1">{systemStats.totalTxs}</p>
           <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-            วงหารเหล้า {systemStats.totalBarSplits} วง
+            วงหารค่าใช้จ่าย {systemStats.totalBarSplits} วง
           </p>
         </div>
-        <div className={`rounded-[20px] border p-4 ${bgCard}`}>
-          <p className={`text-xs font-medium ${textMuted}`}>ยอดเขาติดเรารวม</p>
+        <div className={`rounded-2xl border p-4 ${bgCard}`}>
+          <p className={`text-xs font-medium ${textMuted}`}>ยอดรอรับคืนรวม (ลูกหนี้)</p>
           <p className={`text-2xl font-bold tabular-nums mt-1 ${receivableText}`}>
             ฿{formatMoney(systemStats.totalReceivable)}
           </p>
           <p className={`text-[11px] mt-0.5 ${textMuted}`}>รวมลูกหนี้ทุกบัญชี</p>
         </div>
-        <div className={`rounded-[20px] border p-4 ${bgCard}`}>
-          <p className={`text-xs font-medium ${textMuted}`}>ยอดเราติดเขารวม</p>
+        <div className={`rounded-2xl border p-4 ${bgCard}`}>
+          <p className={`text-xs font-medium ${textMuted}`}>ยอดรอจ่ายคืนรวม (เจ้าหนี้)</p>
           <p className={`text-2xl font-bold tabular-nums mt-1 ${payableText}`}>
             ฿{formatMoney(systemStats.totalPayable)}
           </p>
@@ -519,7 +544,7 @@ export default function AdminPanel({
       />
 
       {/* Users Management List */}
-      <section className={`rounded-[22px] border p-4 sm:p-5 space-y-4 ${bgCard}`}>
+      <section className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${bgCard}`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm sm:text-base font-semibold flex items-center gap-2">
@@ -527,13 +552,13 @@ export default function AdminPanel({
               <span>รายชื่อผู้ใช้ทั้งหมด ({filteredSummaries.length})</span>
             </h3>
           </div>
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-72">
             <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${textMuted}`} />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ค้นหาชื่อ, username, อีเมล, เบอร์..."
+              placeholder="ค้นหาชื่อ อีเมล หรือเบอร์โทร"
               className={`w-full pl-10 pr-4 py-2 rounded-xl border text-xs sm:text-sm outline-none ${inputCls}`}
             />
           </div>
@@ -698,7 +723,7 @@ export default function AdminPanel({
                     <span>·</span>
                     <span className="inline-flex items-center gap-1">
                       <Wine className="w-3 h-3" />
-                      {item.barSplitCount} วงหารเหล้า
+                      {item.barSplitCount} วงหารค่าใช้จ่าย
                     </span>
                   </div>
                 </div>

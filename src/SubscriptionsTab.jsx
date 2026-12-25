@@ -10,9 +10,9 @@ import {
   X,
   Pause,
   Play,
-  Sparkles,
+  CalendarPlus,
   User,
-  Zap,
+  CalendarCheck,
   PieChart,
 } from 'lucide-react';
 
@@ -378,27 +378,29 @@ export default function SubscriptionsTab({
   return (
     <div className="space-y-4 anim-view">
       {/* Header + Add Popup Button & KPI Strip */}
-      <section className={`rounded-[22px] border p-4 sm:p-5 space-y-3.5 ${bgCard}`}>
+      <section className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 ${bgCard}`}>
         <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
                 darkMode
-                  ? 'bg-violet-500/15 border-violet-500/30 text-violet-300'
-                  : 'bg-violet-50 border-violet-200 text-violet-600'
+                  ? 'bg-blue-500/15 border-blue-500/30 text-blue-300'
+                  : 'bg-blue-50 border-blue-200 text-blue-700'
               }`}
             >
               <Repeat className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-semibold tracking-tight truncate">
-                {isEn ? 'Monthly Subscriptions' : 'สมัครพรีรายเดือน'}
+                {isEn ? 'Monthly Subscriptions' : 'ค่าบริการรายเดือน'}
               </h2>
-              <p className={`text-[11px] truncate ${textMuted}`}>
-                <Zap className="w-3 h-3 inline mr-1 text-emerald-500" />
-                {isEn
-                  ? `Auto-add active: ${stats.autoCount}`
-                  : `เพิ่มอัตโนมัติเปิดอยู่ ${stats.autoCount} รายการ`}
+              <p className={`text-[11px] truncate flex items-center gap-1 ${textMuted}`}>
+                <CalendarCheck className="w-3 h-3 shrink-0 text-blue-500" />
+                <span>
+                  {isEn
+                    ? `Auto-billing active: ${stats.autoCount}`
+                    : `ตัดรอบอัตโนมัติ ${stats.autoCount} รายการ`}
+                </span>
               </p>
             </div>
           </div>
@@ -424,7 +426,7 @@ export default function SubscriptionsTab({
           </div>
           <div className={`rounded-xl border p-2.5 ${bgSubtle}`}>
             <p className={`text-[10px] font-medium ${textMuted}`}>
-              {isEn ? 'Collect / mo' : 'เก็บ/เดือน'}
+              {isEn ? 'Collect / mo' : 'รอรับคืน/เดือน'}
             </p>
             <p className="text-base sm:text-lg font-bold tabular-nums mt-0.5 text-emerald-600 dark:text-emerald-400 truncate">
               ฿{formatMoney(stats.totalReceivable)}
@@ -432,7 +434,7 @@ export default function SubscriptionsTab({
           </div>
           <div className={`rounded-xl border p-2.5 ${bgSubtle}`}>
             <p className={`text-[10px] font-medium ${textMuted}`}>
-              {isEn ? 'Pay / mo' : 'จ่าย/เดือน'}
+              {isEn ? 'Pay / mo' : 'รอจ่ายคืน/เดือน'}
             </p>
             <p className="text-base sm:text-lg font-bold tabular-nums mt-0.5 text-rose-600 dark:text-rose-400 truncate">
               ฿{formatMoney(stats.totalPayable)}
@@ -459,12 +461,12 @@ export default function SubscriptionsTab({
         });
 
         return (
-          <section className={`rounded-[20px] border p-3.5 space-y-2.5 ${bgCard}`}>
+          <section className={`rounded-2xl border p-3.5 space-y-2.5 ${bgCard}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <PieChart className="w-3.5 h-3.5 text-violet-500 shrink-0" />
+                <PieChart className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                 <h3 className="text-xs sm:text-sm font-semibold tracking-tight truncate">
-                  {isEn ? 'Subscription Summary' : 'สรุปค่าสมัครพรีรายเดือน'}
+                  {isEn ? 'Monthly Recurring Summary' : 'สรุปค่าบริการรายเดือน'}
                 </h3>
               </div>
 
@@ -615,13 +617,16 @@ export default function SubscriptionsTab({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <h4 className="text-sm font-semibold truncate">{sub.serviceName}</h4>
-                        <span
-                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                        <button
+                          type="button"
+                          onClick={() => toggleAutoAdd(sub.id)}
+                          title={isEn ? 'Click to toggle monthly auto-billing' : 'กดเพื่อสลับการตัดรอบอัตโนมัติ'}
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border cursor-pointer transition-colors ${
                             isActive
                               ? isAuto
                                 ? darkMode
-                                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25'
+                                  : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
                                 : bgSubtle
                               : darkMode
                               ? 'bg-slate-800 border-slate-700 text-slate-400'
@@ -634,12 +639,12 @@ export default function SubscriptionsTab({
                               : 'พักไว้ชั่วคราว'
                             : isAuto
                             ? isEn
-                              ? 'Auto / mo'
-                              : 'อัตโนมัติรายเดือน'
+                              ? 'Auto-billing: ON'
+                              : 'ตัดรอบอัตโนมัติ'
                             : isEn
                             ? 'Manual'
                             : 'บันทึกเอง'}
-                        </span>
+                        </button>
                       </div>
                       <p className={`text-xs flex items-center gap-1.5 mt-1 ${textMuted}`}>
                         <User className="w-3.5 h-3.5 shrink-0" />
@@ -648,11 +653,11 @@ export default function SubscriptionsTab({
                         <span>
                           {isCollect
                             ? isEn
-                              ? 'Owes you'
-                              : 'เขาติดเรา'
+                              ? 'Receivable'
+                              : 'รอรับคืน'
                             : isEn
-                            ? 'You owe'
-                            : 'เราติดเขา'}
+                            ? 'Payable'
+                            : 'รอจ่ายคืน'}
                         </span>
                       </p>
                     </div>
@@ -721,14 +726,6 @@ export default function SubscriptionsTab({
                           <span>{isEn ? 'Billed this month' : 'บันทึกเดือนนี้แล้ว'}</span>
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => toggleAutoAdd(sub.id)}
-                        className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer ${bgSubtle}`}
-                        title={isEn ? 'Toggle monthly auto-add' : 'เปิด/ปิดเพิ่มอัตโนมัติ'}
-                      >
-                        {isAuto ? (isEn ? 'Auto: ON' : 'ออโต้: เปิด') : isEn ? 'Auto: OFF' : 'ออโต้: ปิด'}
-                      </button>
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -783,15 +780,15 @@ export default function SubscriptionsTab({
             >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-violet-500" />
+                  <CalendarPlus className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
                   <span>
                     {editingId
                       ? isEn
-                        ? 'Edit Monthly Subscription'
-                        : 'แก้ไขรายการรายเดือน'
+                        ? 'Edit Monthly Plan'
+                        : 'แก้ไขค่าบริการรายเดือน'
                       : isEn
-                      ? 'Add Monthly Subscription'
-                      : 'เพิ่มรายการสมัครพรีรายเดือน'}
+                      ? 'Add Monthly Plan'
+                      : 'เพิ่มรายการค่าบริการรายเดือน'}
                   </span>
                 </h3>
                 <button
@@ -804,14 +801,14 @@ export default function SubscriptionsTab({
                 </button>
               </div>
 
-              {/* Service Preset Chips */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              {/* Service Preset Chips (wrapped cleanly without edge clipping) */}
+              <div className="flex flex-wrap items-center gap-1.5">
                 {SERVICE_PRESETS.map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     onClick={() => setForm((p) => ({ ...p, serviceName: preset }))}
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                       form.serviceName === preset ? pillActive : bgSubtle
                     }`}
                   >
@@ -830,7 +827,7 @@ export default function SubscriptionsTab({
                       form.direction === 'debt_they_owe' ? pillActive : bgSubtle
                     }`}
                   >
-                    {isEn ? 'They owe you (Collect)' : 'เขาติดเรา (เก็บรายเดือน)'}
+                    {isEn ? 'Receivable (Collect)' : 'รอรับคืน (เก็บรายเดือน)'}
                   </button>
                   <button
                     type="button"
@@ -839,7 +836,7 @@ export default function SubscriptionsTab({
                       form.direction === 'debt_i_owe' ? pillActive : bgSubtle
                     }`}
                   >
-                    {isEn ? 'You owe them (Pay)' : 'เราติดเขา (จ่ายรายเดือน)'}
+                    {isEn ? 'Payable (Pay)' : 'รอจ่ายคืน (จ่ายรายเดือน)'}
                   </button>
                 </div>
 
@@ -883,7 +880,7 @@ export default function SubscriptionsTab({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
                       {isEn ? 'Amount (฿)' : 'ยอด/เดือน (฿)'}
@@ -903,7 +900,7 @@ export default function SubscriptionsTab({
 
                   <div>
                     <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                      {isEn ? 'Day (1-31)' : 'ตัดรอบวันที่'}
+                      {isEn ? 'Billing Day (1-31)' : 'ตัดรอบวันที่ (1-31)'}
                     </label>
                     <input
                       type="number"
@@ -916,19 +913,62 @@ export default function SubscriptionsTab({
                       className={`w-full px-3 py-2.5 rounded-xl border text-sm font-semibold tabular-nums outline-none ${inputCls}`}
                     />
                   </div>
-
-                  <div className="min-w-0 overflow-hidden">
-                    <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
-                      {isEn ? 'Start' : 'เริ่มเดือน'}
-                    </label>
-                    <input
-                      type="month"
-                      value={form.startMonth}
-                      onChange={(e) => setForm((p) => ({ ...p, startMonth: e.target.value }))}
-                      className={`block w-full min-w-0 max-w-full box-border appearance-none px-2 py-2.5 rounded-xl border text-xs tabular-nums outline-none ${inputCls}`}
-                    />
-                  </div>
                 </div>
+
+                {/* Localized Start Month & Buddhist Year selector (never clips English text) */}
+                {(() => {
+                  const ymParts = String(form.startMonth || getCurrentYearMonth()).split('-');
+                  const selYear = parseInt(ymParts[0], 10) || new Date().getFullYear();
+                  const selMonth = ymParts[1] || String(new Date().getMonth() + 1).padStart(2, '0');
+                  const baseYear = new Date().getFullYear();
+                  const yearOpts = [baseYear - 1, baseYear, baseYear + 1, baseYear + 2, baseYear + 3];
+                  const monthLabelsTh = [
+                    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+                    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
+                  ];
+                  const monthLabelsEn = [
+                    'January', 'February', 'March', 'April', 'May', 'June',
+                    'July', 'August', 'September', 'October', 'November', 'December',
+                  ];
+                  return (
+                    <div>
+                      <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
+                        {isEn ? 'Start Billing Month' : 'เริ่มตัดรอบตั้งแต่เดือน'}
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={selMonth}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, startMonth: `${selYear}-${e.target.value}` }))
+                          }
+                          className={`w-full px-3 py-2.5 rounded-xl border text-sm outline-none cursor-pointer ${inputCls}`}
+                        >
+                          {(isEn ? monthLabelsEn : monthLabelsTh).map((mLabel, idx) => {
+                            const mVal = String(idx + 1).padStart(2, '0');
+                            return (
+                              <option key={mVal} value={mVal}>
+                                {mLabel}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <select
+                          value={String(selYear)}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, startMonth: `${e.target.value}-${selMonth}` }))
+                          }
+                          className={`w-full px-3 py-2.5 rounded-xl border text-sm tabular-nums outline-none cursor-pointer ${inputCls}`}
+                        >
+                          {yearOpts.map((y) => (
+                            <option key={y} value={String(y)}>
+                              {isEn ? `${y}` : `พ.ศ. ${y + 543}`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div>
                   <label className={`block text-xs font-medium mb-1 ${textMuted}`}>
@@ -948,19 +988,19 @@ export default function SubscriptionsTab({
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-semibold">
-                      {isEn ? 'Auto-add every month' : 'เพิ่มยอดอัตโนมัติทุกเดือน'}
+                      {isEn ? 'Auto-add every month' : 'บันทึกยอดอัตโนมัติทุกเดือน'}
                     </p>
                     <p className={`text-[11px] truncate ${textMuted}`}>
                       {isEn
                         ? 'Creates debt entry on billing day'
-                        : 'บันทึกเข้าสมุดหนี้ให้อัตโนมัติเมื่อถึงวัน'}
+                        : 'บันทึกเข้าสมุดหนี้ให้อัตโนมัติเมื่อถึงวันตัดรอบ'}
                     </p>
                   </div>
                   <input
                     type="checkbox"
                     checked={Boolean(form.autoAdd)}
                     onChange={(e) => setForm((p) => ({ ...p, autoAdd: e.target.checked }))}
-                    className="w-4 h-4 accent-violet-600 shrink-0 cursor-pointer"
+                    className="w-4 h-4 accent-[#1D4ED8] shrink-0 cursor-pointer"
                   />
                 </label>
 
@@ -975,8 +1015,8 @@ export default function SubscriptionsTab({
                         ? 'Save Changes'
                         : 'บันทึกการแก้ไข'
                       : isEn
-                      ? 'Add Monthly Subscription'
-                      : 'เพิ่มรายการสมัครพรีรายเดือน'}
+                      ? 'Add Monthly Plan'
+                      : 'เพิ่มรายการค่าบริการรายเดือน'}
                   </span>
                 </button>
               </form>

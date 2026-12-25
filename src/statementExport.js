@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import html2canvas from 'html2canvas';
+import { formatDocumentId, formatStatementDocId, maskBankAccount } from './ledgerUtils';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -86,6 +87,7 @@ export async function exportPersonStatementPdf({
 }) {
   if (!person) throw new Error('Missing person data');
   const isEn = lang === 'en';
+  const statementDocId = formatStatementDocId(person.name, monthKey);
 
   const chronoTxs = [...transactions].sort((a, b) => {
     const dtA = `${a.date || ''} ${a.time || ''}`;
@@ -105,6 +107,7 @@ export async function exportPersonStatementPdf({
     const meta = getTypeMeta ? getTypeMeta(tx.type, tx.isProxy, tx.offsetCategory) : { label: tx.type };
     return {
       idx: idx + 1,
+      docId: formatDocumentId(tx, idx + 1),
       tx,
       delta,
       running,
@@ -115,18 +118,18 @@ export async function exportPersonStatementPdf({
   const periodNet = periodOut - periodIn;
   const statusPill =
     periodNet > 0.005
-      ? buildCenteredPillHtml(isEn ? 'Owes You' : 'เขาติดเรา', {
+      ? buildCenteredPillHtml(isEn ? 'Receivable' : 'ยอดรอรับคืน', {
           bg: '#d1fae5',
           color: '#065f46',
           border: '#a7f3d0',
         })
       : periodNet < -0.005
-      ? buildCenteredPillHtml(isEn ? 'You Owe' : 'เราติดเขา', {
+      ? buildCenteredPillHtml(isEn ? 'Payable' : 'ยอดรอจ่ายคืน', {
           bg: '#ffe4e6',
           color: '#be123c',
           border: '#fecdd3',
         })
-      : buildCenteredPillHtml(isEn ? 'Settled' : 'เคลียร์ยอดแล้ว', {
+      : buildCenteredPillHtml(isEn ? 'Settled' : 'ชำระครบแล้ว', {
           bg: '#f1f5f9',
           color: '#475569',
           border: '#cbd5e1',
@@ -188,7 +191,7 @@ export async function exportPersonStatementPdf({
               </td>
             </tr>`
           : pageRows
-              .map(({ idx, tx, delta, running: rowRunning, meta }) => {
+              .map(({ idx, docId, tx, delta, running: rowRunning, meta }) => {
                 const isOut = delta > 0;
                 const amtColor = isOut ? '#be123c' : '#047857';
                 const amtPrefix = isOut ? '' : '-';
@@ -199,7 +202,10 @@ export async function exportPersonStatementPdf({
                 const noteLine = tx.note ? escapeHtml(tx.note) : '';
                 return `
                   <tr style="border-bottom:1px solid #e2e8f0;background:${idx % 2 === 0 ? '#f8fafc' : '#ffffff'};">
-                    <td style="padding:8px 8px;text-align:center;font-size:11.5px;color:#64748b;vertical-align:top;">${idx}</td>
+                    <td style="padding:8px 8px;text-align:center;font-size:10.5px;color:#64748b;vertical-align:top;font-family:monospace;">
+                      <div>${idx}</div>
+                      <div style="font-size:9px;color:#94a3b8;">${escapeHtml(docId)}</div>
+                    </td>
                     <td style="padding:8px 8px;font-size:11.5px;color:#334155;vertical-align:top;white-space:nowrap;">
                       <div style="font-weight:600;color:#0f172a;">${escapeHtml(formatDateLabel ? formatDateLabel(tx.date) : tx.date)}</div>
                       <div style="font-size:10.5px;color:#64748b;">${escapeHtml(tx.time || '')}</div>
@@ -231,7 +237,7 @@ export async function exportPersonStatementPdf({
           <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:14px;margin-bottom:16px;">
             <div>
               <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#1d4ed8;">
-                ${isEn ? 'ACCOUNT STATEMENT' : 'ใบแจ้งยอดบัญชีรายบุคคล (STATEMENT)'}
+                ${isEn ? 'ACCOUNT STATEMENT' : 'ใบแจ้งยอดบัญชีรายบุคคล (STATEMENT)'} · ${escapeHtml(statementDocId)}
               </div>
               <h1 style="margin:4px 0 0;font-size:22px;font-weight:800;color:#0f172a;">
                 ${escapeHtml(person.name)}${person.nickname ? ` (${escapeHtml(person.nickname)})` : ''}
@@ -245,7 +251,7 @@ export async function exportPersonStatementPdf({
               <div style="margin-top:2px;">${isEn ? 'Issued:' : 'วันที่ออกเอกสาร:'} ${escapeHtml(issuedAt)}</div>
               ${
                 person.bankAccount
-                  ? `<div style="margin-top:2px;">${escapeHtml(person.bankName || '')} ${escapeHtml(person.bankAccount)}</div>`
+                  ? `<div style="margin-top:2px;">${escapeHtml(person.bankName || '')} ${escapeHtml(maskBankAccount(person.bankAccount))}</div>`
                   : ''
               }
             </div>

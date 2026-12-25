@@ -69,7 +69,16 @@ export default async function handler(req, res) {
         const unpackedSubs = Array.isArray(rawPeopleMap.__subscriptions__)
           ? rawPeopleMap.__subscriptions__
           : [];
+        const unpackedAuditLogs = Array.isArray(rawPeopleMap.__auditLogs__)
+          ? rawPeopleMap.__auditLogs__
+          : [];
+        const unpackedPendingSubmissions = Array.isArray(rawPeopleMap.__pendingSubmissions__)
+          ? rawPeopleMap.__pendingSubmissions__
+          : [];
         delete rawPeopleMap.__subscriptions__;
+        delete rawPeopleMap.__auditLogs__;
+        delete rawPeopleMap.__pendingSubmissions__;
+        delete rawPeopleMap.__sharedLinks__;
 
         return res.status(200).json({
           ok: true,
@@ -83,6 +92,8 @@ export default async function handler(req, res) {
             trashItems: Array.isArray(row.trash_items) ? row.trash_items : [],
             barSplits: Array.isArray(row.bar_splits) ? row.bar_splits : [],
             subscriptions: unpackedSubs,
+            auditLogs: unpackedAuditLogs,
+            pendingSubmissions: unpackedPendingSubmissions,
             ownerQrImage: typeof row.owner_qr_image === 'string' ? row.owner_qr_image : '',
             updatedAt: Number(row.updated_at) || 0,
           },
@@ -105,11 +116,31 @@ export default async function handler(req, res) {
           });
         }
 
+        // Preserve server-side __sharedLinks__ when client pushes state
+        const { data: existingLedger } = await supabase
+          .from('user_ledgers')
+          .select('people_map')
+          .eq('user_id', ownerId)
+          .maybeSingle();
+        const existingSharedLinks =
+          existingLedger?.people_map && typeof existingLedger.people_map.__sharedLinks__ === 'object'
+            ? existingLedger.people_map.__sharedLinks__
+            : null;
+
         const updatedAt = Number(body.updatedAt) || Date.now();
         const packedPeopleMap =
           body.peopleMap && typeof body.peopleMap === 'object' ? { ...body.peopleMap } : {};
         if (Array.isArray(body.subscriptions)) {
           packedPeopleMap.__subscriptions__ = body.subscriptions;
+        }
+        if (Array.isArray(body.auditLogs)) {
+          packedPeopleMap.__auditLogs__ = body.auditLogs.slice(0, 300);
+        }
+        if (Array.isArray(body.pendingSubmissions)) {
+          packedPeopleMap.__pendingSubmissions__ = body.pendingSubmissions.slice(0, 50);
+        }
+        if (existingSharedLinks) {
+          packedPeopleMap.__sharedLinks__ = existingSharedLinks;
         }
         const ledgerRow = {
           user_id: ownerId,

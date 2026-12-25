@@ -936,6 +936,7 @@ export default function BarSplitTab({
   const [cardSponsorPick, setCardSponsorPick] = useState({});
   const [receiptMemberData, setReceiptMemberData] = useState(null);
   const [isExportingMemberReceipt, setIsExportingMemberReceipt] = useState(false);
+  const [expandedConsumerItemIds, setExpandedConsumerItemIds] = useState({});
 
   const slipUploadRef = useRef(null);
   const payerQrUploadRef = useRef(null);
@@ -2142,30 +2143,31 @@ export default function BarSplitTab({
           const ActiveTypeIcon = activeGroupType.icon;
           return (
             <div className="space-y-4">
-              {/* Top Navigation Bar */}
-              <div className="flex items-center justify-between gap-2 flex-wrap">
+              {/* Top Navigation Bar (Single clean row on both Mobile & Desktop) */}
+              <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => setSelectedGroupId(null)}
-                  className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${bgCard}`}
+                  className={`min-h-[38px] px-2.5 sm:px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 ${bgCard}`}
                 >
                   <ChevronLeft className="w-4 h-4" />
-                  <span>{lang === 'en' ? 'Back to Groups' : 'กลับไปรายการกลุ่ม'}</span>
+                  <span className="sm:hidden">{lang === 'en' ? 'Back' : 'กลับ'}</span>
+                  <span className="hidden sm:inline">{lang === 'en' ? 'Back to Groups' : 'กลับไปรายการกลุ่ม'}</span>
                 </button>
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => handleCopySummary(selectedGroup)}
-                    className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${bgCard}`}
+                    className={`min-h-[38px] px-2.5 sm:px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${bgCard}`}
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    <span>{lang === 'en' ? 'Copy Summary' : 'คัดลอกสรุป'}</span>
+                    <span>{lang === 'en' ? 'Copy' : 'คัดลอกสรุป'}</span>
                   </button>
                   <button
                     type="button"
                     disabled={isExportingPdf}
                     onClick={() => handleExportPdf(selectedGroup)}
-                    className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${btnPrimary}`}
+                    className={`min-h-[38px] px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 ${btnPrimary}`}
                   >
                     {isExportingPdf ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -2175,18 +2177,18 @@ export default function BarSplitTab({
                     <span>
                       {isExportingPdf
                         ? lang === 'en'
-                          ? 'Exporting PDF...'
-                          : 'กำลังสร้าง PDF...'
+                          ? 'PDF...'
+                          : 'สร้าง PDF...'
                         : lang === 'en'
-                        ? 'Receipt PDF'
-                        : 'สรุปเป็น PDF'}
+                        ? 'PDF'
+                        : 'สรุป PDF'}
                     </span>
                   </button>
                 </div>
               </div>
 
               {/* 1. ภาพรวม — Hero Summary & Non-Zero Category Breakdown Card */}
-              <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
+              <section className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${bgCard}`}>
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -2272,19 +2274,13 @@ export default function BarSplitTab({
                   )}
                 </div>
 
-                {/* Total vs Remaining Unpaid / Per Person */}
+                {/* Total vs Remaining Unpaid / Per Person (Clean neutral surfaces with semantic numbers) */}
                 <div className="grid grid-cols-2 gap-3">
-                  <div
-                    className={`rounded-2xl border p-4 transition-colors ${
-                      darkMode
-                        ? 'bg-indigo-500/10 border-indigo-500/30 text-white'
-                        : 'bg-gradient-to-br from-indigo-50/90 via-white/95 to-blue-50/90 border-indigo-200/85 text-slate-900 shadow-sm'
-                    }`}
-                  >
-                    <p className={`text-xs font-medium ${darkMode ? 'text-indigo-200' : 'text-indigo-700'}`}>
-                      {lang === 'en' ? 'Table Grand Total' : 'ยอดรวมทั้งโต๊ะ'}
+                  <div className={`rounded-xl border p-4 transition-colors ${bgSubtle}`}>
+                    <p className={`text-xs font-medium ${textMuted}`}>
+                      {lang === 'en' ? 'Table Grand Total' : 'ยอดรวมทั้งกลุ่ม'}
                     </p>
-                    <p className="text-xl sm:text-3xl font-bold tabular-nums mt-1 truncate text-indigo-600 dark:text-indigo-400">
+                    <p className="text-xl sm:text-3xl font-bold tabular-nums mt-1 truncate">
                       ฿{formatMoney(calc.total)}
                     </p>
                     {hasMembers && calc.paidCount > 0 && (
@@ -2301,34 +2297,14 @@ export default function BarSplitTab({
                       </p>
                     )}
                   </div>
-                  <div
-                    className={`rounded-2xl border p-4 backdrop-blur-md transition-colors ${
-                      hasMembers && calc.unpaidTotal > 0
-                        ? darkMode
-                          ? 'bg-rose-500/10 text-white border-rose-500/35'
-                          : 'bg-gradient-to-br from-rose-50/90 via-white/95 to-pink-50/90 text-slate-900 border-rose-200/85 shadow-sm'
-                        : darkMode
-                        ? 'bg-[#0F172A]/90 text-white border-slate-700/80'
-                        : 'bg-gradient-to-br from-emerald-50/90 via-white/90 to-sky-50/90 text-slate-900 border-emerald-200/85 shadow-sm'
-                    }`}
-                  >
+                  <div className={`rounded-xl border p-4 transition-colors ${bgSubtle}`}>
                     {hasMembers ? (
                       <>
                         <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                          <p
-                            className={`text-xs font-medium ${
-                              calc.unpaidTotal > 0
-                                ? darkMode
-                                  ? 'text-rose-200'
-                                  : 'text-rose-700'
-                                : darkMode
-                                ? 'text-slate-300'
-                                : 'text-slate-600'
-                            }`}
-                          >
+                          <p className={`text-xs font-medium ${textMuted}`}>
                             {lang === 'en'
                               ? `Unpaid Total (${calc.unpaidMembers.length})`
-                              : `ยอดที่ยังไม่ได้จ่าย (${calc.unpaidMembers.length} คน)`}
+                              : `ยอดค้างชำระ (${calc.unpaidMembers.length} คน)`}
                           </p>
                           {calc.unpaidMembers.length === 0 && calc.total > 0 && (
                             <span
@@ -2338,7 +2314,7 @@ export default function BarSplitTab({
                                   : 'bg-emerald-100 text-emerald-700 border-emerald-200'
                               }`}
                             >
-                              {lang === 'en' ? 'All paid ✓' : 'ครบทุกคนแล้ว ✓'}
+                              {lang === 'en' ? 'All paid' : 'ชำระครบแล้ว'}
                             </span>
                           )}
                         </div>
@@ -2417,10 +2393,11 @@ export default function BarSplitTab({
                   : [];
                 const missingPriceCount = slipsList.filter((s) => !(Number(s?.amount) > 0)).length;
                 const diff = calc.proofTotal - calc.total;
+                const hasAnyProof = calc.proofTotal > 0 || slipsList.length > 0 || cashList.length > 0;
                 const isMatched =
-                  calc.total > 0 && calc.proofTotal > 0 && Math.abs(diff) < 0.01;
-                const isShort = calc.total > 0 && diff < -0.01;
-                const isOver = calc.total > 0 && diff > 0.01;
+                  calc.total > 0 && hasAnyProof && Math.abs(diff) < 0.01;
+                const isShort = calc.total > 0 && hasAnyProof && diff < -0.01;
+                const isOver = calc.total > 0 && hasAnyProof && diff > 0.01;
 
                 return (
                   <section className={`rounded-[22px] border p-5 space-y-4 ${bgCard}`}>
@@ -2554,31 +2531,33 @@ export default function BarSplitTab({
                         type="button"
                         disabled={isValidatingSlips}
                         onClick={() => slipUploadRef.current?.click()}
-                        className={`w-full rounded-xl border-2 border-dashed p-5 text-center cursor-pointer transition-colors disabled:opacity-60 ${
+                        className={`w-full rounded-xl border border-dashed px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors disabled:opacity-60 ${
                           darkMode
                             ? 'border-slate-700 hover:border-slate-500 bg-slate-900/40'
                             : 'border-slate-300 hover:border-slate-500 bg-slate-50/70'
                         }`}
                       >
-                        {isValidatingSlips ? (
-                          <Loader2 className="w-5 h-5 mx-auto mb-2 animate-spin text-blue-500" />
-                        ) : (
-                          <Upload className={`w-5 h-5 mx-auto mb-2 ${textMuted}`} />
-                        )}
-                        <p className="text-xs font-semibold">
-                          {isValidatingSlips
-                            ? lang === 'en'
-                              ? 'Checking Thai bank QR slips & reading amounts...'
-                              : 'กำลังตรวจสอบ QR สลิปธนาคารและอ่านยอดเงิน...'
-                            : lang === 'en'
-                            ? 'Tap to upload bank transfer slips'
-                            : 'แตะเพื่ออัปโหลดสลิปธนาคาร'}
-                        </p>
-                        <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                          {lang === 'en'
-                            ? 'Thai bank transfer slips with e-Slip QR only (auto-reads amount)'
-                            : 'รองรับเฉพาะสลิปธนาคารที่มี QR เท่านั้น (ระบบอ่านราคาและรวมยอดให้อัตโนมัติ)'}
-                        </p>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {isValidatingSlips ? (
+                            <Loader2 className="w-4 h-4 shrink-0 animate-spin text-blue-500" />
+                          ) : (
+                            <Upload className={`w-4 h-4 shrink-0 ${textMuted}`} />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold truncate">
+                              {isValidatingSlips
+                                ? lang === 'en'
+                                  ? 'Checking bank QR slips...'
+                                  : 'กำลังตรวจสอบ QR สลิปธนาคาร...'
+                                : lang === 'en'
+                                ? 'Upload bank slips (e-Slip QR)'
+                                : 'แนบสลิปธนาคารเพื่อตรวจสอบยอดอัตโนมัติ'}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 shrink-0">
+                          {lang === 'en' ? 'Choose files' : 'เลือกไฟล์'}
+                        </span>
                       </button>
                     ) : (
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
@@ -2983,33 +2962,71 @@ export default function BarSplitTab({
                               </div>
                             </div>
 
-                            {hasMembers && (
-                              <div className="space-y-1.5 pt-1.5 border-t border-slate-200/70 dark:border-slate-800/80">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className={`text-[10px] font-medium ${textMuted}`}>
-                                    {lang === 'en' ? 'Shared by:' : 'คนกิน:'}
-                                  </span>
-                                  {calc.members.map((m) => {
-                                    const drinksThis =
-                                      isEveryone || activeConsumerIds.includes(m.id);
-                                    return (
+                            {hasMembers && (() => {
+                              const isExpanded = Boolean(expandedConsumerItemIds[item.id]) || !isEveryone;
+                              return (
+                                <div className="space-y-1.5 pt-1.5 border-t border-slate-200/70 dark:border-slate-800/80">
+                                  {!isExpanded ? (
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className={`text-[11px] font-medium ${textMuted}`}>
+                                        {lang === 'en'
+                                          ? `Shared by all (${calc.members.length} people)`
+                                          : `หารทุกคน (${calc.members.length} คน)`}
+                                      </span>
                                       <button
-                                        key={m.id}
                                         type="button"
-                                        onClick={() => toggleItemConsumer(item.id, m.id)}
-                                        className={`px-2 py-0.5 rounded-md border text-[11px] font-medium cursor-pointer transition-colors ${
-                                          drinksThis
-                                            ? darkMode
-                                              ? 'bg-blue-500/20 border-blue-500/40 text-blue-200'
-                                              : 'bg-blue-50 border-blue-200 text-[#1D4ED8]'
-                                            : `${bgCard} opacity-50 line-through`
-                                        }`}
+                                        onClick={() =>
+                                          setExpandedConsumerItemIds((prev) => ({
+                                            ...prev,
+                                            [item.id]: true,
+                                          }))
+                                        }
+                                        className="text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer"
                                       >
-                                        {m.name}
+                                        {lang === 'en' ? 'Customize' : 'เลือกคนหาร'}
                                       </button>
-                                    );
-                                  })}
-                                </div>
+                                    </div>
+                                  ) : (
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className={`text-[10px] font-medium ${textMuted}`}>
+                                        {lang === 'en' ? 'Shared by:' : 'ผู้หาร:'}
+                                      </span>
+                                      {calc.members.map((m) => {
+                                        const drinksThis =
+                                          isEveryone || activeConsumerIds.includes(m.id);
+                                        return (
+                                          <button
+                                            key={m.id}
+                                            type="button"
+                                            onClick={() => toggleItemConsumer(item.id, m.id)}
+                                            className={`px-2 py-0.5 rounded-md border text-[11px] font-medium cursor-pointer transition-colors ${
+                                              drinksThis
+                                                ? darkMode
+                                                  ? 'bg-blue-500/20 border-blue-500/40 text-blue-200'
+                                                  : 'bg-blue-50 border-blue-200 text-[#1D4ED8]'
+                                                : `${bgCard} opacity-50 line-through`
+                                            }`}
+                                          >
+                                            {m.name}
+                                          </button>
+                                        );
+                                      })}
+                                      {isEveryone && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedConsumerItemIds((prev) => ({
+                                              ...prev,
+                                              [item.id]: false,
+                                            }))
+                                          }
+                                          className={`text-[10px] font-semibold ml-auto cursor-pointer ${textMuted}`}
+                                        >
+                                          {lang === 'en' ? 'Collapse' : 'ย่อ'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
                                 {item.treatedByMap &&
                                   Object.entries(item.treatedByMap).some(([, sid]) => Boolean(sid)) && (
                                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -3044,8 +3061,9 @@ export default function BarSplitTab({
                                       })}
                                     </div>
                                   )}
-                              </div>
-                            )}
+                                </div>
+                              );
+                            })()}
                           </div>
                         );
                       })}
@@ -4041,11 +4059,6 @@ export default function BarSplitTab({
                 <h2 className="text-base font-semibold tracking-tight">
                   {lang === 'en' ? 'Split Expenses' : 'หารค่าใช้จ่าย'}
                 </h2>
-                <p className={`text-[11px] mt-0.5 ${textMuted}`}>
-                  {lang === 'en'
-                    ? 'Choose a category first, then calculate with tailored items'
-                    : 'เลือกหมวดค่าใช้จ่ายก่อน แล้วสร้างวงเพื่อคำนวณตามรายการของแต่ละหมวด'}
-                </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -4260,10 +4273,7 @@ export default function BarSplitTab({
                             className={`rounded-lg border px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] cursor-pointer transition-colors ${bgSubtle}`}
                           >
                             <div className="flex items-center gap-1.5 min-w-0">
-                              <span
-                                className={`w-2 h-2 rounded-full shrink-0 ${row.color.dot}`}
-                              />
-                              <IconComp className={`w-3 h-3 shrink-0 ${row.color.text}`} />
+                              <IconComp className={`w-3.5 h-3.5 shrink-0 ${row.color.text}`} />
                               <span className="font-semibold truncate">
                                 {lang === 'en' ? row.labelEn : row.label}
                               </span>
@@ -4398,11 +4408,15 @@ export default function BarSplitTab({
                                   <Users className="w-3.5 h-3.5" />
                                   {t.people} คน
                                 </span>
-                                <span>·</span>
-                                <span className="inline-flex items-center gap-1">
-                                  <ImageIcon className="w-3.5 h-3.5" />
-                                  สลิป {(group.slips || []).length} ใบ
-                                </span>
+                                {(group.slips || []).length > 0 && (
+                                  <>
+                                    <span>·</span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <ImageIcon className="w-3.5 h-3.5" />
+                                      สลิป {(group.slips || []).length} ใบ
+                                    </span>
+                                  </>
+                                )}
                                 {hasMembers && t.paidCount > 0 && (
                                   <>
                                     <span>·</span>

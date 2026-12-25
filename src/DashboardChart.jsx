@@ -281,7 +281,7 @@ export default function DashboardChart({
   const barW = Math.min(20, Math.floor((groupW - 14) / 2));
 
   return (
-    <section className={`rounded-[22px] border p-4 sm:p-5 space-y-4 ${bgCard}`}>
+    <section className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${bgCard}`}>
       {/* Header + Scope Dropdown */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
@@ -290,7 +290,7 @@ export default function DashboardChart({
             <h2 className="text-sm sm:text-base font-semibold tracking-tight truncate">{title}</h2>
           </div>
           <p className={`text-xs mt-0.5 truncate ${textMuted}`}>
-            {isEn ? 'Showing: ' : 'แสดงข้อมูล: '}
+            {isEn ? 'Cumulative Cashflow · ' : 'กระแสเงินให้ยืม-รับคืนสะสม · '}
             <span className="font-semibold">{activeScopeLabel}</span> · {summary.txCount}{' '}
             {isEn ? 'records' : 'รายการ'}
           </p>

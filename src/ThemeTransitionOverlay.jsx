@@ -283,6 +283,15 @@ export function ThemeTransitionOverlay({
   animSeq = 0,
   transition = null,
 }) {
+  const [isAnimating, setIsAnimating] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!animSeq) return;
+    setIsAnimating(true);
+    const timer = window.setTimeout(() => setIsAnimating(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [animSeq]);
+
   const isDark = transition ? Boolean(transition.toDark) : Boolean(darkMode);
   const effectiveDate = date
     ? new Date(date)
@@ -291,12 +300,16 @@ export function ThemeTransitionOverlay({
     : new Date();
   const lunar = getLunarPhaseInfo(effectiveDate);
 
+  if (!isAnimating) {
+    return null;
+  }
+
   return (
     <div
       data-celestial-bg="true"
       data-celestial-mode={isDark ? 'dark' : 'light'}
       aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
+      className="fixed inset-0 z-0 pointer-events-none overflow-hidden select-none transition-opacity duration-500"
     >
       <style>{CELESTIAL_STYLES}</style>
 
