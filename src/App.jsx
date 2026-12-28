@@ -5471,7 +5471,7 @@ export default function App() {
   // ==========================
   return (
     <div
-      className={`relative isolate min-h-screen pb-8 lg:pb-10 transition-colors duration-700 ${bgPage}`}
+      className={`relative isolate min-h-screen overflow-x-clip pb-8 lg:pb-10 transition-colors duration-700 ${bgPage}`}
       style={{ fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}
     >
       <style>{MOTION_STYLES}</style>
@@ -6900,10 +6900,10 @@ export default function App() {
                     }`}
                   >
                     {activePersonObj.bankAccount && (
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0 max-w-full">
                         <BankLogo bankName={activePersonObj.bankName || 'พร้อมเพย์'} size="sm" />
                         <div className="min-w-0">
-                          <p className={`text-[10px] font-medium ${textMuted}`}>
+                          <p className={`text-[10px] font-medium truncate ${textMuted}`}>
                             {activePersonObj.bankName || (lang === 'en' ? 'Bank / PromptPay' : 'บัญชีธนาคาร / พร้อมเพย์')}
                           </p>
                           <p className="text-xs sm:text-sm font-semibold font-mono tracking-wide truncate">
@@ -6912,7 +6912,7 @@ export default function App() {
                         </div>
                       </div>
                     )}
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                       {activePersonObj.bankAccount && (
                         <>
                           <button
